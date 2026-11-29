@@ -90,11 +90,20 @@ export class Game {
   private container: HTMLElement;
   private moved = false;
   private drawerWasOpen = false;
+  /** Values in flight (debited at source, credited on arrival) so saves never lose them. */
+  pend = { gold: 0, coinPile: 0, player: [] as CarryType[], market: [] as CarryType[] };
+  paused = true;
+  private showFps = new URLSearchParams(location.search).has('fps');
+  private drawerShift = 0;
+  private slowWindows = 0;
+  private fastWindows = 0;
+  private maxPixelRatio: number;
 
   constructor(container: HTMLElement, public hud: HudStore) {
     this.container = container;
     const dpr = window.devicePixelRatio || 1;
     this.pixelRatio = Math.min(dpr, 2);
+    this.maxPixelRatio = this.pixelRatio;
     this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5, powerPreference: 'high-performance', stencil: false });
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
@@ -199,10 +208,21 @@ export class Game {
       const st = s.unlocks[u.id];
       if (st?.done) this.completeUnlock(u, false);
     }
+    // unlocks fully paid while the last item was still in the air
+    for (const u of UNLOCKS) {
+      const st = s.unlocks[u.id];
+      if (st && !st.done && (!u.requires || s.unlocks[u.requires]?.done) && Object.values(this.unlockRemaining(u)).every((v) => v <= 0)) this.completeUnlock(u, false);
+    }
     this.refreshUnlockPads(false);
-    // towers (in case a tower save exists without unlock record)
     // workers
-    for (const k of s.workers) this.workers.hire(k, false);
+    s.workers.forEach((k, i) => {
+      const w = this.workers.hire(k, false);
+      const st = (s.workerStacks[i] ?? []).filter((t) => t in ITEM_HEIGHT).slice(0, w.carrier.capacity);
+      w.carrier.setStack(st);
+    });
+    s.workerStacks = [];
+    for (const t of s.dropped) if (t in ITEM_HEIGHT) this.pickups.spawn(t, BUILDINGS.campfire.x + (Math.random() - 0.5) * 3, 0.6, BUILDINGS.campfire.z + 2 + Math.random() * 2, 1, 2);
+    s.dropped = [];
     // player
     if (this.walkable(s.px, s.pz)) this.player.pos.set(s.px, 0, s.pz);
     this.player.carrier.setStack(s.stack.filter((t) => t in ITEM_HEIGHT).slice(0, 200));
@@ -210,7 +230,6 @@ export class Game {
     this.player.setTractor(s.upgrades.tractor > 0);
     for (const z of ZONES) if (this.zoneOpen(z.id)) this.nodes.revealZone(z.id, false);
     this.focus.copy(this.player.pos);
-    this.save.stack = this.player.carrier.stack;
   }
 
   private applyUpgrades(): void {
@@ -292,16 +311,40 @@ export class Game {
     const s = this.save;
     s.px = this.player.pos.x;
     s.pz = this.player.pos.z;
-    s.stack = [...this.player.carrier.stack];
-    const ws = s.waveTimer;
-    if (this.combat.waveActive) s.waveTimer = Math.max(s.waveTimer, 20);
-    const sawIn = s.sawIn;
-    if (this.economy.sawT >= 0) s.sawIn += 1;
-    writeSave(s);
-    s.sawIn = sawIn;
-    s.waveTimer = ws;
-    s.stack = this.player.carrier.stack;
+    // Build a snapshot that folds in everything currently in flight so a
+    // reload never loses (or duplicates) items, coins or stolen gold.
+    let gold = s.gold + this.pend.gold;
+    for (const e of this.combat.enemies) gold += e.stolen;
+    const dropped: CarryType[] = [];
+    for (const pk of this.pickups.list) {
+      if (pk.claimed) continue;
+      if (pk.type === 'coin') gold += pk.value;
+      else dropped.push(pk.type as CarryType);
+    }
+    const towers: SaveData['towers'] = {};
+    for (const [k, t] of Object.entries(s.towers)) {
+      const cfg = TOWER[t.kind];
+      towers[Number(k)] = { kind: t.kind, ammo: Math.min(cfg.ammoCap, t.ammo + (this.ammoPending.get(Number(k)) ?? 0) * cfg.ammoPerItem) };
+    }
+    const snap: SaveData = {
+      ...s,
+      gold,
+      coinPile: s.coinPile + this.pend.coinPile,
+      stack: [...this.player.carrier.stack, ...this.pend.player],
+      sawIn: Math.min(SAWMILL.inputCap, s.sawIn + this.sawInIncoming + (this.economy.sawT >= 0 ? 1 : 0)),
+      marketStock: [...s.marketStock, ...this.pend.market],
+      towers,
+      workerStacks: this.workers.list.map((w) => [...w.carrier.stack]),
+      dropped: dropped.slice(0, 120),
+      waveTimer: this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
+    };
+    writeSave(snap);
   };
+
+  setPaused(p: boolean): void {
+    this.paused = p;
+    if (p) this.joystick.cancel();
+  }
 
   resetProgress(): void {
     this.stop();
@@ -319,7 +362,8 @@ export class Game {
     if (dt > 0.1) dt = 0.1;
     if (dt <= 0) dt = 1 / 60;
     this.trackPerf(dt);
-    this.update(dt);
+    if (this.paused) this.updateCamera(dt);
+    else this.update(dt);
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -335,13 +379,32 @@ export class Game {
     if (this.frameTimes.length >= 120) {
       const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
       this.frameTimes.length = 0;
-      // adaptive resolution: drop pixel ratio when we can't hold ~55 fps
-      if (avg > 1 / 52 && this.pixelRatio > 1) {
-        this.pixelRatio = Math.max(1, this.pixelRatio - 0.25);
-        this.renderer.setPixelRatio(this.pixelRatio);
-        this.resize();
+      // adaptive resolution with hysteresis: drop when we can't hold ~52 fps,
+      // recover when there's plenty of headroom.
+      const floor = (window.devicePixelRatio || 1) >= 2.5 ? 1.25 : 1;
+      if (avg > 1 / 52) {
+        this.fastWindows = 0;
+        if (++this.slowWindows >= 2 && this.pixelRatio > floor) {
+          this.slowWindows = 0;
+          this.setPixelRatio(Math.max(floor, this.pixelRatio - 0.25));
+        }
+      } else if (avg < 1 / 75) {
+        this.slowWindows = 0;
+        if (++this.fastWindows >= 4 && this.pixelRatio < this.maxPixelRatio) {
+          this.fastWindows = 0;
+          this.setPixelRatio(Math.min(this.maxPixelRatio, this.pixelRatio + 0.25));
+        }
+      } else {
+        this.slowWindows = 0;
+        this.fastWindows = 0;
       }
     }
+  }
+
+  private setPixelRatio(r: number): void {
+    this.pixelRatio = r;
+    this.renderer.setPixelRatio(r);
+    this.resize();
   }
 
   // ---------------------------------------------------------------------------
@@ -459,7 +522,7 @@ export class Game {
       life: 0.6,
     });
     if (isTree) this.particles.burst(n.x, 2.2, n.z, { count: 5, color: [0x58c24a, 0x8ee05a, 0x3f9a3a], speed: 2, up: 1, size: 0.13, life: 1.1, gravity: 3, drag: 2.5 });
-    if (hitter === this.player) this.shake(0.07);
+    if (hitter === this.player) this.shake(0.15);
     this.nodes.hit(n, dmg, from.x, from.z, hitter);
   }
 
@@ -468,7 +531,7 @@ export class Game {
     const near = Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 16;
     if (near) {
       if (isTree) this.sfx.fell();
-      if (n.lastHitter === this.player) this.shake(isTree ? 0.28 : 0.2);
+      if (n.lastHitter === this.player) this.shake(isTree ? 0.4 : 0.3);
     }
     if (isTree) this.save.stats.felled++;
     this.particles.burst(n.x, isTree ? 1.8 : 0.6, n.z, {
@@ -482,13 +545,16 @@ export class Game {
     const carrier = hitter instanceof Player ? hitter.carrier : (hitter as Worker | null)?.carrier;
     const type: CarryType = isTree ? 'log' : 'stone';
     const delay = isTree ? 0.45 : 0.1;
+    // reserve stack space right away so the chopper doesn't over-commit
+    const k = carrier ? Math.min(n.yields, Math.max(0, carrier.free)) : 0;
+    for (let i = 0; i < k; i++) this.reserve(type, carrier!);
     for (let i = 0; i < n.yields; i++) {
       const fromX = n.x + (isTree ? n.fallX * (0.6 + i * 0.6) : 0);
       const fromZ = n.z + (isTree ? n.fallZ * (0.6 + i * 0.6) : 0);
       setTimeoutGame(this, delay + i * 0.08, () => {
         const from = new THREE.Vector3(fromX, 0.4, fromZ);
-        if (carrier && carrier.free > 0) {
-          this.sendToCarrier(type, from, carrier);
+        if (carrier && i < k) {
+          this.launchReserved(type, from, carrier);
           if (carrier === this.player.carrier) this.addTally('harvest', 1, isTree ? 'wood' : 'stone');
         } else this.pickups.spawn(type, fromX, 0.4, fromZ, 1, 1.5);
       });
@@ -497,13 +563,26 @@ export class Game {
 
   /** Fly an item into a carrier's stack (reserves capacity immediately). */
   sendToCarrier(type: CarryType, from: THREE.Vector3, carrier: Carrier, dur = 0.42): void {
+    this.reserve(type, carrier);
+    this.launchReserved(type, from, carrier, dur);
+  }
+
+  /** Claim a stack slot for an item that will arrive later. */
+  private reserve(type: CarryType, carrier: Carrier): void {
     carrier.incoming++;
+    if (carrier === this.player.carrier) this.pend.player.push(type);
+  }
+
+  private launchReserved(type: CarryType, from: THREE.Vector3, carrier: Carrier, dur = 0.42): void {
     const slot = carrier.stack.length + carrier.incoming - 1;
     const out = new THREE.Vector3();
     this.flyers.launch(type, from, () => carrier.slotWorld(Math.min(slot, carrier.stack.length + carrier.incoming - 1), out), () => {
       carrier.incoming--;
       carrier.push(type);
-      if (carrier === this.player.carrier) this.sfx.pop();
+      if (carrier === this.player.carrier) {
+        removeOne(this.pend.player, type);
+        this.sfx.pop();
+      }
     }, dur, 1.4 + Math.random() * 0.4);
   }
 
@@ -516,7 +595,9 @@ export class Game {
       if (p.type === 'coin') {
         p.claimed = true;
         const v = p.value;
+        this.pend.gold += v;
         this.flyers.launch('coin', from, () => this.tmp.set(this.player.pos.x, 1.2, this.player.pos.z), () => {
+          this.pend.gold -= v;
           this.addGold(v, null);
           this.addTally('coins', v, 'gold');
           this.sfx.coin();
@@ -541,10 +622,12 @@ export class Game {
 
   depositToMarket(type: CarryType, from: THREE.Vector3): void {
     this.marketIncoming++;
+    this.pend.market.push(type);
     const slot = this.save.marketStock.length + this.marketIncoming - 1;
     const dest = this.economy.stockSlot(Math.min(slot, MARKET.stockCap - 1), new THREE.Vector3());
     this.flyers.launch(type, from, () => dest, () => {
       this.marketIncoming--;
+      removeOne(this.pend.market, type);
       this.save.marketStock.push(type);
       this.sfx.drop();
     }, 0.38, 1.4);
@@ -657,6 +740,17 @@ export class Game {
       this.refreshUnlockPads(true);
       this.persist();
     }
+  }
+
+  /** True while a visible unlock pad or catapult still wants stone. */
+  private stoneNeeded(): boolean {
+    for (const u of UNLOCKS) {
+      const pad = this.padById.get(u.id);
+      if (!pad?.visible || this.save.unlocks[u.id]?.done) continue;
+      if ((this.unlockRemaining(u).stone ?? 0) > 0) return true;
+    }
+    for (const t of Object.values(this.save.towers)) if (t.kind === 'catapult' && t.ammo < TOWER.catapult.ammoCap) return true;
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -830,7 +924,7 @@ export class Game {
       const enemy = this.combat.nearest(p.pos.x, p.pos.z, reach + 0.7);
       if (enemy) this.swingTarget = { enemy };
       else {
-        const node = this.nodes.nearest(p.pos.x, p.pos.z, reach);
+        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach) : null;
         this.swingTarget = node ? { node } : null;
       }
       if (this.swingTarget) {
@@ -953,7 +1047,7 @@ export class Game {
       }
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= MARKET.stockCap) return false;
-        const t = c.take(['plank', 'meat', 'log'], from);
+        const t = c.take(['plank', 'meat', 'log'], from) ?? (this.stoneNeeded() ? null : c.take(['stone'], from));
         if (!t) return false;
         this.depositToMarket(t, from.clone());
         return true;
@@ -962,9 +1056,11 @@ export class Game {
         if (s.coinPile < 1) return false;
         const chunk = Math.max(1, Math.min(Math.floor(s.coinPile), Math.ceil(s.coinPile / 14)));
         s.coinPile -= chunk;
+        this.pend.gold += chunk;
         const idx = Math.min(89, Math.ceil(s.coinPile / 3));
         const f = this.economy.coinSlot(idx, new THREE.Vector3());
         this.flyers.launch('coin', f, () => this.tmp2.set(p.pos.x, 1.3, p.pos.z), () => {
+          this.pend.gold -= chunk;
           this.addGold(chunk, null);
           this.addTally('coins', chunk, 'gold');
           this.sfx.coin();
@@ -1030,7 +1126,7 @@ export class Game {
     this.unlockPending.set(u.id, (this.unlockPending.get(u.id) ?? 1) - 1);
     this.sfx.drop();
     const pad = this.padById.get(u.id);
-    if (pad) pad.group.scale.multiplyScalar(1.06);
+    if (pad) pad.punch = 1;
     this.maybeComplete(u);
   }
 
@@ -1044,7 +1140,12 @@ export class Game {
 
   private updateCamera(dt: number): void {
     const p = this.player;
-    const look = this.tmp.set(p.pos.x + p.vel.x * 0.32, 0, p.pos.z + p.vel.z * 0.32);
+    this.drawerShift += ((this.hud.state.drawerOpen ? 4.5 : 0) - this.drawerShift) * damp(6, dt);
+    const look = this.tmp.set(
+      p.pos.x + p.vel.x * 0.32 + Math.sin(CAMERA_YAW) * this.drawerShift,
+      0,
+      p.pos.z + p.vel.z * 0.32 + Math.cos(CAMERA_YAW) * this.drawerShift,
+    );
     this.focus.lerp(look, damp(5.5, dt));
     const stackH = p.carrier.totalHeight();
     const want = this.baseDist + Math.min(10, Math.max(0, stackH - 2) * 0.55);
@@ -1058,12 +1159,12 @@ export class Game {
     this.camera.position.set(this.focus.x + ox, oy, this.focus.z + oz);
     // trauma-based shake
     if (this.trauma > 0) {
-      this.trauma = Math.max(0, this.trauma - dt * 1.8);
-      const sh = this.trauma * this.trauma;
+      this.trauma = Math.max(0, this.trauma - dt * 2.2);
+      const sh = Math.pow(this.trauma, 1.5);
       const t = this.time * 40;
-      this.camera.position.x += Math.sin(t * 1.1) * sh * 0.5;
-      this.camera.position.y += Math.sin(t * 1.7 + 2) * sh * 0.4;
-      this.camera.position.z += Math.sin(t * 1.3 + 4) * sh * 0.5;
+      this.camera.position.x += Math.sin(t * 1.1) * sh * 0.45;
+      this.camera.position.y += Math.sin(t * 1.7 + 2) * sh * 0.35;
+      this.camera.position.z += Math.sin(t * 1.3 + 4) * sh * 0.45;
     }
     this.camera.lookAt(this.look);
     occludeUniforms.uPlayer.value.set(p.pos.x, 1.0 + Math.min(3, stackH * 0.5), p.pos.z);
@@ -1133,7 +1234,6 @@ export class Game {
         const bob = Math.sin(this.time * 6) * 0.15;
         this.guide.position.set(p.x + (dx / d) * (1.8 + bob), 0.06, p.z + (dz / d) * (1.8 + bob));
         this.guide.rotation.y = a + Math.PI;
-        this.guide.rotation.y = a;
       }
     }
     const mat = this.guide.material as THREE.MeshBasicMaterial;
@@ -1160,7 +1260,7 @@ export class Game {
       hint: this.guideHint,
       hp: Math.ceil(this.player.hp),
       maxHp: PLAYER.maxHp,
-      fps: this.fps,
+      fps: this.showFps ? this.fps : 0,
     };
     if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
       this.hud.set({ ...patch, upgrades: this.upgradeList() });
@@ -1186,6 +1286,11 @@ export class Game {
     },
     pilePos: () => ({ sawIn: SAW_IN_PILE, sawOut: SAW_OUT_PILE, coins: COIN_PILE }),
   };
+}
+
+function removeOne<T>(arr: T[], v: T): void {
+  const i = arr.indexOf(v);
+  if (i >= 0) arr.splice(i, 1);
 }
 
 function setTimeoutGame(g: Game, t: number, fn: () => void): void {

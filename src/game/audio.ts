@@ -9,6 +9,18 @@ export class Sfx {
   private lastPlay = new Map<string, number>();
   private birdT = 4;
 
+  constructor() {
+    // Touch "pointerdown" is not a user-activation event in every browser;
+    // keep trying on activation events until the context is running.
+    const tryUnlock = () => {
+      this.unlock();
+      if (this.ctx && this.ctx.state === 'running') {
+        for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) window.removeEventListener(ev, tryUnlock, true);
+      }
+    };
+    for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(ev, tryUnlock, { capture: true, passive: true });
+  }
+
   /** Must be called from a user gesture. */
   unlock(): void {
     if (this.ctx) {

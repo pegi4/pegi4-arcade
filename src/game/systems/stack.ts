@@ -164,7 +164,7 @@ export class Carrier {
       const hh = this.shownY[i] * s;
       const tiltS = this.bendS * hh * 0.33;
       const tiltF = this.bendF * hh * 0.33;
-      const wig = Math.sin(i * 2.3 + time * 0.0) * 0.08;
+      const wig = Math.sin(i * 2.3) * 0.08 + Math.sin(time * 1.6 + i * 0.35) * 0.035 * Math.min(1, hh * 0.4);
       const pop = this.popT[i];
       const sc = s * (1 + Math.sin(pop * Math.PI) * 0.35);
       // logs/planks lie across the back (perpendicular to facing)

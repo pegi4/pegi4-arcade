@@ -64,7 +64,12 @@ export class ItemRenderer {
       const im = this.meshes.get(t)!;
       const c = this.counts.get(t)!;
       im.count = c;
-      if (c > 0) im.instanceMatrix.needsUpdate = true;
+      if (c > 0) {
+        // upload only the live part of the buffer
+        im.instanceMatrix.clearUpdateRanges();
+        im.instanceMatrix.addUpdateRange(0, c * 16);
+        im.instanceMatrix.needsUpdate = true;
+      }
     }
   }
 }

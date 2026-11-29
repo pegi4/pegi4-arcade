@@ -24,6 +24,7 @@ export class Joystick {
     el.appendChild(this.base);
 
     el.addEventListener('pointerdown', this.down, { passive: false });
+    el.addEventListener('contextmenu', this.noMenu);
     window.addEventListener('pointermove', this.move, { passive: false });
     window.addEventListener('pointerup', this.up);
     window.addEventListener('pointercancel', this.up);
@@ -39,6 +40,7 @@ export class Joystick {
   private down = (e: PointerEvent) => {
     this.onFirstInput?.();
     if (this.pointerId !== null || this.isUi(e.target)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     this.pointerId = e.pointerId;
     this.ox = e.clientX;
@@ -52,6 +54,10 @@ export class Joystick {
 
   private move = (e: PointerEvent) => {
     if (e.pointerId !== this.pointerId) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      this.release();
+      return;
+    }
     e.preventDefault();
     let dx = e.clientX - this.ox;
     let dy = e.clientY - this.oy;
@@ -77,6 +83,13 @@ export class Joystick {
     if (e.pointerId !== this.pointerId) return;
     this.release();
   };
+
+  private noMenu = (e: Event) => e.preventDefault();
+
+  /** Drop any active drag (used when pausing). */
+  cancel(): void {
+    this.reset();
+  }
 
   private release(): void {
     this.pointerId = null;
@@ -117,6 +130,7 @@ export class Joystick {
 
   dispose(): void {
     this.el.removeEventListener('pointerdown', this.down);
+    this.el.removeEventListener('contextmenu', this.noMenu);
     window.removeEventListener('pointermove', this.move);
     window.removeEventListener('pointerup', this.up);
     window.removeEventListener('pointercancel', this.up);

@@ -57,11 +57,11 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'north', label: 'North Woods', x: 0, z: -10.2, cost: { gold: 25 }, kind: 'zone' },
   { id: 'tower0', label: 'Arrow Tower', x: -3, z: -9.2, cost: { log: 10, stone: 4 }, kind: 'tower', tower: 'arrow', towerSlot: 0, requires: 'north' },
   { id: 'quarry', label: 'Bridge & Quarry', x: 10.2, z: 0, cost: { plank: 16, stone: 6 }, kind: 'zone', requires: 'north' },
-  { id: 'tower1', label: 'Arrow Tower', x: 9, z: 4.5, cost: { log: 16, stone: 10 }, kind: 'tower', tower: 'arrow', towerSlot: 1, requires: 'quarry' },
+  { id: 'tower1', label: 'Arrow Tower', x: 9.5, z: 3.2, cost: { log: 16, stone: 10 }, kind: 'tower', tower: 'arrow', towerSlot: 1, requires: 'quarry' },
   { id: 'west', label: 'West Grove', x: -10.2, z: 0, cost: { gold: 160 }, kind: 'zone', requires: 'quarry' },
-  { id: 'tower2', label: 'Catapult', x: -9, z: 4.5, cost: { plank: 24, stone: 20 }, kind: 'tower', tower: 'catapult', towerSlot: 2, requires: 'west' },
+  { id: 'tower2', label: 'Catapult', x: -9.4, z: 3.2, cost: { plank: 24, stone: 20 }, kind: 'tower', tower: 'catapult', towerSlot: 2, requires: 'west' },
   { id: 'south', label: 'Pine Ridge', x: 0, z: 10.2, cost: { gold: 450 }, kind: 'zone', requires: 'west' },
-  { id: 'tower3', label: 'Catapult', x: 4, z: 9.4, cost: { plank: 36, stone: 30 }, kind: 'tower', tower: 'catapult', towerSlot: 3, requires: 'south' },
+  { id: 'tower3', label: 'Catapult', x: 3.1, z: 9.3, cost: { plank: 36, stone: 30 }, kind: 'tower', tower: 'catapult', towerSlot: 3, requires: 'south' },
 ];
 
 export const UNLOCK_BY_ID = Object.fromEntries(UNLOCKS.map((u) => [u.id, u])) as Record<string, UnlockDef>;

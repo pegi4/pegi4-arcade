@@ -1,13 +1,10 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Game } from '../Game';
 import type { HudState, HudStore, HudUpgrade } from '../state';
 import { iconUrl, type IconKind } from '../fx/icons';
 
 function useHud(store: HudStore): HudState {
-  return useSyncExternalStore(
-    (cb) => store.subscribe(() => cb()),
-    () => store.state,
-  );
+  return useSyncExternalStore(store.subscribe, store.getState);
 }
 
 function fmt(n: number): string {
@@ -64,7 +61,7 @@ function WavePill({ s, interval }: { s: HudState; interval: number }) {
   );
 }
 
-const UPG_ICON: Record<string, string> = { speed: '👟', power: '🪓', capacity: '🎒', workers: '👷', tractor: '🚜' };
+const UPG_ICON: Record<string, string> = { speed: '👟', power: '⚒️', capacity: '🎒', workers: '👷', tractor: '🚜' };
 
 const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrade; gold: number; onBuy: (id: HudUpgrade['id']) => void }) {
   const maxed = u.level >= u.max;
@@ -102,7 +99,13 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [menu, setMenu] = useState(false);
   const [splash, setSplash] = useState(true);
+  const [splashLeaving, setSplashLeaving] = useState(false);
   const [showFps] = useState(() => new URLSearchParams(location.search).has('fps'));
+
+  // the simulation only runs while nothing covers the screen
+  useEffect(() => {
+    game.setPaused(splash || menu);
+  }, [game, splash, menu]);
 
   useEffect(() => {
     if (!s.toast) return;
@@ -111,10 +114,13 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
     return () => clearTimeout(t);
   }, [s.toast]);
 
-  const buy = (id: HudUpgrade['id']) => {
-    game.sfx.unlock();
-    game.buyUpgrade(id);
-  };
+  const buy = useCallback(
+    (id: HudUpgrade['id']) => {
+      game.sfx.unlock();
+      game.buyUpgrade(id);
+    },
+    [game],
+  );
 
   return (
     <div className="hud">
@@ -145,7 +151,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       )}
       {showFps && <div className="fps">{s.fps} fps</div>}
 
-      <div className={`drawer ${s.drawerOpen ? 'open' : ''}`} data-ui>
+      <div className={`drawer ${s.drawerOpen && !splash && !menu ? 'open' : ''}`} data-ui={s.drawerOpen ? true : undefined}>
         <div className="drawer-handle" />
         <div className="drawer-title">
           Upgrades
@@ -191,11 +197,14 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {splash && (
         <div
-          className="splash"
+          className={`splash ${splashLeaving ? 'leaving' : ''}`}
           data-ui
-          onPointerDown={() => {
+          onClick={() => {
+            // dismiss on click (not pointerdown) so the tap can't fall through
             game.sfx.unlock();
-            setSplash(false);
+            if (splashLeaving) return;
+            setSplashLeaving(true);
+            setTimeout(() => setSplash(false), 280);
           }}
         >
           <div className="logo">

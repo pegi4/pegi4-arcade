@@ -100,7 +100,9 @@ export class Workers {
           if (w.timer <= 0) w.state = w.kind === 'lumberjack' ? 'seek' : 'toSaw';
           break;
         case 'seek': {
-          if (w.carrier.count >= w.carrier.capacity) {
+          // a tree yields at least 2 logs: deliver when there's no room for them
+          if (w.carrier.free < 2 && w.carrier.count > 0) {
+            if (w.carrier.incoming > 0) break; // let in-flight logs land first
             w.state = 'deliver';
             this.go(w, SAW_IN_PILE.x + 0.9, SAW_IN_PILE.z + 1.2);
             break;

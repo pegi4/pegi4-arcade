@@ -28,6 +28,10 @@ export interface Enemy {
   dieT: number;
   home: { x: number; z: number };
   spawnT: number;
+  lastX: number;
+  lastZ: number;
+  stuckT: number;
+  gone: boolean;
 }
 
 export interface Tower {
@@ -71,6 +75,11 @@ export class Combat {
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private warned = false;
+  private waveKills = 0;
+  private waveEscaped = 0;
+  private waveStolen = 0;
+  private static UNIT_Z = new THREE.Vector3(0, 0, 1);
+  private static ONE = new THREE.Vector3(1, 1, 1);
 
   constructor(private g: Game) {}
 
@@ -89,7 +98,7 @@ export class Combat {
     const padZ = z - (z / l) * 2.3;
     const t: Tower = { slot, kind, group: built.group, head: built.head, arm: built.arm, x, z, cooldown: 0, fireAnim: 0, padX, padZ };
     this.towers.push(t);
-    this.g.addCollider(x, z, kind === 'arrow' ? 1.25 : 1.35);
+    this.g.addCollider(x, z, kind === 'arrow' ? 1.0 : 1.1);
     if (animate) this.g.world.popIn(built.group);
     return t;
   }
@@ -105,6 +114,9 @@ export class Combat {
     this.spawnT = 0.5;
     this.waveActive = true;
     this.warned = false;
+    this.waveKills = 0;
+    this.waveEscaped = 0;
+    this.waveStolen = 0;
     this.g.sfx.horn();
     this.g.toast(`Wave ${n}! Goblins incoming!`);
     this.g.shake(0.25);
@@ -185,6 +197,10 @@ export class Combat {
       dieT: 0,
       home: sp,
       spawnT: 0,
+      lastX: sp.x,
+      lastZ: sp.z,
+      stuckT: 0,
+      gone: false,
     };
     this.enemies.push(e);
     this.g.particles.burst(sp.x, 0.6, sp.z, { count: 14, color: [0x5a8a3a, 0x3d6b2a, 0x8a5a2e], speed: 3, up: 4, size: 0.14 });
@@ -214,6 +230,7 @@ export class Combat {
     const g = this.g;
     g.sfx.enemyDie();
     g.save.stats.kills++;
+    this.waveKills++;
     g.particles.burst(e.pos.x, 0.7, e.pos.z, { count: 26, color: [0x7bc043, 0xffffff, 0x5a8a3a, 0xffe14a], speed: 5, up: 6, size: 0.15 });
     const n = g.save.wave + 1;
     const coins = (e.kind === 'goblin' ? 2 : 5) + Math.floor(n / 2);
@@ -266,10 +283,16 @@ export class Combat {
         this.waveActive = false;
         s.wave++;
         s.waveTimer = WAVES.interval;
-        const bonus = 10 + s.wave * 8;
-        g.addGold(bonus, pl.pos, true);
-        g.toast(`Wave ${s.wave} cleared! +${bonus} gold`);
-        g.sfx.unlock2();
+        const total = this.waveKills + this.waveEscaped;
+        const bonus = Math.round((10 + s.wave * 8) * (total ? this.waveKills / total : 1));
+        if (bonus > 0) g.addGold(bonus, pl.pos, true);
+        if (this.waveEscaped > 0) {
+          g.toast(this.waveStolen > 0 ? `Wave ${s.wave} over: goblins escaped with ${Math.round(this.waveStolen)} gold` : `Wave ${s.wave} over: +${bonus} gold`);
+          g.sfx.deny();
+        } else {
+          g.toast(`Wave ${s.wave} cleared! +${bonus} gold`);
+          g.sfx.unlock2();
+        }
       }
     }
 
@@ -277,6 +300,11 @@ export class Combat {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       e.spawnT += dt;
+      // backstop: nobody lingers forever (prevents a wave from hanging)
+      if (e.state !== 'dying' && e.spawnT > 110) {
+        this.despawn(e, i);
+        continue;
+      }
       if (e.state === 'dying') {
         e.dieT += dt;
         const t = e.dieT / 0.45;
@@ -358,10 +386,7 @@ export class Combat {
         speed01 = 1;
         if (done) {
           // escaped
-          g.particles.burst(e.pos.x, 0.6, e.pos.z, { count: 10, color: [0x5a8a3a, 0x3d6b2a], speed: 2, up: 3, size: 0.12 });
-          g.scene.remove(e.rig.root);
-          this.pool[e.kind].push(e.rig);
-          this.enemies.splice(i, 1);
+          this.despawn(e, i);
           continue;
         }
       }
@@ -417,14 +442,14 @@ export class Combat {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.t += dt / p.dur;
-      if (p.target && p.target.state !== 'dying' && p.kind === 'arrow') p.to.set(p.target.pos.x, 0.8, p.target.pos.z);
+      if (p.target && p.target.state !== 'dying' && !p.target.gone && p.kind === 'arrow') p.to.set(p.target.pos.x, 0.8, p.target.pos.z);
       p.prev.copy(p.pos);
       const arc = p.kind === 'arrow' ? 1.2 : 5;
       this.ctrl.set((p.from.x + p.to.x) / 2, Math.max(p.from.y, p.to.y) + arc, (p.from.z + p.to.z) / 2);
       bezier(p.from, this.ctrl, p.to, Math.min(1, p.t), p.pos);
       if (p.t >= 1) {
         if (p.kind === 'arrow') {
-          if (p.target && p.target.state !== 'dying') this.damage(p.target, p.dmg, p.from.x, p.from.z, false);
+          if (p.target && p.target.state !== 'dying' && !p.target.gone) this.damage(p.target, p.dmg, p.from.x, p.from.z, false);
         } else {
           g.sfx.boom();
           g.shake(0.18);
@@ -439,7 +464,40 @@ export class Combat {
     }
   }
 
+  /** Enemy leaves the map alive (escaped with loot, or timed out). */
+  private despawn(e: Enemy, i: number): void {
+    const g = this.g;
+    g.particles.burst(e.pos.x, 0.6, e.pos.z, { count: 10, color: [0x5a8a3a, 0x3d6b2a], speed: 2, up: 3, size: 0.12 });
+    this.waveEscaped++;
+    this.waveStolen += e.stolen;
+    e.stolen = 0;
+    e.gone = true;
+    e.state = 'dying';
+    for (const p of this.projectiles) if (p.target === e) p.target = null;
+    g.scene.remove(e.rig.root);
+    this.pool[e.kind].push(e.rig);
+    this.enemies.splice(i, 1);
+  }
+
   private walk(e: Enemy, dt: number): boolean {
+    // stuck detection: wedged between colliders -> sidestep and re-plan
+    const moved = Math.hypot(e.pos.x - e.lastX, e.pos.z - e.lastZ);
+    e.lastX = e.pos.x;
+    e.lastZ = e.pos.z;
+    if (moved < 0.3 * e.speed * dt) {
+      e.stuckT += dt;
+      if (e.stuckT > 0.7) {
+        e.stuckT = 0;
+        const wp0 = e.path[0];
+        const gx = wp0 ? wp0.x - e.pos.x : 0;
+        const gz = wp0 ? wp0.z - e.pos.z : 1;
+        const gl = Math.hypot(gx, gz) || 1;
+        const side = Math.random() < 0.5 ? 1 : -1;
+        this.g.moveAgent(e.pos, e.pos.x + (-gz / gl) * side * 1.0, e.pos.z + (gx / gl) * side * 1.0, 0.35, null);
+        const dest = e.path[e.path.length - 1];
+        if (dest) e.path = findPath(e.pos.x, e.pos.z, dest.x, dest.z);
+      }
+    } else e.stuckT = 0;
     if (!e.path.length) return true;
     const wp = e.path[0];
     const dx = wp.x - e.pos.x;
@@ -479,8 +537,8 @@ export class Combat {
         this.tmp.copy(p.pos).sub(p.prev);
         if (this.tmp.lengthSq() < 1e-8) this.tmp.set(0, 0, 1);
         this.tmp.normalize();
-        this.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.tmp);
-        this.m.compose(p.pos, this.q, new THREE.Vector3(1, 1, 1));
+        this.q.setFromUnitVectors(Combat.UNIT_Z, this.tmp);
+        this.m.compose(p.pos, this.q, Combat.ONE);
         items.pushMatrix('arrow', this.m);
       } else {
         items.push('stone', p.pos.x, p.pos.y, p.pos.z, p.t * 8, p.t * 5, 0, 2.2);

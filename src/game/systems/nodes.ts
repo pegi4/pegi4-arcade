@@ -206,9 +206,15 @@ export class Nodes {
     }
   }
 
+  private maxIdx = new Map<NodeKind, number>();
+
   update(dt: number): void {
     let stumpCount = 0;
+    for (const k of KINDS) this.maxIdx.set(k, -1);
     for (const n of this.list) {
+      // locked zones sit at the end of each kind's index range, so trimming
+      // the draw count skips them entirely
+      if (n.state !== 'hidden' && n.index > this.maxIdx.get(n.kind)!) this.maxIdx.set(n.kind, n.index);
       switch (n.state) {
         case 'falling':
           n.t += dt / (this.isTree(n) ? 0.75 : 0.35);
@@ -300,6 +306,7 @@ export class Nodes {
       im.setColorAt(n.index, this.c);
       im.instanceColor!.needsUpdate = true;
     }
+    for (const k of KINDS) this.meshes.get(k)!.count = this.maxIdx.get(k)! + 1;
     this.stumps.count = stumpCount;
     this.stumps.instanceMatrix.needsUpdate = true;
   }

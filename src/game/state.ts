@@ -14,6 +14,10 @@ export interface SaveData {
   coinPile: number;
   towers: Record<number, { kind: TowerKind; ammo: number }>;
   workers: Array<'lumberjack' | 'carrier'>;
+  /** Items on each worker's back, parallel to `workers`. */
+  workerStacks: CarryType[][];
+  /** Loose items lying on the ground (respawned near camp on load). */
+  dropped: CarryType[];
   wave: number;
   waveTimer: number;
   px: number;
@@ -38,6 +42,8 @@ export function defaultSave(): SaveData {
     coinPile: 0,
     towers: {},
     workers: [],
+    workerStacks: [],
+    dropped: [],
     wave: 0,
     waveTimer: WAVES.firstDelay,
     px: 0,
@@ -64,6 +70,10 @@ export function loadSave(): SaveData {
     if (!Array.isArray(merged.stack)) merged.stack = [];
     if (!Array.isArray(merged.marketStock)) merged.marketStock = [];
     if (!Array.isArray(merged.workers)) merged.workers = [];
+    if (!Array.isArray(merged.workerStacks)) merged.workerStacks = [];
+    if (!Array.isArray(merged.dropped)) merged.dropped = [];
+    if (!merged.towers || typeof merged.towers !== 'object') merged.towers = {};
+    if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
     for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
     }
@@ -145,11 +155,14 @@ export class HudStore {
   };
   private listeners = new Set<Listener>();
 
-  subscribe(fn: Listener): () => void {
+  /** Stable bound function so useSyncExternalStore doesn't resubscribe. */
+  subscribe = (fn: Listener): (() => void) => {
     this.listeners.add(fn);
-    fn(this.state);
-    return () => this.listeners.delete(fn);
-  }
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  getState = (): HudState => this.state;
 
   /** Shallow-merge; only notifies when something actually changed. */
   set(patch: Partial<HudState>): void {

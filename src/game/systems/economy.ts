@@ -100,7 +100,8 @@ export class Economy {
 
     // --- customers
     this.spawnT -= dt;
-    const queueing = this.customers.filter((c) => c.state !== 'leave').length;
+    let queueing = 0;
+    for (const c of this.customers) if (c.state !== 'leave') queueing++;
     if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < MARKET.maxQueue) {
       this.spawnT = 1.1;
       this.spawnCustomer();
@@ -172,7 +173,9 @@ export class Economy {
       const idx = Math.floor((s.coinPile + per * i) / 3);
       this.coinSlot(Math.min(idx, 89), this.tmp);
       const dest = this.tmp.clone();
+      this.g.pend.coinPile += per;
       this.g.flyers.launch('coin', f, () => dest, () => {
+        this.g.pend.coinPile -= per;
         s.coinPile += per;
         this.g.sfx.coin();
       }, 0.45 + i * 0.06, 2.2);

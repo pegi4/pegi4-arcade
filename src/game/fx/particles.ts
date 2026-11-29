@@ -128,8 +128,14 @@ export class Particles {
     }
     this.cubes.count = n;
     if (n) {
-      this.cubes.instanceMatrix.needsUpdate = true;
-      this.cubes.instanceColor!.needsUpdate = true;
+      const im = this.cubes.instanceMatrix;
+      const ic = this.cubes.instanceColor!;
+      im.clearUpdateRanges();
+      im.addUpdateRange(0, n * 16);
+      im.needsUpdate = true;
+      ic.clearUpdateRanges();
+      ic.addUpdateRange(0, n * 3);
+      ic.needsUpdate = true;
     }
   }
 }

@@ -38,6 +38,8 @@ export class Pad {
   private ringMat: THREE.MeshBasicMaterial;
   private fillMat: THREE.MeshBasicMaterial;
   private popT = 1;
+  /** Brief scale punch when something lands on the pad. */
+  punch = 0;
   private hideT = -1;
   color: number;
 
@@ -81,6 +83,8 @@ export class Pad {
     this.tex = new THREE.CanvasTexture(this.canvas);
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.tex.anisotropy = 4;
+    this.tex.generateMipmaps = false;
+    this.tex.minFilter = THREE.LinearFilter;
     const lg = new THREE.PlaneGeometry(size * 0.95, size * 0.95 * 1.25);
     lg.rotateX(-Math.PI / 2);
     this.label = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthWrite: false }));
@@ -169,7 +173,8 @@ export class Pad {
     if (!this.visible) return;
     if (this.popT < 1) this.popT = Math.min(1, this.popT + dt / 0.5);
     const occ = this.occupied ? 1 : 0;
-    const pulse = 1 + Math.sin(time * 4 + this.x) * 0.03 + occ * 0.06;
+    this.punch = Math.max(0, this.punch - dt * 5);
+    const pulse = 1 + Math.sin(time * 4 + this.x) * 0.03 + occ * 0.06 + this.punch * 0.12;
     this.group.scale.setScalar(easeOutBack(this.popT) * pulse);
     this.ringMat.opacity = 0.75 + Math.sin(time * 5 + this.z) * 0.2 + occ * 0.1;
     this.fillMat.opacity = 0.32 + occ * 0.15;

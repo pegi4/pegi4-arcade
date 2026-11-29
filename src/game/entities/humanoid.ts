@@ -99,14 +99,14 @@ export class Humanoid {
     for (const [g, x] of [[this.armL, -0.32], [this.armR, 0.32]] as const) {
       g.position.set(x, 0.96, 0);
       const m = new THREE.Mesh(armGeo, mat);
-      m.castShadow = true;
+      m.castShadow = false;
       g.add(m);
       this.body.add(g);
     }
     for (const [g, x] of [[this.legL, -0.13], [this.legR, 0.13]] as const) {
       g.position.set(x, 0.44, 0);
       const m = new THREE.Mesh(legGeo, mat);
-      m.castShadow = true;
+      m.castShadow = false;
       g.add(m);
       this.body.add(g);
     }
@@ -121,7 +121,7 @@ export class Humanoid {
             ]
           : [paint(T(new THREE.CylinderGeometry(0.1, 0.05, 0.75, 6), 0, 0.05, 0), 0x8a5a2e, 0.1), paint(T(new THREE.DodecahedronGeometry(0.13, 0), 0, 0.38, 0), 0x6b4226)];
       const tool = new THREE.Mesh(merge(parts), mat);
-      tool.castShadow = true;
+      tool.castShadow = false;
       tool.position.set(0, -0.42, 0.08);
       tool.rotation.x = Math.PI / 2;
       this.armR.add(tool);

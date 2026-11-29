@@ -325,7 +325,10 @@ body,
   color: #fff;
   font-weight: 700;
   font-size: 16px;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+  white-space: normal;
   animation: hintIn 0.35s ease-out;
 }
 @keyframes hintIn {
@@ -345,9 +348,13 @@ body,
   border: 3px solid #fff;
   box-shadow: 0 5px 0 #d9a520, 0 10px 26px rgba(0, 0, 0, 0.2);
   font-weight: 800;
-  font-size: 20px;
+  font-size: clamp(15px, 4.8vw, 20px);
   color: #6b4400;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
   animation: toastIn 2.6s ease-out forwards;
 }
 @keyframes toastIn {
@@ -430,7 +437,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 7px;
-  max-height: 46vh;
+  max-height: 34vh;
   overflow-y: auto;
   touch-action: pan-y;
 }
@@ -600,6 +607,10 @@ body,
   background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.05), rgba(30, 80, 40, 0.35));
   cursor: pointer;
   animation: fade 0.4s;
+  transition: opacity 0.28s ease-out;
+}
+.splash.leaving {
+  opacity: 0;
 }
 .logo {
   display: flex;

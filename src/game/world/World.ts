@@ -78,18 +78,18 @@ export class World {
       sh.uniforms.uT = wt;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform float uT;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += sin(position.x*1.3+uT*1.5)*0.04 + cos(position.y*0.9+uT)*0.04;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += sin(position.x*1.3+uT*1.5)*0.04 + cos(position.y*0.9+uT*1.2)*0.04 + sin(position.y*0.35-uT*2.0)*0.03;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed,1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform float uT;')
         .replace(
-          '#include <dithering_fragment>',
-          `#include <dithering_fragment>
-          float edge = min(vWp.x - ${RIVER.x0.toFixed(2)}, ${RIVER.x1.toFixed(2)} - vWp.x);
+          '#include <fog_fragment>',
+          `float edge = min(vWp.x - ${RIVER.x0.toFixed(2)}, ${RIVER.x1.toFixed(2)} - vWp.x);
           float foam = smoothstep(0.7, 0.0, edge) * (0.55 + 0.45 * sin(vWp.z * 2.0 + uT * 2.5));
           float stripes = smoothstep(0.92, 1.0, sin(vWp.z * 0.9 - uT * 2.2 + sin(vWp.x * 1.7) * 1.5));
           float sparkle = step(0.985, fract(sin(dot(floor(vWp.xz * 3.0), vec2(12.9898, 78.233)) + floor(uT * 3.0)) * 43758.5453));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), clamp(foam * 0.8 + stripes * 0.25 + sparkle * 0.6, 0.0, 1.0));`,
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), clamp(foam * 0.8 + stripes * 0.25 + sparkle * 0.6, 0.0, 1.0));
+          #include <fog_fragment>`,
         );
     };
     const wg = new THREE.PlaneGeometry(RIVER.x1 - RIVER.x0, 150, 12, 120);
