@@ -34,7 +34,7 @@ export function defaultSave(): SaveData {
     v: 1,
     gold: 0,
     stack: [],
-    upgrades: { speed: 0, power: 0, capacity: 0, workers: 0, tractor: 0 },
+    upgrades: { speed: 0, power: 0, capacity: 0, workers: 0, tractor: 0, sawmill: 0, market: 0, towers: 0 },
     unlocks: {},
     sawIn: 0,
     sawOut: 0,

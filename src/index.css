@@ -437,7 +437,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 7px;
-  max-height: 34vh;
+  max-height: 40vh;
   overflow-y: auto;
   touch-action: pan-y;
 }

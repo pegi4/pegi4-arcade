@@ -61,7 +61,7 @@ function WavePill({ s, interval }: { s: HudState; interval: number }) {
   );
 }
 
-const UPG_ICON: Record<string, string> = { speed: '👟', power: '⚒️', capacity: '🎒', workers: '👷', tractor: '🚜' };
+const UPG_ICON: Record<string, string> = { speed: '👟', power: '⚒️', capacity: '🎒', workers: '👷', tractor: '🚜', sawmill: '🪚', market: '🏪', towers: '🏹' };
 
 const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrade; gold: number; onBuy: (id: HudUpgrade['id']) => void }) {
   const maxed = u.level >= u.max;

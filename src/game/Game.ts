@@ -6,9 +6,7 @@ import {
   COLORS,
   HIRE_ORDER,
   ITEM_HEIGHT,
-  MARKET,
   PLAYER,
-  SAWMILL,
   TOWER,
   UPGRADE_MAX,
   WAVES,
@@ -16,6 +14,9 @@ import {
   type CarryType,
   type ItemType,
   type UpgradeId,
+  type TowerKind,
+  type BuildingCaps,
+  buildingCaps,
 } from './config';
 import { Sfx } from './audio';
 import { Joystick } from './input';
@@ -93,6 +94,7 @@ export class Game {
   /** Values in flight (debited at source, credited on arrival) so saves never lose them. */
   pend = { gold: 0, coinPile: 0, player: [] as CarryType[], market: [] as CarryType[] };
   paused = true;
+  caps: BuildingCaps = buildingCaps({ speed: 0, power: 0, capacity: 0, workers: 0, tractor: 0, sawmill: 0, market: 0, towers: 0 });
   private showFps = new URLSearchParams(location.search).has('fps');
   private drawerShift = 0;
   private slowWindows = 0;
@@ -235,6 +237,11 @@ export class Game {
   private applyUpgrades(): void {
     const u = this.save.upgrades;
     this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0);
+    this.caps = buildingCaps(u);
+  }
+
+  ammoCap(kind: TowerKind): number {
+    return Math.round(TOWER[kind].ammoCap * this.caps.ammoMul);
   }
 
   get speed(): number {
@@ -324,14 +331,14 @@ export class Game {
     const towers: SaveData['towers'] = {};
     for (const [k, t] of Object.entries(s.towers)) {
       const cfg = TOWER[t.kind];
-      towers[Number(k)] = { kind: t.kind, ammo: Math.min(cfg.ammoCap, t.ammo + (this.ammoPending.get(Number(k)) ?? 0) * cfg.ammoPerItem) };
+      towers[Number(k)] = { kind: t.kind, ammo: Math.min(this.ammoCap(t.kind), t.ammo + (this.ammoPending.get(Number(k)) ?? 0) * cfg.ammoPerItem) };
     }
     const snap: SaveData = {
       ...s,
       gold,
       coinPile: s.coinPile + this.pend.coinPile,
       stack: [...this.player.carrier.stack, ...this.pend.player],
-      sawIn: Math.min(SAWMILL.inputCap, s.sawIn + this.sawInIncoming + (this.economy.sawT >= 0 ? 1 : 0)),
+      sawIn: Math.min(this.caps.sawIn, s.sawIn + this.sawInIncoming + (this.economy.sawT >= 0 ? 1 : 0)),
       marketStock: [...s.marketStock, ...this.pend.market],
       towers,
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack]),
@@ -612,7 +619,7 @@ export class Game {
   depositToSaw(from: THREE.Vector3): void {
     this.sawInIncoming++;
     const slot = this.save.sawIn + this.sawInIncoming - 1;
-    const dest = this.economy.logPileSlot(Math.min(slot, SAWMILL.inputCap - 1), new THREE.Vector3());
+    const dest = this.economy.logPileSlot(Math.min(slot, this.caps.sawIn - 1), new THREE.Vector3());
     this.flyers.launch('log', from, () => dest, () => {
       this.sawInIncoming--;
       this.save.sawIn++;
@@ -624,7 +631,7 @@ export class Game {
     this.marketIncoming++;
     this.pend.market.push(type);
     const slot = this.save.marketStock.length + this.marketIncoming - 1;
-    const dest = this.economy.stockSlot(Math.min(slot, MARKET.stockCap - 1), new THREE.Vector3());
+    const dest = this.economy.stockSlot(Math.min(slot, this.caps.market - 1), new THREE.Vector3());
     this.flyers.launch(type, from, () => dest, () => {
       this.marketIncoming--;
       removeOne(this.pend.market, type);
@@ -721,7 +728,7 @@ export class Game {
       }
     } else if (u.tower && u.towerSlot !== undefined) {
       const slot = u.towerSlot;
-      if (!this.save.towers[slot]) this.save.towers[slot] = { kind: u.tower, ammo: Math.round(TOWER[u.tower].ammoCap * 0.4) };
+      if (!this.save.towers[slot]) this.save.towers[slot] = { kind: u.tower, ammo: Math.round(this.ammoCap(u.tower) * 0.4) };
       const t = this.combat.addTower(slot, u.tower, u.x, u.z, animate);
       const ap = new Pad('ammo', `ammo${slot}`, t.padX, t.padZ, 1.9, u.tower === 'arrow' ? 0xffb38a : 0xc0c8d0, true);
       ap.setLabel('Ammo', [], TOWER[u.tower].ammoItem === 'log' ? 'log' : 'stone');
@@ -761,7 +768,7 @@ export class Game {
     }
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
-      if (st?.kind === 'catapult' && st.ammo < TOWER.catapult.ammoCap - TOWER.catapult.ammoPerItem) consider(t.padX, t.padZ, 'Load stones into the catapult');
+      if (st?.kind === 'catapult' && st.ammo < this.ammoCap('catapult') - TOWER.catapult.ammoPerItem) consider(t.padX, t.padZ, 'Load stones into the catapult');
     }
     return best;
   }
@@ -773,7 +780,7 @@ export class Game {
       if (!pad?.visible || this.save.unlocks[u.id]?.done) continue;
       if ((this.unlockRemaining(u).stone ?? 0) > 0) return true;
     }
-    for (const t of Object.values(this.save.towers)) if (t.kind === 'catapult' && t.ammo < TOWER.catapult.ammoCap) return true;
+    for (const t of Object.values(this.save.towers)) if (t.kind === 'catapult' && t.ammo < this.ammoCap('catapult')) return true;
     return false;
   }
 
@@ -796,6 +803,11 @@ export class Game {
     mk('capacity', 'Back Capacity', `${cap} items`, `${cap + PLAYER.capacityPerLevel} items`);
     const nextHire = HIRE_ORDER[u.workers] ?? 'lumberjack';
     mk('workers', nextHire === 'carrier' ? 'Hire Carrier' : 'Hire Lumberjack', `${u.workers} helpers`, nextHire === 'carrier' ? 'hauls planks → market' : 'chops trees → sawmill');
+    const c = this.caps;
+    const nc = buildingCaps({ ...u, sawmill: u.sawmill + 1, market: u.market + 1, towers: u.towers + 1 });
+    mk('sawmill', 'Sawmill', `${c.sawIn} logs · ${fmt(c.sawTime)}s`, `${nc.sawIn} logs · ${fmt(nc.sawTime)}s`);
+    mk('market', 'Market', `${c.market} stock · ${c.queue} buyers`, `${nc.market} stock · ${nc.queue} buyers`);
+    mk('towers', 'Towers', `ammo x${fmt(c.ammoMul)} · dmg x${fmt(c.dmgMul)}`, `ammo x${fmt(nc.ammoMul)} · dmg x${fmt(nc.dmgMul)}`);
     mk('tractor', 'Mini Tractor', u.tractor ? 'Owned' : 'Ride in style', '+22% speed · +20 cap');
     return list;
   }
@@ -1033,16 +1045,17 @@ export class Game {
       }
     }
     // labels with live counters
-    this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${SAWMILL.inputCap}` }]);
+    this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
     this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
-    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${MARKET.stockCap}` }], undefined, ['plank', 'log', 'stone', 'meat']);
+    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, ['plank', 'log', 'stone', 'meat']);
     this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: `${Math.floor(s.coinPile)}` }]);
     for (const [slot, pad] of this.ammoPads) {
       const st = s.towers[slot];
       if (!st) continue;
       const cfg = TOWER[st.kind];
-      pad.progress = st.ammo / cfg.ammoCap;
-      pad.setLabel('Ammo', [{ icon: cfg.ammoItem === 'log' ? 'log' : 'stone', text: `${Math.ceil(st.ammo / cfg.ammoPerItem)}/${cfg.ammoCap / cfg.ammoPerItem}` }]);
+      const cap = this.ammoCap(st.kind);
+      pad.progress = st.ammo / cap;
+      pad.setLabel('Ammo', [{ icon: cfg.ammoItem === 'log' ? 'log' : 'stone', text: `${Math.ceil(st.ammo / cfg.ammoPerItem)}/${Math.floor(cap / cfg.ammoPerItem)}` }]);
     }
     if (onUpgrade !== this.drawerWasOpen) {
       this.drawerWasOpen = onUpgrade;
@@ -1059,7 +1072,7 @@ export class Game {
     const from = this.tmp;
     switch (pad.kind) {
       case 'sawIn': {
-        if (s.sawIn + this.sawInIncoming >= SAWMILL.inputCap) return false;
+        if (s.sawIn + this.sawInIncoming >= this.caps.sawIn) return false;
         const t = c.take(['log'], from);
         if (!t) return false;
         this.depositToSaw(from.clone());
@@ -1071,7 +1084,7 @@ export class Game {
         return true;
       }
       case 'market': {
-        if (s.marketStock.length + this.marketIncoming >= MARKET.stockCap) return false;
+        if (s.marketStock.length + this.marketIncoming >= this.caps.market) return false;
         const t = c.take(['plank', 'meat', 'log'], from) ?? (this.stoneNeeded() ? null : c.take(['stone'], from));
         if (!t) return false;
         this.depositToMarket(t, from.clone());
@@ -1130,7 +1143,7 @@ export class Game {
         if (!st) return false;
         const cfg = TOWER[st.kind];
         const pending = this.ammoPending.get(slot) ?? 0;
-        if (st.ammo + (pending + 1) * cfg.ammoPerItem > cfg.ammoCap) return false;
+        if (st.ammo + (pending + 1) * cfg.ammoPerItem > this.ammoCap(st.kind)) return false;
         const t = c.take([cfg.ammoItem], from);
         if (!t) return false;
         this.ammoPending.set(slot, pending + 1);
@@ -1138,7 +1151,7 @@ export class Game {
         const dest = new THREE.Vector3(tower.x, st.kind === 'arrow' ? 3.4 : 1.2, tower.z);
         this.flyers.launch(t, from.clone(), () => dest, () => {
           this.ammoPending.set(slot, (this.ammoPending.get(slot) ?? 1) - 1);
-          st.ammo = Math.min(cfg.ammoCap, st.ammo + cfg.ammoPerItem);
+          st.ammo = Math.min(this.ammoCap(st.kind), st.ammo + cfg.ammoPerItem);
           this.sfx.drop();
         }, 0.4, 1.8);
         return true;
@@ -1219,7 +1232,7 @@ export class Game {
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
       if (!st) continue;
-      this.overlay.bar(this.tmp.set(t.x, t.kind === 'arrow' ? 5.4 : 2.8, t.z), st.ammo / TOWER[st.kind].ammoCap, cam, 'ammo');
+      this.overlay.bar(this.tmp.set(t.x, t.kind === 'arrow' ? 5.4 : 2.8, t.z), st.ammo / this.ammoCap(st.kind), cam, 'ammo');
     }
     this.overlay.update(dt, cam);
   }

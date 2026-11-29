@@ -1,6 +1,6 @@
 // Sawmill (logs -> planks), market stall with queuing customers, coin pile.
 import * as THREE from 'three';
-import { ITEM_VALUE, MARKET, SAWMILL, type CarryType } from '../config';
+import { ITEM_VALUE, type CarryType } from '../config';
 import { BUILDINGS, CUSTOMER_PATH } from '../world/layout';
 import { Humanoid } from '../entities/humanoid';
 import type { Game } from '../Game';
@@ -42,25 +42,30 @@ export class Economy {
 
   /** World position of the next free/top slot of a pile. */
   logPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const perLayer = 5;
+    const perRow = 5;
+    const rows = this.g.caps.sawIn > 60 ? 2 : 1;
+    const perLayer = perRow * rows;
     const layer = Math.floor(i / perLayer);
     const k = i % perLayer;
-    const w = perLayer - (layer % 2) * 1;
-    const kk = k % w;
-    return out.set(SAW_IN_PILE.x + (kk - (w - 1) / 2) * 0.26 + (layer % 2) * 0.0, 0.13 + layer * 0.22, SAW_IN_PILE.z);
+    const row = Math.floor(k / perRow);
+    const kk = k % perRow;
+    return out.set(SAW_IN_PILE.x + (kk - (perRow - 1) / 2) * 0.26 + (layer % 2) * 0.06, 0.13 + layer * 0.22, SAW_IN_PILE.z - row * 0.85);
   }
 
   plankPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const col = i % 2;
-    const layer = Math.floor(i / 2);
-    return out.set(SAW_OUT_PILE.x, 0.1 + layer * 0.11, SAW_OUT_PILE.z + (col - 0.5) * 0.36);
+    const cols = this.g.caps.sawOut > 60 ? 4 : 2;
+    const col = i % cols;
+    const layer = Math.floor(i / cols);
+    return out.set(SAW_OUT_PILE.x - Math.floor(col / 2) * 0.95, 0.1 + layer * 0.11, SAW_OUT_PILE.z + ((col % 2) - 0.5) * 0.36);
   }
 
   stockSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
     const perRow = 4;
-    const layer = Math.floor(i / perRow);
-    const k = i % perRow;
-    return out.set(COUNTER.x - 1.35 + k * 0.9, COUNTER.y + 0.07 + layer * 0.14, COUNTER.z + 0.1);
+    const rows = this.g.caps.market > 40 ? 2 : 1;
+    const layer = Math.floor(i / (perRow * rows));
+    const k = i % (perRow * rows);
+    const row = Math.floor(k / perRow);
+    return out.set(COUNTER.x - 1.35 + (k % perRow) * 0.9, COUNTER.y + 0.07 + layer * 0.14, COUNTER.z + 0.1 + (row ? -0.32 : 0) + (rows > 1 ? 0.16 : 0));
   }
 
   coinSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
@@ -73,12 +78,12 @@ export class Economy {
   update(dt: number, time: number): void {
     const s = this.g.save;
     // --- sawmill
-    if (this.sawT < 0 && s.sawIn > 0 && s.sawOut < SAWMILL.outputCap) {
+    if (this.sawT < 0 && s.sawIn > 0 && s.sawOut < this.g.caps.sawOut) {
       s.sawIn--;
       this.sawT = 0;
     }
     if (this.sawT >= 0) {
-      this.sawT += dt / SAWMILL.processTime;
+      this.sawT += dt / this.g.caps.sawTime;
       this.bladeSpin = Math.min(1, this.bladeSpin + dt * 4);
       if (this.sawT > 0.45 && this.sawT < 0.9 && Math.random() < dt * 30) {
         this.g.world.sawmill.blade.getWorldPosition(this.tmp);
@@ -102,7 +107,7 @@ export class Economy {
     this.spawnT -= dt;
     let queueing = 0;
     for (const c of this.customers) if (c.state !== 'leave') queueing++;
-    if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < MARKET.maxQueue) {
+    if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < this.g.caps.queue) {
       this.spawnT = 1.1;
       this.spawnCustomer();
     }
@@ -144,7 +149,7 @@ export class Economy {
       if (c.state === 'queue' && c.slot === 0 && d < 0.3) {
         c.serveT -= dt;
         if (c.serveT <= 0 && s.marketStock.length > 0) {
-          c.serveT = MARKET.serveTime;
+          c.serveT = this.g.caps.serve;
           const t = s.marketStock.pop()!;
           this.stockSlot(s.marketStock.length, this.tmp);
           const from = this.tmp.clone();
@@ -213,12 +218,12 @@ export class Economy {
     const s = this.g.save;
     const items = this.g.items;
     const p = this.tmp;
-    const inN = Math.min(s.sawIn, SAWMILL.inputCap);
+    const inN = Math.min(s.sawIn, this.g.caps.sawIn);
     for (let i = 0; i < inN; i++) {
       this.logPileSlot(i, p);
       items.push('log', p.x, p.y, p.z, 0, 0, 0, 1);
     }
-    for (let i = 0; i < Math.min(s.sawOut, SAWMILL.outputCap); i++) {
+    for (let i = 0; i < Math.min(s.sawOut, this.g.caps.sawOut); i++) {
       this.plankPileSlot(i, p);
       items.push('plank', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
     }

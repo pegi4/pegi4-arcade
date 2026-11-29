@@ -428,7 +428,7 @@ export class Combat {
         if (t.kind === 'arrow') t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y, damp(10, dt));
         else t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y + Math.PI, damp(5, dt));
         if (t.cooldown <= 0 && st && st.ammo > 0) {
-          t.cooldown = cfg.fireInterval;
+          t.cooldown = cfg.fireInterval * this.g.caps.fireMul;
           st.ammo--;
           t.fireAnim = 1;
           this.fire(t, target);
@@ -518,14 +518,14 @@ export class Combat {
     const from = new THREE.Vector3(t.x, t.kind === 'arrow' ? 3.8 : 2.2, t.z);
     if (t.kind === 'arrow') {
       const d = Math.hypot(target.pos.x - t.x, target.pos.z - t.z);
-      this.projectiles.push({ kind: 'arrow', from, to: new THREE.Vector3(target.pos.x, 0.8, target.pos.z), target, t: 0, dur: 0.12 + d * 0.035, dmg: cfg.damage, splash: 0, pos: from.clone(), prev: from.clone() });
+      this.projectiles.push({ kind: 'arrow', from, to: new THREE.Vector3(target.pos.x, 0.8, target.pos.z), target, t: 0, dur: 0.12 + d * 0.035, dmg: cfg.damage * this.g.caps.dmgMul, splash: 0, pos: from.clone(), prev: from.clone() });
       this.g.sfx.arrow();
     } else {
       // lead the target a little
       const lead = 0.9;
       const tx = target.pos.x + (target.path[0] ? Math.sign(target.path[0].x - target.pos.x) * target.speed * lead * 0.5 : 0);
       const tz = target.pos.z + (target.path[0] ? Math.sign(target.path[0].z - target.pos.z) * target.speed * lead * 0.5 : 0);
-      this.projectiles.push({ kind: 'rock', from, to: new THREE.Vector3(tx, 0.2, tz), target: null, t: 0, dur: 0.95, dmg: cfg.damage, splash: TOWER.catapult.splash, pos: from.clone(), prev: from.clone() });
+      this.projectiles.push({ kind: 'rock', from, to: new THREE.Vector3(tx, 0.2, tz), target: null, t: 0, dur: 0.95, dmg: cfg.damage * this.g.caps.dmgMul, splash: TOWER.catapult.splash, pos: from.clone(), prev: from.clone() });
       this.g.sfx.catapult();
     }
   }

@@ -1,7 +1,7 @@
 // Autonomous helpers: lumberjacks chop & deliver logs to the sawmill,
 // carriers haul planks from the sawmill to the market.
 import * as THREE from 'three';
-import { MARKET, SAWMILL, WORKER } from '../config';
+import { WORKER } from '../config';
 import { Humanoid } from '../entities/humanoid';
 import { BUILDINGS, findPath } from '../world/layout';
 import type { Game } from '../Game';
@@ -194,7 +194,7 @@ export class Workers {
             w.state = 'seek';
             break;
           }
-          if (s.sawIn + g.sawInIncoming >= SAWMILL.inputCap) break;
+          if (s.sawIn + g.sawInIncoming >= g.caps.sawIn) break;
           const item = w.carrier.take(['log'], this.tmp);
           if (!item) {
             // non-log junk: just drop it on the ground
@@ -246,7 +246,7 @@ export class Workers {
             w.path = [];
             break;
           }
-          if (s.marketStock.length + g.marketIncoming >= MARKET.stockCap) break;
+          if (s.marketStock.length + g.marketIncoming >= g.caps.market) break;
           const item = w.carrier.take(['plank', 'log', 'meat'], this.tmp);
           if (item) g.depositToMarket(item, this.tmp);
           break;

@@ -80,6 +80,9 @@ export const UPGRADE_MAX = {
   capacity: 14,
   workers: WORKER.max,
   tractor: 1,
+  sawmill: 10,
+  market: 10,
+  towers: 8,
 };
 
 export type UpgradeId = keyof typeof UPGRADE_MAX;
@@ -96,8 +99,30 @@ export function upgradeCost(id: UpgradeId, level: number): number {
       return Math.round(40 * Math.pow(1.75, level));
     case 'tractor':
       return 900;
+    case 'sawmill':
+      return Math.round(45 * Math.pow(1.6, level));
+    case 'market':
+      return Math.round(40 * Math.pow(1.6, level));
+    case 'towers':
+      return Math.round(70 * Math.pow(1.7, level));
   }
 }
+
+/** Building stats derived from upgrade levels. */
+export function buildingCaps(u: Record<UpgradeId, number>) {
+  return {
+    sawIn: SAWMILL.inputCap + u.sawmill * 30,
+    sawOut: SAWMILL.outputCap + u.sawmill * 30,
+    sawTime: SAWMILL.processTime * Math.pow(0.84, u.sawmill),
+    market: MARKET.stockCap + u.market * 25,
+    serve: MARKET.serveTime * Math.pow(0.85, u.market),
+    queue: Math.min(8, MARKET.maxQueue + Math.ceil(u.market / 2)),
+    ammoMul: 1 + u.towers * 0.5,
+    fireMul: Math.pow(0.88, u.towers),
+    dmgMul: 1 + u.towers * 0.15,
+  };
+}
+export type BuildingCaps = ReturnType<typeof buildingCaps>;
 
 /** Order in which "Hire" produces workers. Carriers haul planks sawmill→market. */
 export const HIRE_ORDER: Array<'lumberjack' | 'carrier'> = [
