@@ -1085,7 +1085,8 @@ export class Game {
       }
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) return false;
-        const t = c.take(['plank', 'meat', 'log'], from) ?? (this.stoneNeeded() ? null : c.take(['stone'], from));
+        // planks/meat/logs first, then stones; the market always buys everything
+        const t = c.take(['plank', 'meat', 'log'], from) ?? c.take(['stone'], from);
         if (!t) return false;
         this.depositToMarket(t, from.clone());
         return true;
