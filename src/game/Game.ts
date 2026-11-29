@@ -742,6 +742,30 @@ export class Game {
     }
   }
 
+  /** Nearest pad that currently wants stone (unlock or catapult ammo). */
+  private stoneSink(): { x: number; z: number; hint: string } | null {
+    const p = this.player.pos;
+    let best: { x: number; z: number; hint: string } | null = null;
+    let bd = Infinity;
+    const consider = (x: number, z: number, hint: string) => {
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d < bd) {
+        bd = d;
+        best = { x, z, hint };
+      }
+    };
+    for (const u of UNLOCKS) {
+      const pad = this.padById.get(u.id);
+      if (!pad?.visible || this.save.unlocks[u.id]?.done) continue;
+      if ((this.unlockRemaining(u).stone ?? 0) > 0) consider(u.x, u.z, `Bring stones to ${u.label}`);
+    }
+    for (const t of this.combat.towers) {
+      const st = this.save.towers[t.slot];
+      if (st?.kind === 'catapult' && st.ammo < TOWER.catapult.ammoCap - TOWER.catapult.ammoPerItem) consider(t.padX, t.padZ, 'Load stones into the catapult');
+    }
+    return best;
+  }
+
   /** True while a visible unlock pad or catapult still wants stone. */
   private stoneNeeded(): boolean {
     for (const u of UNLOCKS) {
@@ -924,7 +948,8 @@ export class Game {
       const enemy = this.combat.nearest(p.pos.x, p.pos.z, reach + 0.7);
       if (enemy) this.swingTarget = { enemy };
       else {
-        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach) : null;
+        const stoneOk = this.stoneNeeded() || p.carrier.countOf('stone') < 10;
+        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock') : null;
         this.swingTarget = node ? { node } : null;
       }
       if (this.swingTarget) {
@@ -1010,7 +1035,7 @@ export class Game {
     // labels with live counters
     this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${SAWMILL.inputCap}` }]);
     this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
-    this.padById.get('market')!.setLabel('Market', [{ icon: 'plank', text: `${s.marketStock.length + this.marketIncoming}/${MARKET.stockCap}` }]);
+    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${MARKET.stockCap}` }], undefined, ['plank', 'log', 'stone', 'meat']);
     this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: `${Math.floor(s.coinPile)}` }]);
     for (const [slot, pad] of this.ammoPads) {
       const st = s.towers[slot];
@@ -1204,6 +1229,12 @@ export class Game {
     const s = this.save;
     const c = this.player.carrier;
     if (!this.moved && s.stats.felled === 0) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'Drag anywhere to move' };
+    const stones = c.countOf('stone');
+    if (stones > 0) {
+      const sink = this.stoneSink();
+      if (sink) return sink;
+      if (stones >= 6 || c.full) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: 'Sell spare stones at the Market' };
+    }
     if (s.unlocks.quarry?.done) return null;
     const logs = c.countOf('log');
     if (s.stats.felled === 0 || (c.count === 0 && s.sawIn === 0 && s.sawOut === 0 && s.marketStock.length === 0 && s.coinPile < 1 && s.gold < 5)) {

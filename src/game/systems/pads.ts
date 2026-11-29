@@ -94,8 +94,8 @@ export class Pad {
   }
 
   /** Redraw label only when its content signature changes. */
-  setLabel(title: string, lines: PadLine[], big?: IconKind): void {
-    const sig = title + '|' + lines.map((l) => l.icon + l.text + (l.done ? '1' : '0')).join(',') + (big ?? '');
+  setLabel(title: string, lines: PadLine[], big?: IconKind, accepts?: IconKind[]): void {
+    const sig = title + '|' + lines.map((l) => l.icon + l.text + (l.done ? '1' : '0')).join(',') + (big ?? '') + (accepts?.join('') ?? '');
     if (sig === this.sig) return;
     this.sig = sig;
     const ctx = this.canvas.getContext('2d')!;
@@ -132,6 +132,17 @@ export class Pad {
       ctx.fillStyle = l.done ? '#9dff8a' : '#ffffff';
       ctx.fillText(l.text, x0 + 62 + tw / 2, y + 2);
     });
+    // row of small icons: what this pad accepts
+    if (accepts?.length) {
+      const y = startY + lines.length * 62 + 6;
+      const step = 54;
+      const x0 = W / 2 - ((accepts.length - 1) * step) / 2;
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.roundRect(x0 - 32, y - 28, (accepts.length - 1) * step + 64, 56, 28);
+      ctx.fill();
+      accepts.forEach((ic, i) => drawIcon(ctx, ic, x0 + i * step, y, 46));
+    }
     this.tex.needsUpdate = true;
   }
 
