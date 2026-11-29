@@ -1,0 +1,242 @@
+// Fully procedural SFX via the Web Audio API — no audio files.
+export class Sfx {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  muted = false;
+  private popStep = 0;
+  private lastPop = 0;
+  private lastPlay = new Map<string, number>();
+  private birdT = 4;
+
+  /** Must be called from a user gesture. */
+  unlock(): void {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      return;
+    }
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC({ latencyHint: 'interactive' });
+    const comp = this.ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.55;
+    this.master.connect(comp);
+    comp.connect(this.ctx.destination);
+    const len = this.ctx.sampleRate;
+    this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+
+  setMuted(m: boolean): void {
+    this.muted = m;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.02);
+  }
+
+  suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
+  }
+  resume(): void {
+    if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  private ok(key: string, minGap: number): boolean {
+    if (!this.ctx || this.muted) return false;
+    const t = this.ctx.currentTime;
+    const last = this.lastPlay.get(key) ?? -1;
+    if (t - last < minGap) return false;
+    this.lastPlay.set(key, t);
+    return true;
+  }
+
+  private tone(freq: number, dur: number, type: OscillatorType, vol: number, slideTo?: number, delay = 0, attack = 0.004): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(this.master!);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  private noise(dur: number, vol: number, filterType: BiquadFilterType, freq: number, q = 1, delay = 0, freqTo?: number): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const f = ctx.createBiquadFilter();
+    f.type = filterType;
+    f.frequency.setValueAtTime(freq, t);
+    if (freqTo) f.frequency.exponentialRampToValueAtTime(freqTo, t + dur);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master!);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+
+  /** Pitch climbs a pentatonic scale for rapid successive pops. */
+  pop(): void {
+    if (!this.ok('pop', 0.025)) return;
+    const now = this.ctx!.currentTime;
+    if (now - this.lastPop > 0.7) this.popStep = 0;
+    this.lastPop = now;
+    const scale = [0, 2, 4, 7, 9];
+    const st = this.popStep++;
+    const semis = scale[st % 5] + 12 * Math.floor(st / 5);
+    const f = 420 * Math.pow(2, Math.min(semis, 30) / 12);
+    this.tone(f, 0.09, 'triangle', 0.22, f * 1.5);
+    this.tone(f * 2, 0.05, 'sine', 0.06);
+  }
+
+  drop(): void {
+    if (!this.ok('drop', 0.03)) return;
+    const f = 300 + Math.random() * 60;
+    this.tone(f, 0.08, 'triangle', 0.18, f * 0.6);
+  }
+
+  chop(): void {
+    if (!this.ok('chop', 0.05)) return;
+    this.tone(150, 0.12, 'sine', 0.5, 55);
+    this.noise(0.08, 0.35, 'bandpass', 1800, 1.2);
+    this.noise(0.05, 0.25, 'highpass', 4000, 0.7);
+  }
+
+  mine(): void {
+    if (!this.ok('mine', 0.05)) return;
+    this.tone(900 + Math.random() * 200, 0.12, 'square', 0.06, 700);
+    this.tone(1800, 0.08, 'sine', 0.1);
+    this.noise(0.06, 0.3, 'highpass', 3000, 1);
+  }
+
+  fell(): void {
+    if (!this.ok('fell', 0.1)) return;
+    this.noise(0.35, 0.18, 'bandpass', 500, 4, 0, 200);
+    this.tone(90, 0.3, 'sine', 0.55, 40, 0.18);
+    this.noise(0.2, 0.25, 'lowpass', 600, 1, 0.18);
+  }
+
+  coin(): void {
+    if (!this.ok('coin', 0.03)) return;
+    const d = 1 + (Math.random() - 0.5) * 0.04;
+    this.tone(1318 * d, 0.12, 'sine', 0.16);
+    this.tone(1976 * d, 0.22, 'sine', 0.12, undefined, 0.05);
+  }
+
+  hit(): void {
+    if (!this.ok('hit', 0.04)) return;
+    this.tone(220, 0.1, 'square', 0.14, 90);
+    this.noise(0.09, 0.4, 'lowpass', 2500, 1);
+  }
+
+  hurt(): void {
+    if (!this.ok('hurt', 0.15)) return;
+    this.tone(260, 0.18, 'sawtooth', 0.12, 120);
+  }
+
+  enemyDie(): void {
+    if (!this.ok('die', 0.05)) return;
+    this.tone(700, 0.25, 'square', 0.08, 140);
+    this.noise(0.25, 0.2, 'bandpass', 900, 2, 0.02, 300);
+  }
+
+  arrow(): void {
+    if (!this.ok('arrow', 0.06)) return;
+    this.noise(0.14, 0.18, 'bandpass', 2500, 3, 0, 900);
+    this.tone(500, 0.05, 'triangle', 0.08, 300);
+  }
+
+  catapult(): void {
+    if (!this.ok('cata', 0.1)) return;
+    this.tone(110, 0.2, 'sine', 0.4, 60);
+    this.noise(0.2, 0.2, 'lowpass', 800, 1);
+  }
+
+  boom(): void {
+    if (!this.ok('boom', 0.08)) return;
+    this.tone(80, 0.4, 'sine', 0.6, 35);
+    this.noise(0.35, 0.4, 'lowpass', 1200, 1, 0, 200);
+  }
+
+  unlock2(): void {
+    if (!this.ok('unlock', 0.2)) return;
+    const notes = [523, 659, 784, 1046, 1318];
+    notes.forEach((n, i) => this.tone(n, 0.35, 'triangle', 0.18, undefined, i * 0.07));
+    this.noise(0.6, 0.06, 'highpass', 6000, 0.5, 0.2);
+  }
+
+  upgrade(): void {
+    if (!this.ok('upg', 0.08)) return;
+    this.tone(400, 0.3, 'triangle', 0.2, 1200);
+    this.tone(800, 0.25, 'sine', 0.1, 1600, 0.08);
+    this.tone(1568, 0.3, 'sine', 0.08, undefined, 0.22);
+  }
+
+  deny(): void {
+    if (!this.ok('deny', 0.2)) return;
+    this.tone(180, 0.12, 'square', 0.08);
+    this.tone(140, 0.16, 'square', 0.08, undefined, 0.1);
+  }
+
+  horn(): void {
+    if (!this.ok('horn', 1)) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lg = ctx.createGain();
+    const g = ctx.createGain();
+    const f = ctx.createBiquadFilter();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(146, t);
+    o.frequency.linearRampToValueAtTime(174, t + 0.25);
+    lfo.frequency.value = 5;
+    lg.gain.value = 3;
+    lfo.connect(lg);
+    lg.connect(o.frequency);
+    f.type = 'lowpass';
+    f.frequency.value = 900;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.15);
+    g.gain.setValueAtTime(0.22, t + 1.0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+    o.connect(f);
+    f.connect(g);
+    g.connect(this.master!);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 1.6);
+    lfo.stop(t + 1.6);
+  }
+
+  tick(): void {
+    if (!this.ok('tick', 0.5)) return;
+    this.tone(1100, 0.05, 'square', 0.05);
+  }
+
+  /** Ambient birdsong; call every frame. */
+  ambient(dt: number): void {
+    if (!this.ctx || this.muted) return;
+    this.birdT -= dt;
+    if (this.birdT > 0) return;
+    this.birdT = 3 + Math.random() * 6;
+    const base = 2200 + Math.random() * 1400;
+    const n = 2 + ((Math.random() * 3) | 0);
+    for (let i = 0; i < n; i++) this.tone(base * (1 + Math.random() * 0.2), 0.09, 'sine', 0.025, base * 1.3, i * 0.11);
+  }
+}

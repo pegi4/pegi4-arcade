@@ -1,0 +1,243 @@
+// Sawmill (logs -> planks), market stall with queuing customers, coin pile.
+import * as THREE from 'three';
+import { ITEM_VALUE, MARKET, SAWMILL, type CarryType } from '../config';
+import { BUILDINGS, CUSTOMER_PATH } from '../world/layout';
+import { Humanoid } from '../entities/humanoid';
+import type { Game } from '../Game';
+import { damp } from '../util';
+
+interface Customer {
+  rig: Humanoid;
+  pos: THREE.Vector3;
+  yaw: number;
+  state: 'enter' | 'queue' | 'leave';
+  wants: number;
+  got: number;
+  serveT: number;
+  slot: number;
+  bought: CarryType[];
+}
+
+const SHIRTS = [0x4fa3e0, 0xf2a03d, 0xb36ad6, 0x5cc48a, 0xf07fa8, 0x8fd0f0, 0xffd34d];
+
+export const SAW_IN_PILE = new THREE.Vector3(BUILDINGS.sawmillIn.x + 0.4, 0, BUILDINGS.sawmillIn.z - 2.3);
+export const SAW_OUT_PILE = new THREE.Vector3(BUILDINGS.sawmillOut.x - 2.1, 0, BUILDINGS.sawmillOut.z + 0.1);
+export const COIN_PILE = new THREE.Vector3(BUILDINGS.coins.x + 0.2, 0, BUILDINGS.coins.z - 1.9);
+export const COUNTER = new THREE.Vector3(BUILDINGS.market.x, 1.14, BUILDINGS.market.z);
+
+export class Economy {
+  /** 0..1 progress of the log currently on the saw, -1 when idle. */
+  sawT = -1;
+  private bladeSpin = 0;
+  customers: Customer[] = [];
+  private spawnT = 0;
+  private pool: Humanoid[] = [];
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  constructor(private g: Game) {}
+
+  get sawIn(): number {
+    return this.g.save.sawIn;
+  }
+
+  /** World position of the next free/top slot of a pile. */
+  logPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const perLayer = 5;
+    const layer = Math.floor(i / perLayer);
+    const k = i % perLayer;
+    const w = perLayer - (layer % 2) * 1;
+    const kk = k % w;
+    return out.set(SAW_IN_PILE.x + (kk - (w - 1) / 2) * 0.26 + (layer % 2) * 0.0, 0.13 + layer * 0.22, SAW_IN_PILE.z);
+  }
+
+  plankPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const col = i % 2;
+    const layer = Math.floor(i / 2);
+    return out.set(SAW_OUT_PILE.x, 0.1 + layer * 0.11, SAW_OUT_PILE.z + (col - 0.5) * 0.36);
+  }
+
+  stockSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const perRow = 4;
+    const layer = Math.floor(i / perRow);
+    const k = i % perRow;
+    return out.set(COUNTER.x - 1.35 + k * 0.9, COUNTER.y + 0.07 + layer * 0.14, COUNTER.z + 0.1);
+  }
+
+  coinSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const col = i % 6;
+    const layer = Math.floor(i / 6);
+    const a = col * 1.05;
+    return out.set(COIN_PILE.x + Math.cos(a) * 0.34 * (col ? 1 : 0), 0.04 + layer * 0.05, COIN_PILE.z + Math.sin(a) * 0.34 * (col ? 1 : 0));
+  }
+
+  update(dt: number, time: number): void {
+    const s = this.g.save;
+    // --- sawmill
+    if (this.sawT < 0 && s.sawIn > 0 && s.sawOut < SAWMILL.outputCap) {
+      s.sawIn--;
+      this.sawT = 0;
+    }
+    if (this.sawT >= 0) {
+      this.sawT += dt / SAWMILL.processTime;
+      this.bladeSpin = Math.min(1, this.bladeSpin + dt * 4);
+      if (this.sawT > 0.45 && this.sawT < 0.9 && Math.random() < dt * 30) {
+        this.g.world.sawmill.blade.getWorldPosition(this.tmp);
+        this.g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 2, color: [0xf0c98e, 0xe8b877], speed: 2.5, up: 2.5, size: 0.07, life: 0.5 });
+      }
+      if (this.sawT >= 1) {
+        this.sawT = -1;
+        this.plankPileSlot(s.sawOut, this.tmp);
+        this.g.world.sawmill.blade.getWorldPosition(this.tmp2);
+        const dest = this.tmp.clone();
+        const from = this.tmp2.clone();
+        this.g.flyers.launch('plank', from, () => dest, () => {
+          s.sawOut++;
+          this.g.sfx.drop();
+        }, 0.35, 0.8);
+      }
+    } else this.bladeSpin = Math.max(0, this.bladeSpin - dt * 1.5);
+    this.g.world.sawmill.blade.rotation.z -= dt * 30 * this.bladeSpin;
+
+    // --- customers
+    this.spawnT -= dt;
+    const queueing = this.customers.filter((c) => c.state !== 'leave').length;
+    if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < MARKET.maxQueue) {
+      this.spawnT = 1.1;
+      this.spawnCustomer();
+    }
+    // assign queue slots in order
+    let slot = 0;
+    for (const c of this.customers) if (c.state !== 'leave') c.slot = slot++;
+    for (let i = this.customers.length - 1; i >= 0; i--) {
+      const c = this.customers[i];
+      let tx: number;
+      let tz: number;
+      if (c.state === 'leave') {
+        tx = CUSTOMER_PATH.exit.x;
+        tz = CUSTOMER_PATH.exit.z;
+      } else {
+        tx = CUSTOMER_PATH.queueStart.x;
+        tz = CUSTOMER_PATH.queueStart.z - c.slot * CUSTOMER_PATH.queueStep;
+      }
+      const dx = tx - c.pos.x;
+      const dz = tz - c.pos.z;
+      const d = Math.hypot(dx, dz);
+      let speed01 = 0;
+      if (d > 0.08) {
+        const sp = Math.min(d, 2.6 * dt);
+        c.pos.x += (dx / d) * sp;
+        c.pos.z += (dz / d) * sp;
+        c.yaw = Math.atan2(dx, dz);
+        speed01 = 0.6;
+      } else if (c.state !== 'leave') {
+        c.yaw += (0 - c.yaw) * damp(8, dt);
+        if (c.state === 'enter') c.state = 'queue';
+      }
+      if (c.state === 'leave' && d < 0.3) {
+        this.g.scene.remove(c.rig.root);
+        this.pool.push(c.rig);
+        this.customers.splice(i, 1);
+        continue;
+      }
+      // front customer gets served
+      if (c.state === 'queue' && c.slot === 0 && d < 0.3) {
+        c.serveT -= dt;
+        if (c.serveT <= 0 && s.marketStock.length > 0) {
+          c.serveT = MARKET.serveTime;
+          const t = s.marketStock.pop()!;
+          this.stockSlot(s.marketStock.length, this.tmp);
+          const from = this.tmp.clone();
+          const cpos = c.pos;
+          c.got++;
+          c.bought.push(t);
+          this.g.flyers.launch(t, from, () => this.tmp2.set(cpos.x, 1.0, cpos.z), () => {
+            c.rig.squash = 1;
+            this.payCoins(c.pos, ITEM_VALUE[t]);
+          }, 0.3, 0.8);
+          if (c.got >= c.wants) c.state = 'leave';
+        }
+      }
+      c.rig.root.position.copy(c.pos);
+      c.rig.root.rotation.y = c.yaw;
+      c.rig.animate(dt, speed01, time);
+    }
+  }
+
+  private payCoins(from: THREE.Vector3, value: number): void {
+    const s = this.g.save;
+    const coins = Math.max(1, Math.min(4, Math.round(value / 2)));
+    const per = value / coins;
+    for (let i = 0; i < coins; i++) {
+      const f = new THREE.Vector3(from.x, 1.2, from.z);
+      const idx = Math.floor((s.coinPile + per * i) / 3);
+      this.coinSlot(Math.min(idx, 89), this.tmp);
+      const dest = this.tmp.clone();
+      this.g.flyers.launch('coin', f, () => dest, () => {
+        s.coinPile += per;
+        this.g.sfx.coin();
+      }, 0.45 + i * 0.06, 2.2);
+    }
+  }
+
+  private spawnCustomer(): void {
+    const rig =
+      this.pool.pop() ??
+      new Humanoid({
+        skin: [0xffcc9a, 0xe0a878, 0xc08560, 0xffdcb8][(Math.random() * 4) | 0],
+        shirt: SHIRTS[(Math.random() * SHIRTS.length) | 0],
+        pants: [0x6b4a33, 0x3c5a99, 0x555555][(Math.random() * 3) | 0],
+        hat: Math.random() < 0.5 ? 0xf3d39a : null,
+        hatKind: Math.random() < 0.5 ? 'cap' : 'none',
+        tool: 'sack',
+        scale: 0.92,
+      });
+    rig.root.visible = true;
+    this.g.scene.add(rig.root);
+    this.customers.push({
+      rig,
+      pos: new THREE.Vector3(CUSTOMER_PATH.enter.x, 0, CUSTOMER_PATH.enter.z),
+      yaw: 0,
+      state: 'enter',
+      wants: 1 + ((Math.random() * 3) | 0),
+      got: 0,
+      serveT: 0.3,
+      slot: 0,
+      bought: [],
+    });
+  }
+
+  render(): void {
+    const s = this.g.save;
+    const items = this.g.items;
+    const p = this.tmp;
+    const inN = Math.min(s.sawIn, SAWMILL.inputCap);
+    for (let i = 0; i < inN; i++) {
+      this.logPileSlot(i, p);
+      items.push('log', p.x, p.y, p.z, 0, 0, 0, 1);
+    }
+    for (let i = 0; i < Math.min(s.sawOut, SAWMILL.outputCap); i++) {
+      this.plankPileSlot(i, p);
+      items.push('plank', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
+    }
+    // log on the saw table
+    if (this.sawT >= 0) {
+      const f = this.g.world.sawmill.feeder;
+      f.getWorldPosition(p);
+      const blade = this.g.world.sawmill.blade;
+      blade.getWorldPosition(this.tmp2);
+      const t = Math.min(1, this.sawT);
+      const x = p.x + (this.tmp2.x - p.x) * t;
+      const z = p.z + (this.tmp2.z - p.z) * t;
+      items.push(t < 0.6 ? 'log' : 'plank', x, p.y + 0.05, z, 0, Math.PI / 2, 0, 1);
+    }
+    for (let i = 0; i < s.marketStock.length; i++) {
+      this.stockSlot(i, p);
+      items.push(s.marketStock[i], p.x, p.y, p.z, 0, 0, 0, 0.9);
+    }
+    const coinN = Math.min(90, Math.ceil(s.coinPile / 3));
+    for (let i = 0; i < coinN; i++) {
+      this.coinSlot(i, p);
+      items.push('coin', p.x, p.y, p.z, 0, i * 0.7, 0, 1);
+    }
+  }
+}

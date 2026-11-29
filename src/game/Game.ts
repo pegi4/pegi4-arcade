@@ -1,0 +1,1193 @@
+// Game orchestrator: renderer, loop, camera, player actions, pad transfers,
+// unlocks, upgrades, persistence and HUD sync.
+import * as THREE from 'three';
+import {
+  CAMERA_YAW,
+  COLORS,
+  HIRE_ORDER,
+  ITEM_HEIGHT,
+  MARKET,
+  PLAYER,
+  SAWMILL,
+  TOWER,
+  UPGRADE_MAX,
+  WAVES,
+  upgradeCost,
+  type CarryType,
+  type ItemType,
+  type UpgradeId,
+} from './config';
+import { Sfx } from './audio';
+import { Joystick } from './input';
+import { ItemRenderer } from './fx/items';
+import { Particles } from './fx/particles';
+import { Overlay } from './fx/overlay';
+import { World } from './world/World';
+import { Nodes, type ResNode } from './systems/nodes';
+import { Player } from './entities/Player';
+import { Carrier, Flyers, Pickups } from './systems/stack';
+import { Pad, type PadLine } from './systems/pads';
+import { COIN_PILE, Economy, SAW_IN_PILE, SAW_OUT_PILE } from './systems/economy';
+import { Workers, type Worker } from './systems/workers';
+import { Combat, type Enemy } from './systems/combat';
+import { BUILDINGS, STATIC_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
+import { HudStore, type HudUpgrade, type SaveData, clearSave, loadSave, writeSave } from './state';
+import { occludeUniforms, windUniform } from './world/meshes';
+import { angleLerp, clamp, damp } from './util';
+import type { IconKind } from './fx/icons';
+
+const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', gold: 'gold' };
+
+export class Game {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera: THREE.PerspectiveCamera;
+  sun: THREE.DirectionalLight;
+  save: SaveData;
+  sfx = new Sfx();
+  joystick: Joystick;
+  items: ItemRenderer;
+  flyers = new Flyers();
+  pickups = new Pickups();
+  particles: Particles;
+  overlay: Overlay;
+  world: World;
+  nodes: Nodes;
+  player: Player;
+  economy: Economy;
+  workers: Workers;
+  combat: Combat;
+  pads: Pad[] = [];
+  private padById = new Map<string, Pad>();
+  private ammoPads = new Map<number, Pad>();
+  private colliders: Array<[number, number, number]> = STATIC_COLLIDERS.map((c) => [...c] as [number, number, number]);
+  sawInIncoming = 0;
+  marketIncoming = 0;
+  private unlockPending = new Map<string, number>();
+  private ammoPending = new Map<number, number>();
+  time = 0;
+  private raf = 0;
+  private last = 0;
+  private running = false;
+  private focus = new THREE.Vector3();
+  private look = new THREE.Vector3();
+  private trauma = 0;
+  private camDist = 24;
+  private baseDist = 23;
+  private swingTarget: { node?: ResNode; enemy?: Enemy } | null = null;
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  private hudT = 0;
+  private saveT = 0;
+  private toastId = 0;
+  private tally = new Map<string, { n: number; t: number; kind: 'gold' | 'wood' | 'stone' | 'info' }>();
+  private guide: THREE.Mesh;
+  private frameTimes: number[] = [];
+  private pixelRatio: number;
+  private fpsAcc = 0;
+  private fpsFrames = 0;
+  private fps = 60;
+  private container: HTMLElement;
+  private moved = false;
+  private drawerWasOpen = false;
+
+  constructor(container: HTMLElement, public hud: HudStore) {
+    this.container = container;
+    const dpr = window.devicePixelRatio || 1;
+    this.pixelRatio = Math.min(dpr, 2);
+    this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5, powerPreference: 'high-performance', stencil: false });
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.domElement.className = 'game-canvas';
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color(COLORS.sky);
+    this.scene.fog = new THREE.Fog(COLORS.fog, 34, 80);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 200);
+
+    const hemi = new THREE.HemisphereLight(0xdff4ff, 0x7fb24f, 1.35);
+    this.scene.add(hemi);
+    this.sun = new THREE.DirectionalLight(0xfff0d0, 2.7);
+    this.sun.castShadow = true;
+    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    const sm = mobile ? 1024 : 2048;
+    this.sun.shadow.mapSize.set(sm, sm);
+    const sc = this.sun.shadow.camera;
+    sc.left = -22;
+    sc.right = 22;
+    sc.top = 22;
+    sc.bottom = -22;
+    sc.near = 1;
+    sc.far = 90;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.035;
+    this.scene.add(this.sun, this.sun.target);
+
+    this.save = loadSave();
+    this.sfx.muted = this.save.muted;
+
+    this.items = new ItemRenderer(this.scene);
+    this.particles = new Particles(this.scene);
+    this.overlay = new Overlay(container);
+    this.world = new World(this.scene);
+    this.nodes = new Nodes(this.scene);
+    this.nodes.onFelled = (n) => this.onFelled(n);
+    this.player = new Player(this.scene);
+    this.economy = new Economy(this);
+    this.workers = new Workers(this);
+    this.combat = new Combat(this);
+
+    // guide arrow
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.55);
+    shape.lineTo(0.42, 0);
+    shape.lineTo(0.16, 0);
+    shape.lineTo(0.16, -0.45);
+    shape.lineTo(-0.16, -0.45);
+    shape.lineTo(-0.16, 0);
+    shape.lineTo(-0.42, 0);
+    shape.closePath();
+    const ag = new THREE.ShapeGeometry(shape);
+    ag.rotateX(-Math.PI / 2);
+    this.guide = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.guide.renderOrder = 5;
+    this.scene.add(this.guide);
+
+    this.buildPads();
+    this.applySave();
+
+    this.joystick = new Joystick(container);
+    this.joystick.onFirstInput = () => this.sfx.unlock();
+
+    window.addEventListener('resize', this.resize);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('pagehide', this.persist);
+    this.resize();
+    (window as unknown as { __game: Game }).__game = this;
+  }
+
+  // ---------------------------------------------------------------------------
+  // setup
+
+  private buildPads(): void {
+    const B = BUILDINGS;
+    const add = (p: Pad) => {
+      this.pads.push(p);
+      this.padById.set(p.id, p);
+      this.scene.add(p.group);
+      return p;
+    };
+    add(new Pad('sawIn', 'sawIn', B.sawmillIn.x, B.sawmillIn.z, 2.2, 0xffd166)).setLabel('Sawmill', [], 'log');
+    add(new Pad('sawOut', 'sawOut', B.sawmillOut.x, B.sawmillOut.z, 2.2, 0xffd166)).setLabel('Planks', [], 'plank');
+    add(new Pad('market', 'market', B.marketIn.x, B.marketIn.z, 2.2, 0x7ae582)).setLabel('Market', [], 'plank');
+    add(new Pad('coins', 'coins', B.coins.x, B.coins.z, 2.0, 0xffc93c)).setLabel('Gold', [], 'gold');
+    add(new Pad('upgrade', 'upgrade', B.upgradePad.x, B.upgradePad.z, 2.2, 0x6ec6ff)).setLabel('Upgrades', [], 'up');
+    for (const u of UNLOCKS) {
+      const p = add(new Pad('unlock', u.id, u.x, u.z, u.kind === 'tower' ? 2.4 : 2.6, u.kind === 'tower' ? 0xff9f6e : 0xffffff, true));
+      p.hide(false);
+    }
+  }
+
+  private applySave(): void {
+    const s = this.save;
+    // unlocks
+    for (const u of UNLOCKS) {
+      const st = s.unlocks[u.id];
+      if (st?.done) this.completeUnlock(u, false);
+    }
+    this.refreshUnlockPads(false);
+    // towers (in case a tower save exists without unlock record)
+    // workers
+    for (const k of s.workers) this.workers.hire(k, false);
+    // player
+    if (this.walkable(s.px, s.pz)) this.player.pos.set(s.px, 0, s.pz);
+    this.player.carrier.setStack(s.stack.filter((t) => t in ITEM_HEIGHT).slice(0, 200));
+    this.applyUpgrades();
+    this.player.setTractor(s.upgrades.tractor > 0);
+    for (const z of ZONES) if (this.zoneOpen(z.id)) this.nodes.revealZone(z.id, false);
+    this.focus.copy(this.player.pos);
+    this.save.stack = this.player.carrier.stack;
+  }
+
+  private applyUpgrades(): void {
+    const u = this.save.upgrades;
+    this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0);
+  }
+
+  get speed(): number {
+    const u = this.save.upgrades;
+    return (PLAYER.baseSpeed + u.speed * PLAYER.speedPerLevel) * (u.tractor ? 1.22 : 1);
+  }
+  get power(): number {
+    return PLAYER.basePower + this.save.upgrades.power * PLAYER.powerPerLevel;
+  }
+  get reach(): number {
+    return PLAYER.baseReach + this.save.upgrades.power * PLAYER.reachPerLevel + (this.save.upgrades.tractor ? 0.35 : 0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // lifecycle
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  stop(): void {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  }
+
+  dispose(): void {
+    this.stop();
+    this.persist();
+    window.removeEventListener('resize', this.resize);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('pagehide', this.persist);
+    this.joystick.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.overlay.root.remove();
+  }
+
+  private onVisibility = () => {
+    if (document.hidden) {
+      this.persist();
+      this.sfx.suspend();
+      this.stop();
+    } else {
+      this.sfx.resume();
+      this.start();
+    }
+  };
+
+  private resize = () => {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = w + 'px';
+    this.renderer.domElement.style.height = h + 'px';
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    if (aspect < 1) {
+      // portrait phones: keep ~15 world units visible horizontally
+      const hf = Math.atan(6.9 / 25);
+      this.camera.fov = clamp((2 * Math.atan(Math.tan(hf) / aspect) * 180) / Math.PI, 38, 60);
+      this.baseDist = 25;
+    } else {
+      this.camera.fov = 38;
+      this.baseDist = 23;
+    }
+    this.camera.updateProjectionMatrix();
+    this.overlay.resize(w, h);
+  };
+
+  persist = () => {
+    const s = this.save;
+    s.px = this.player.pos.x;
+    s.pz = this.player.pos.z;
+    s.stack = [...this.player.carrier.stack];
+    const ws = s.waveTimer;
+    if (this.combat.waveActive) s.waveTimer = Math.max(s.waveTimer, 20);
+    const sawIn = s.sawIn;
+    if (this.economy.sawT >= 0) s.sawIn += 1;
+    writeSave(s);
+    s.sawIn = sawIn;
+    s.waveTimer = ws;
+    s.stack = this.player.carrier.stack;
+  };
+
+  resetProgress(): void {
+    this.stop();
+    clearSave();
+    window.removeEventListener('pagehide', this.persist);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    location.reload();
+  }
+
+  private frame = (now: number) => {
+    if (!this.running) return;
+    this.raf = requestAnimationFrame(this.frame);
+    let dt = (now - this.last) / 1000;
+    this.last = now;
+    if (dt > 0.1) dt = 0.1;
+    if (dt <= 0) dt = 1 / 60;
+    this.trackPerf(dt);
+    this.update(dt);
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private trackPerf(dt: number): void {
+    this.fpsAcc += dt;
+    this.fpsFrames++;
+    if (this.fpsAcc >= 0.5) {
+      this.fps = Math.round(this.fpsFrames / this.fpsAcc);
+      this.fpsAcc = 0;
+      this.fpsFrames = 0;
+    }
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length >= 120) {
+      const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+      this.frameTimes.length = 0;
+      // adaptive resolution: drop pixel ratio when we can't hold ~55 fps
+      if (avg > 1 / 52 && this.pixelRatio > 1) {
+        this.pixelRatio = Math.max(1, this.pixelRatio - 0.25);
+        this.renderer.setPixelRatio(this.pixelRatio);
+        this.resize();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // world queries used by systems
+
+  zoneOpen(id: ZoneId): boolean {
+    const z = ZONE_BY_ID[id];
+    if (!z.unlock) return true;
+    return !!this.save.unlocks[z.unlock]?.done;
+  }
+
+  private inOpen(x: number, z: number): boolean {
+    for (const zn of ZONES) if (this.zoneOpen(zn.id) && inRect(zn.rect, x, z)) return true;
+    return false;
+  }
+
+  walkable(x: number, z: number, m = 0.35): boolean {
+    return this.inOpen(x + m, z) && this.inOpen(x - m, z) && this.inOpen(x, z + m) && this.inOpen(x, z - m);
+  }
+
+  addCollider(x: number, z: number, r: number): void {
+    this.colliders.push([x, z, r]);
+  }
+
+  /** Move an agent to (nx,nz) resolving collisions and walkable bounds. */
+  moveAgent(p: THREE.Vector3, nx: number, nz: number, r: number, _ignore: ResNode | null): void {
+    const ox = p.x;
+    const oz = p.z;
+    p.x = nx;
+    p.z = nz;
+    for (const [cx, cz, cr] of this.colliders) {
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const rr = cr + r;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rr * rr) {
+        const d = Math.sqrt(d2) || 1e-3;
+        p.x = cx + (dx / d) * rr;
+        p.z = cz + (dz / d) * rr;
+      }
+    }
+    this.nodes.collide(p, r);
+    if (!this.walkable(p.x, p.z)) {
+      if (this.walkable(p.x, oz)) p.z = oz;
+      else if (this.walkable(ox, p.z)) p.x = ox;
+      else {
+        p.x = ox;
+        p.z = oz;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // effects helpers
+
+  shake(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  toast(text: string): void {
+    this.hud.set({ toast: { id: ++this.toastId, text } });
+  }
+
+  overlayText(pos: THREE.Vector3, text: string, kind: 'gold' | 'wood' | 'stone' | 'bad' | 'info' | 'big', yOff = 2): void {
+    this.tmp2.set(pos.x, pos.y + yOff, pos.z);
+    this.overlay.text(this.tmp2, text, kind);
+  }
+
+  private addTally(key: string, n: number, kind: 'gold' | 'wood' | 'stone' | 'info'): void {
+    const t = this.tally.get(key) ?? { n: 0, t: 0.25, kind };
+    t.n += n;
+    this.tally.set(key, t);
+  }
+
+  private flushTally(dt: number): void {
+    for (const [k, t] of this.tally) {
+      t.t -= dt;
+      if (t.t <= 0) {
+        if (t.n > 0) {
+          const pos = this.player.pos;
+          this.overlayText(pos, `+${Math.round(t.n)}`, t.kind, 2.4 + this.player.carrier.totalHeight() * 0.5);
+        }
+        this.tally.delete(k);
+      }
+    }
+  }
+
+  addGold(n: number, pos: THREE.Vector3 | null, fx = false): void {
+    this.save.gold += n;
+    this.save.stats.earned += n;
+    if (fx && pos) {
+      this.overlayText(pos, `+${Math.round(n)}`, 'big', 2.6);
+      this.particles.burst(pos.x, 1.4, pos.z, { count: 18, color: [0xffc93c, 0xffe27a, 0xffffff], speed: 4, up: 5, size: 0.11 });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // harvesting & item flow
+
+  /** Shared hit logic for player and workers. */
+  hitNode(n: ResNode, dmg: number, from: THREE.Vector3, hitter: Player | Worker): void {
+    const isTree = n.kind !== 'rock';
+    const near = Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 14;
+    if (near) {
+      if (isTree) this.sfx.chop();
+      else this.sfx.mine();
+    }
+    const h = isTree ? 1.0 : 0.6;
+    this.particles.burst(n.x, h, n.z, {
+      count: isTree ? 8 : 9,
+      color: isTree ? [0xc58a4e, 0xf0c98e, 0x8a5a2e] : [0x9aa3ad, 0x6f7884, 0xd6dde4],
+      speed: 3.5,
+      up: 3.5,
+      size: 0.1,
+      life: 0.6,
+    });
+    if (isTree) this.particles.burst(n.x, 2.2, n.z, { count: 5, color: [0x58c24a, 0x8ee05a, 0x3f9a3a], speed: 2, up: 1, size: 0.13, life: 1.1, gravity: 3, drag: 2.5 });
+    if (hitter === this.player) this.shake(0.07);
+    this.nodes.hit(n, dmg, from.x, from.z, hitter);
+  }
+
+  private onFelled(n: ResNode): void {
+    const isTree = n.kind !== 'rock';
+    const near = Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 16;
+    if (near) {
+      if (isTree) this.sfx.fell();
+      if (n.lastHitter === this.player) this.shake(isTree ? 0.28 : 0.2);
+    }
+    if (isTree) this.save.stats.felled++;
+    this.particles.burst(n.x, isTree ? 1.8 : 0.6, n.z, {
+      count: isTree ? 22 : 16,
+      color: isTree ? [0x58c24a, 0x8ee05a, 0xf0c98e, 0xffffff] : [0x9aa3ad, 0xd6dde4, 0x9fe8ff],
+      speed: 5,
+      up: 5,
+      size: 0.14,
+    });
+    const hitter = n.lastHitter as Player | Worker | null;
+    const carrier = hitter instanceof Player ? hitter.carrier : (hitter as Worker | null)?.carrier;
+    const type: CarryType = isTree ? 'log' : 'stone';
+    const delay = isTree ? 0.45 : 0.1;
+    for (let i = 0; i < n.yields; i++) {
+      const fromX = n.x + (isTree ? n.fallX * (0.6 + i * 0.6) : 0);
+      const fromZ = n.z + (isTree ? n.fallZ * (0.6 + i * 0.6) : 0);
+      setTimeoutGame(this, delay + i * 0.08, () => {
+        const from = new THREE.Vector3(fromX, 0.4, fromZ);
+        if (carrier && carrier.free > 0) {
+          this.sendToCarrier(type, from, carrier);
+          if (carrier === this.player.carrier) this.addTally('harvest', 1, isTree ? 'wood' : 'stone');
+        } else this.pickups.spawn(type, fromX, 0.4, fromZ, 1, 1.5);
+      });
+    }
+  }
+
+  /** Fly an item into a carrier's stack (reserves capacity immediately). */
+  sendToCarrier(type: CarryType, from: THREE.Vector3, carrier: Carrier, dur = 0.42): void {
+    carrier.incoming++;
+    const slot = carrier.stack.length + carrier.incoming - 1;
+    const out = new THREE.Vector3();
+    this.flyers.launch(type, from, () => carrier.slotWorld(Math.min(slot, carrier.stack.length + carrier.incoming - 1), out), () => {
+      carrier.incoming--;
+      carrier.push(type);
+      if (carrier === this.player.carrier) this.sfx.pop();
+    }, dur, 1.4 + Math.random() * 0.4);
+  }
+
+  collectPickups(pos: THREE.Vector3, carrier: Carrier, radius: number, types: readonly ItemType[]): void {
+    const r2 = radius * radius;
+    for (const p of this.pickups.list) {
+      if (p.claimed || p.vy !== 0 || !types.includes(p.type)) continue;
+      if ((p.x - pos.x) ** 2 + (p.z - pos.z) ** 2 > r2) continue;
+      const from = new THREE.Vector3(p.x, p.y, p.z);
+      if (p.type === 'coin') {
+        p.claimed = true;
+        const v = p.value;
+        this.flyers.launch('coin', from, () => this.tmp.set(this.player.pos.x, 1.2, this.player.pos.z), () => {
+          this.addGold(v, null);
+          this.addTally('coins', v, 'gold');
+          this.sfx.coin();
+        }, 0.3, 1);
+      } else if (carrier.free > 0) {
+        p.claimed = true;
+        this.sendToCarrier(p.type as CarryType, from, carrier, 0.32);
+      }
+    }
+  }
+
+  depositToSaw(from: THREE.Vector3): void {
+    this.sawInIncoming++;
+    const slot = this.save.sawIn + this.sawInIncoming - 1;
+    const dest = this.economy.logPileSlot(Math.min(slot, SAWMILL.inputCap - 1), new THREE.Vector3());
+    this.flyers.launch('log', from, () => dest, () => {
+      this.sawInIncoming--;
+      this.save.sawIn++;
+      this.sfx.drop();
+    }, 0.38, 1.4);
+  }
+
+  depositToMarket(type: CarryType, from: THREE.Vector3): void {
+    this.marketIncoming++;
+    const slot = this.save.marketStock.length + this.marketIncoming - 1;
+    const dest = this.economy.stockSlot(Math.min(slot, MARKET.stockCap - 1), new THREE.Vector3());
+    this.flyers.launch(type, from, () => dest, () => {
+      this.marketIncoming--;
+      this.save.marketStock.push(type);
+      this.sfx.drop();
+    }, 0.38, 1.4);
+  }
+
+  takePlankFromSaw(carrier: Carrier): void {
+    if (this.save.sawOut <= 0) return;
+    this.save.sawOut--;
+    const from = this.economy.plankPileSlot(this.save.sawOut, new THREE.Vector3());
+    this.sendToCarrier('plank', from, carrier, 0.34);
+  }
+
+  hurtPlayer(dmg: number, from: THREE.Vector3): void {
+    const p = this.player;
+    if (p.dead > 0 || p.invuln > 0) return;
+    p.hp -= dmg;
+    p.lastHurt = this.time;
+    p.rig.flash();
+    this.sfx.hurt();
+    this.shake(0.22);
+    const dx = p.pos.x - from.x;
+    const dz = p.pos.z - from.z;
+    const l = Math.hypot(dx, dz) || 1;
+    this.moveAgent(p.pos, p.pos.x + (dx / l) * 0.35, p.pos.z + (dz / l) * 0.35, PLAYER.radius, null);
+    this.overlayText(p.pos, `-${dmg}`, 'bad', 2.2);
+    if (p.hp <= 0) {
+      p.hp = 0;
+      p.dead = 2.2;
+      // drop half of the stack
+      const drop = Math.ceil(p.carrier.count / 2);
+      for (let i = 0; i < drop; i++) {
+        const t = p.carrier.take(['log', 'plank', 'stone', 'meat'], this.tmp);
+        if (t) this.pickups.spawn(t, this.tmp.x, this.tmp.y, this.tmp.z, 1, 3.5);
+      }
+      this.particles.burst(p.pos.x, 1, p.pos.z, { count: 30, color: [0xffffff, 0xe8483a, 0xffd166], speed: 5, up: 6, size: 0.15 });
+      this.toast('You were knocked out! Dropped some items.');
+      this.shake(0.5);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // unlocks
+
+  private unlockRemaining(u: UnlockDef): Record<string, number> {
+    const paid = this.save.unlocks[u.id]?.paid ?? {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(u.cost)) out[k] = Math.max(0, (v ?? 0) - (paid[k] ?? 0));
+    return out;
+  }
+
+  private refreshUnlockPads(animate: boolean): void {
+    for (const u of UNLOCKS) {
+      const pad = this.padById.get(u.id)!;
+      const done = this.save.unlocks[u.id]?.done;
+      const ready = !u.requires || this.save.unlocks[u.requires]?.done;
+      if (done) {
+        if (pad.visible) pad.hide(animate);
+        continue;
+      }
+      if (ready && !pad.visible) pad.show(animate);
+      this.updateUnlockLabel(u, pad);
+    }
+  }
+
+  private updateUnlockLabel(u: UnlockDef, pad: Pad): void {
+    const rem = this.unlockRemaining(u);
+    const lines: PadLine[] = Object.entries(rem).map(([k, v]) => ({ icon: ICON[k], text: String(Math.ceil(v)), done: v <= 0 }));
+    pad.setLabel(u.label, lines, u.kind === 'tower' ? (u.tower === 'arrow' ? 'bow' : 'cata') : 'lock');
+    let total = 0;
+    let paid = 0;
+    for (const [k, v] of Object.entries(u.cost)) {
+      total += v ?? 0;
+      paid += (v ?? 0) - rem[k];
+    }
+    pad.progress = total ? paid / total : 1;
+  }
+
+  private completeUnlock(u: UnlockDef, animate: boolean): void {
+    const st = (this.save.unlocks[u.id] ??= { paid: {}, done: false });
+    st.done = true;
+    const pad = this.padById.get(u.id)!;
+    if (u.kind === 'zone') {
+      for (const z of ZONES) {
+        if (z.unlock !== u.id) continue;
+        if (animate) {
+          this.world.revealZone(z.id);
+          this.nodes.revealZone(z.id, true, u.x, u.z);
+        } else {
+          this.world.showZone(z.id);
+        }
+      }
+    } else if (u.tower && u.towerSlot !== undefined) {
+      const slot = u.towerSlot;
+      if (!this.save.towers[slot]) this.save.towers[slot] = { kind: u.tower, ammo: Math.round(TOWER[u.tower].ammoCap * 0.4) };
+      const t = this.combat.addTower(slot, u.tower, u.x, u.z, animate);
+      const ap = new Pad('ammo', `ammo${slot}`, t.padX, t.padZ, 1.9, u.tower === 'arrow' ? 0xffb38a : 0xc0c8d0, true);
+      ap.setLabel('Ammo', [], TOWER[u.tower].ammoItem === 'log' ? 'log' : 'stone');
+      this.pads.push(ap);
+      this.padById.set(ap.id, ap);
+      this.ammoPads.set(slot, ap);
+      this.scene.add(ap.group);
+      if (animate) ap.show(true);
+    }
+    if (animate) {
+      pad.hide(true);
+      this.sfx.unlock2();
+      this.shake(0.45);
+      this.particles.burst(u.x, 1, u.z, { count: 60, color: [0xff6f61, 0xffe14a, 0x7ae582, 0x6ec6ff, 0xffffff, 0xb18cff], speed: 7, up: 9, size: 0.16, life: 1.4, gravity: 10 });
+      this.toast(`${u.label} unlocked!`);
+      this.refreshUnlockPads(true);
+      this.persist();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // upgrades
+
+  upgradeList(): HudUpgrade[] {
+    const u = this.save.upgrades;
+    const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
+    const list: HudUpgrade[] = [];
+    const mk = (id: UpgradeId, label: string, desc: string, next: string) => {
+      const lvl = u[id];
+      list.push({ id, level: lvl, max: UPGRADE_MAX[id], cost: upgradeCost(id, lvl), label, desc, next });
+    };
+    const sp = PLAYER.baseSpeed + u.speed * PLAYER.speedPerLevel;
+    mk('speed', 'Move Speed', `${fmt(sp)} m/s`, `${fmt(sp + PLAYER.speedPerLevel)} m/s`);
+    const pw = this.power;
+    mk('power', 'Chop Power', `${pw} dmg · ${fmt(this.reach)}m`, `${pw + PLAYER.powerPerLevel} dmg · ${fmt(this.reach + PLAYER.reachPerLevel)}m`);
+    const cap = this.player.carrier.capacity;
+    mk('capacity', 'Back Capacity', `${cap} items`, `${cap + PLAYER.capacityPerLevel} items`);
+    const nextHire = HIRE_ORDER[u.workers] ?? 'lumberjack';
+    mk('workers', nextHire === 'carrier' ? 'Hire Carrier' : 'Hire Lumberjack', `${u.workers} helpers`, nextHire === 'carrier' ? 'hauls planks → market' : 'chops trees → sawmill');
+    mk('tractor', 'Mini Tractor', u.tractor ? 'Owned' : 'Ride in style', '+22% speed · +20 cap');
+    return list;
+  }
+
+  buyUpgrade(id: UpgradeId): boolean {
+    const u = this.save.upgrades;
+    if (u[id] >= UPGRADE_MAX[id]) return false;
+    const cost = upgradeCost(id, u[id]);
+    if (this.save.gold < cost) {
+      this.sfx.deny();
+      return false;
+    }
+    this.save.gold -= cost;
+    if (id === 'workers') {
+      const kind = HIRE_ORDER[u.workers] ?? 'lumberjack';
+      this.save.workers.push(kind);
+      this.workers.hire(kind, true);
+      this.toast(kind === 'carrier' ? 'A carrier joined your camp!' : 'A lumberjack joined your camp!');
+    }
+    u[id]++;
+    if (id === 'tractor') {
+      this.player.setTractor(true);
+      this.toast('Vroom! Mini Tractor unlocked!');
+    }
+    this.applyUpgrades();
+    this.sfx.upgrade();
+    const p = this.player.pos;
+    this.particles.burst(p.x, 1.2, p.z, { count: 30, color: [0x6ec6ff, 0xffffff, 0xffe14a], speed: 4, up: 7, size: 0.13 });
+    this.player.rig.squash = 1;
+    this.syncHud(true);
+    this.persist();
+    return true;
+  }
+
+  toggleMute(): void {
+    this.save.muted = !this.save.muted;
+    this.sfx.setMuted(this.save.muted);
+    this.syncHud(true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // per-frame
+
+  private update(dt: number): void {
+    this.time += dt;
+    windUniform.value = this.time;
+    this.items.begin();
+    this.overlay.beginBars();
+
+    this.updatePlayer(dt);
+    this.updatePads(dt);
+    this.economy.update(dt, this.time);
+    this.workers.update(dt, this.time);
+    this.combat.update(dt, this.time);
+    this.nodes.update(dt);
+    this.world.update(dt, this.time);
+
+    // pickups: player auto-collects nearby items & coins
+    if (this.player.dead <= 0) {
+      this.collectPickups(this.player.pos, this.player.carrier, 1.7, ['log', 'plank', 'stone', 'meat']);
+      this.collectPickups(this.player.pos, this.player.carrier, 3.6, ['coin']);
+    }
+
+    // render dynamic items
+    this.player.carrier.render(this.items, this.time, this.tmp);
+    this.workers.render(this.time);
+    this.economy.render();
+    this.combat.render();
+    this.flyers.update(dt, this.items);
+    this.pickups.update(dt, this.items, this.time);
+    this.items.end();
+    this.particles.update(dt);
+    this.updateTimers(dt);
+    this.flushTally(dt);
+
+    this.updateCamera(dt);
+    this.updateOverlay(dt);
+    this.updateGuide(dt);
+    this.sfx.ambient(dt);
+
+    this.hudT -= dt;
+    if (this.hudT <= 0) {
+      this.hudT = 0.1;
+      this.syncHud(false);
+    }
+    this.saveT += dt;
+    if (this.saveT > 4) {
+      this.saveT = 0;
+      this.persist();
+    }
+  }
+
+  private timers: Array<{ t: number; fn: () => void }> = [];
+  addTimer(t: number, fn: () => void): void {
+    this.timers.push({ t, fn });
+  }
+  private updateTimers(dt: number): void {
+    for (let i = this.timers.length - 1; i >= 0; i--) {
+      const tm = this.timers[i];
+      tm.t -= dt;
+      if (tm.t <= 0) {
+        this.timers.splice(i, 1);
+        tm.fn();
+      }
+    }
+  }
+
+  private updatePlayer(dt: number): void {
+    const p = this.player;
+    if (p.dead > 0) {
+      p.dead -= dt;
+      p.vel.set(0, 0, 0);
+      p.speed01 = 0;
+      p.swingT = -1;
+      if (p.dead <= 0) {
+        p.pos.set(BUILDINGS.campfire.x, 0, BUILDINGS.campfire.z + 2.5);
+        p.hp = PLAYER.maxHp;
+        p.invuln = 2.5;
+        this.particles.burst(p.pos.x, 1, p.pos.z, { count: 20, color: [0xffffff, 0x9dff8a], speed: 3, up: 5, size: 0.12 });
+      }
+      p.carrier.update(dt, 0, 0);
+      p.update(dt, this.time);
+      return;
+    }
+    if (p.invuln > 0) p.invuln -= dt;
+    if (this.time - p.lastHurt > PLAYER.regenDelay && p.hp < PLAYER.maxHp) p.hp = Math.min(PLAYER.maxHp, p.hp + PLAYER.regenRate * dt);
+
+    // input -> world direction (screen up = away from camera)
+    const inp = this.joystick.read();
+    const c = Math.cos(CAMERA_YAW);
+    const s = Math.sin(CAMERA_YAW);
+    // right = (c, -s), forward(up) = (-s, -c)
+    const wx = inp.x * c + -inp.y * -s;
+    const wz = inp.x * -s + -inp.y * -c;
+    const mag = Math.min(1, Math.hypot(wx, wz));
+    if (mag > 0.01 && !this.moved) this.moved = true;
+    const swingSlow = p.swingT >= 0 ? 0.82 : 1;
+    const tx = wx * this.speed * swingSlow;
+    const tz = wz * this.speed * swingSlow;
+    const k = damp(mag > 0.01 ? PLAYER.accel / 2.2 : PLAYER.accel / 1.4, dt);
+    p.vel.x += (tx - p.vel.x) * k;
+    p.vel.z += (tz - p.vel.z) * k;
+    const sp = Math.hypot(p.vel.x, p.vel.z);
+    if (sp > 0.02) this.moveAgent(p.pos, p.pos.x + p.vel.x * dt, p.pos.z + p.vel.z * dt, PLAYER.radius, null);
+    p.speed01 = clamp(sp / this.speed, 0, 1);
+
+    // auto-action: enemies first, then trees/rocks
+    const reach = this.reach;
+    if (p.swingT < 0) {
+      const enemy = this.combat.nearest(p.pos.x, p.pos.z, reach + 0.7);
+      if (enemy) this.swingTarget = { enemy };
+      else {
+        const node = this.nodes.nearest(p.pos.x, p.pos.z, reach);
+        this.swingTarget = node ? { node } : null;
+      }
+      if (this.swingTarget) {
+        p.swingT = 0;
+        p.swingHit = false;
+      }
+    }
+    let faceYaw: number | null = null;
+    if (p.swingT >= 0) {
+      const tgt = this.swingTarget;
+      const tp = tgt?.enemy ? tgt.enemy.pos : tgt?.node ? this.tmp.set(tgt.node.x, 0, tgt.node.z) : null;
+      if (tp) faceYaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z);
+      p.swingT += dt / (PLAYER.swingTime * (p.hasTractor ? 0.85 : 1));
+      if (!p.swingHit && p.swingT >= 0.55) {
+        p.swingHit = true;
+        this.playerStrike(reach);
+      }
+      if (p.swingT >= 1) p.swingT = -1;
+    }
+    if (faceYaw !== null) p.yaw = angleLerp(p.yaw, faceYaw, damp(PLAYER.turnRate * 1.3, dt));
+    else if (sp > 0.3) p.yaw = angleLerp(p.yaw, Math.atan2(p.vel.x, p.vel.z), damp(PLAYER.turnRate, dt));
+
+    p.carrier.yaw = p.yaw;
+    p.carrier.update(dt, p.vel.x, p.vel.z);
+    p.update(dt, this.time);
+
+    // dust when running
+    if (sp > this.speed * 0.7 && Math.random() < dt * 9) {
+      this.particles.burst(p.pos.x - p.vel.x * 0.08, 0.08, p.pos.z - p.vel.z * 0.08, { count: 1, color: 0xe9dcc0, speed: 0.6, up: 1, size: 0.14, life: 0.45, gravity: 1 });
+    }
+  }
+
+  private playerStrike(reach: number): void {
+    const p = this.player;
+    const cleave = 1 + Math.floor(this.save.upgrades.power / 4);
+    // enemies in reach
+    const enemies = this.combat.enemies
+      .filter((e) => e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < reach + 0.9)
+      .sort((a, b) => Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) - Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z))
+      .slice(0, cleave + 1);
+    if (enemies.length) {
+      for (const e of enemies) this.combat.damage(e, this.power * 1.0, p.pos.x, p.pos.z, true);
+      return;
+    }
+    const nodes = this.nodes.list
+      .filter((n) => n.state === 'alive' && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
+      .sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))
+      .slice(0, cleave);
+    for (const n of nodes) this.hitNode(n, this.power, p.pos, p);
+  }
+
+  private updatePads(dt: number): void {
+    const p = this.player;
+    const s = this.save;
+    let onUpgrade = false;
+    for (const pad of this.pads) {
+      const occ = p.dead <= 0 && pad.contains(p.pos.x, p.pos.z);
+      pad.occupied = occ;
+      pad.update(dt, this.time);
+      if (!occ) {
+        pad.stay = 0;
+        pad.acc = 0;
+        continue;
+      }
+      pad.stay += dt;
+      if (pad.kind === 'upgrade') {
+        onUpgrade = true;
+        continue;
+      }
+      if (pad.stay < 0.18) continue;
+      pad.acc += dt;
+      const interval = Math.max(0.03, 0.11 - pad.stay * 0.025);
+      let n = 0;
+      while (pad.acc >= interval && n < 4) {
+        pad.acc -= interval;
+        n++;
+        if (!this.transfer(pad)) {
+          pad.acc = 0;
+          break;
+        }
+      }
+    }
+    // labels with live counters
+    this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${SAWMILL.inputCap}` }]);
+    this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
+    this.padById.get('market')!.setLabel('Market', [{ icon: 'plank', text: `${s.marketStock.length + this.marketIncoming}/${MARKET.stockCap}` }]);
+    this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: `${Math.floor(s.coinPile)}` }]);
+    for (const [slot, pad] of this.ammoPads) {
+      const st = s.towers[slot];
+      if (!st) continue;
+      const cfg = TOWER[st.kind];
+      pad.progress = st.ammo / cfg.ammoCap;
+      pad.setLabel('Ammo', [{ icon: cfg.ammoItem === 'log' ? 'log' : 'stone', text: `${Math.ceil(st.ammo / cfg.ammoPerItem)}/${cfg.ammoCap / cfg.ammoPerItem}` }]);
+    }
+    if (onUpgrade !== this.drawerWasOpen) {
+      this.drawerWasOpen = onUpgrade;
+      if (onUpgrade) this.sfx.pop();
+      this.hud.set({ drawerOpen: onUpgrade, upgrades: this.upgradeList() });
+    }
+  }
+
+  /** One transfer tick for a pad; returns false when nothing could move. */
+  private transfer(pad: Pad): boolean {
+    const p = this.player;
+    const c = p.carrier;
+    const s = this.save;
+    const from = this.tmp;
+    switch (pad.kind) {
+      case 'sawIn': {
+        if (s.sawIn + this.sawInIncoming >= SAWMILL.inputCap) return false;
+        const t = c.take(['log'], from);
+        if (!t) return false;
+        this.depositToSaw(from.clone());
+        return true;
+      }
+      case 'sawOut': {
+        if (c.free <= 0 || s.sawOut <= 0) return false;
+        this.takePlankFromSaw(c);
+        return true;
+      }
+      case 'market': {
+        if (s.marketStock.length + this.marketIncoming >= MARKET.stockCap) return false;
+        const t = c.take(['plank', 'meat', 'log'], from);
+        if (!t) return false;
+        this.depositToMarket(t, from.clone());
+        return true;
+      }
+      case 'coins': {
+        if (s.coinPile < 1) return false;
+        const chunk = Math.max(1, Math.min(Math.floor(s.coinPile), Math.ceil(s.coinPile / 14)));
+        s.coinPile -= chunk;
+        const idx = Math.min(89, Math.ceil(s.coinPile / 3));
+        const f = this.economy.coinSlot(idx, new THREE.Vector3());
+        this.flyers.launch('coin', f, () => this.tmp2.set(p.pos.x, 1.3, p.pos.z), () => {
+          this.addGold(chunk, null);
+          this.addTally('coins', chunk, 'gold');
+          this.sfx.coin();
+        }, 0.32, 1.5);
+        return true;
+      }
+      case 'unlock': {
+        const u = UNLOCK_BY_ID[pad.id];
+        if (!u) return false;
+        const st = (s.unlocks[u.id] ??= { paid: {}, done: false });
+        if (st.done) return false;
+        const rem = this.unlockRemaining(u);
+        const dest = new THREE.Vector3(u.x, 0.3, u.z);
+        let moved = false;
+        if ((rem.gold ?? 0) > 0 && s.gold >= 1) {
+          const chunk = Math.max(1, Math.min(Math.floor(s.gold), rem.gold, Math.ceil((u.cost.gold ?? 0) / 22)));
+          s.gold -= chunk;
+          st.paid.gold = (st.paid.gold ?? 0) + chunk;
+          this.unlockPending.set(u.id, (this.unlockPending.get(u.id) ?? 0) + 1);
+          this.flyers.launch('coin', new THREE.Vector3(p.pos.x, 1.4, p.pos.z), () => dest, () => this.unlockArrive(u), 0.35, 1.6);
+          this.sfx.coin();
+          moved = true;
+        } else {
+          const need = (['log', 'plank', 'stone', 'meat'] as CarryType[]).filter((k) => (rem[k] ?? 0) > 0);
+          if (need.length) {
+            const t = c.take(need, from);
+            if (t) {
+              st.paid[t] = (st.paid[t] ?? 0) + 1;
+              this.unlockPending.set(u.id, (this.unlockPending.get(u.id) ?? 0) + 1);
+              this.flyers.launch(t, from.clone(), () => dest, () => this.unlockArrive(u), 0.36, 1.5);
+              moved = true;
+            }
+          }
+        }
+        if (moved) this.updateUnlockLabel(u, pad);
+        if (!moved) this.maybeComplete(u);
+        return moved;
+      }
+      case 'ammo': {
+        const slot = Number(pad.id.slice(4));
+        const st = s.towers[slot];
+        if (!st) return false;
+        const cfg = TOWER[st.kind];
+        const pending = this.ammoPending.get(slot) ?? 0;
+        if (st.ammo + (pending + 1) * cfg.ammoPerItem > cfg.ammoCap) return false;
+        const t = c.take([cfg.ammoItem], from);
+        if (!t) return false;
+        this.ammoPending.set(slot, pending + 1);
+        const tower = this.combat.towers.find((tt) => tt.slot === slot)!;
+        const dest = new THREE.Vector3(tower.x, st.kind === 'arrow' ? 3.4 : 1.2, tower.z);
+        this.flyers.launch(t, from.clone(), () => dest, () => {
+          this.ammoPending.set(slot, (this.ammoPending.get(slot) ?? 1) - 1);
+          st.ammo = Math.min(cfg.ammoCap, st.ammo + cfg.ammoPerItem);
+          this.sfx.drop();
+        }, 0.4, 1.8);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private unlockArrive(u: UnlockDef): void {
+    this.unlockPending.set(u.id, (this.unlockPending.get(u.id) ?? 1) - 1);
+    this.sfx.drop();
+    const pad = this.padById.get(u.id);
+    if (pad) pad.group.scale.multiplyScalar(1.06);
+    this.maybeComplete(u);
+  }
+
+  private maybeComplete(u: UnlockDef): void {
+    const st = this.save.unlocks[u.id];
+    if (!st || st.done) return;
+    if ((this.unlockPending.get(u.id) ?? 0) > 0) return;
+    const rem = this.unlockRemaining(u);
+    if (Object.values(rem).every((v) => v <= 0)) this.completeUnlock(u, true);
+  }
+
+  private updateCamera(dt: number): void {
+    const p = this.player;
+    const look = this.tmp.set(p.pos.x + p.vel.x * 0.32, 0, p.pos.z + p.vel.z * 0.32);
+    this.focus.lerp(look, damp(5.5, dt));
+    const stackH = p.carrier.totalHeight();
+    const want = this.baseDist + Math.min(10, Math.max(0, stackH - 2) * 0.55);
+    this.camDist += (want - this.camDist) * damp(2.5, dt);
+    const pitch = (52 * Math.PI) / 180;
+    const d = this.camDist;
+    const ox = Math.sin(CAMERA_YAW) * Math.cos(pitch) * d;
+    const oy = Math.sin(pitch) * d;
+    const oz = Math.cos(CAMERA_YAW) * Math.cos(pitch) * d;
+    this.look.set(this.focus.x, 0.8 + Math.min(2.5, stackH * 0.15), this.focus.z);
+    this.camera.position.set(this.focus.x + ox, oy, this.focus.z + oz);
+    // trauma-based shake
+    if (this.trauma > 0) {
+      this.trauma = Math.max(0, this.trauma - dt * 1.8);
+      const sh = this.trauma * this.trauma;
+      const t = this.time * 40;
+      this.camera.position.x += Math.sin(t * 1.1) * sh * 0.5;
+      this.camera.position.y += Math.sin(t * 1.7 + 2) * sh * 0.4;
+      this.camera.position.z += Math.sin(t * 1.3 + 4) * sh * 0.5;
+    }
+    this.camera.lookAt(this.look);
+    occludeUniforms.uPlayer.value.set(p.pos.x, 1.0 + Math.min(3, stackH * 0.5), p.pos.z);
+    occludeUniforms.uCam.value.copy(this.camera.position);
+    // shadows follow focus, snapped to texels to avoid shimmering
+    const texel = 44 / this.sun.shadow.mapSize.x;
+    const fx = Math.round(this.focus.x / texel) * texel;
+    const fz = Math.round(this.focus.z / texel) * texel;
+    this.sun.position.set(fx - 14, 30, fz + 10);
+    this.sun.target.position.set(fx, 0, fz);
+  }
+
+  private updateOverlay(dt: number): void {
+    const p = this.player;
+    const cam = this.camera;
+    // MAX badge
+    if (p.carrier.count >= p.carrier.capacity && p.dead <= 0) {
+      p.carrier.slotWorld(p.carrier.count, this.tmp);
+      this.tmp.y += 0.35;
+      this.overlay.setMax(this.tmp, cam, this.time);
+    } else this.overlay.setMax(null, cam, this.time);
+    if (p.hp < PLAYER.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / PLAYER.maxHp, cam, 'hp');
+    for (const e of this.combat.enemies) {
+      if (e.state === 'dying' || e.hp >= e.maxHp) continue;
+      this.overlay.bar(this.tmp.set(e.pos.x, e.kind === 'bandit' ? 2.1 : 1.6, e.pos.z), e.hp / e.maxHp, cam, 'enemy');
+    }
+    for (const t of this.combat.towers) {
+      const st = this.save.towers[t.slot];
+      if (!st) continue;
+      this.overlay.bar(this.tmp.set(t.x, t.kind === 'arrow' ? 5.4 : 2.8, t.z), st.ammo / TOWER[st.kind].ammoCap, cam, 'ammo');
+    }
+    this.overlay.update(dt, cam);
+  }
+
+  /** Tutorial objective + ground arrow pointing at it. */
+  private objective(): { x: number; z: number; hint: string } | null {
+    const s = this.save;
+    const c = this.player.carrier;
+    if (!this.moved && s.stats.felled === 0) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'Drag anywhere to move' };
+    if (s.unlocks.quarry?.done) return null;
+    const logs = c.countOf('log');
+    if (s.stats.felled === 0 || (c.count === 0 && s.sawIn === 0 && s.sawOut === 0 && s.marketStock.length === 0 && s.coinPile < 1 && s.gold < 5)) {
+      const n = this.nodes.nearest(this.player.pos.x, this.player.pos.z, 60, (nn) => nn.kind !== 'rock');
+      return n ? { x: n.x, z: n.z, hint: 'Walk up to trees to chop them' } : null;
+    }
+    if (logs >= Math.min(6, c.capacity) || (logs > 0 && c.full)) return { x: BUILDINGS.sawmillIn.x, z: BUILDINGS.sawmillIn.z, hint: 'Drop logs at the Sawmill' };
+    if (s.sawOut > 0 && c.free > 0 && c.countOf('plank') < 4) return { x: BUILDINGS.sawmillOut.x, z: BUILDINGS.sawmillOut.z, hint: 'Grab the fresh planks' };
+    if (c.countOf('plank') + c.countOf('meat') > 0 && !s.unlocks.north?.done) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: 'Sell planks at the Market' };
+    if (s.coinPile >= 5) return { x: BUILDINGS.coins.x, z: BUILDINGS.coins.z, hint: 'Collect your gold' };
+    if (!s.unlocks.north?.done && s.gold >= 10) return { x: UNLOCK_BY_ID.north.x, z: UNLOCK_BY_ID.north.z, hint: 'Unlock the North Woods' };
+    if (s.unlocks.north?.done && !s.unlocks.quarry?.done && c.countOf('plank') >= 4) return { x: UNLOCK_BY_ID.quarry.x, z: UNLOCK_BY_ID.quarry.z, hint: 'Build the bridge with planks & stone' };
+    if (logs > 0) return { x: BUILDINGS.sawmillIn.x, z: BUILDINGS.sawmillIn.z, hint: 'Drop logs at the Sawmill' };
+    return null;
+  }
+
+  private updateGuide(dt: number): void {
+    const obj = this.objective();
+    const p = this.player.pos;
+    let show = false;
+    if (obj) {
+      const dx = obj.x - p.x;
+      const dz = obj.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 3) {
+        show = true;
+        const a = Math.atan2(dx, dz);
+        const bob = Math.sin(this.time * 6) * 0.15;
+        this.guide.position.set(p.x + (dx / d) * (1.8 + bob), 0.06, p.z + (dz / d) * (1.8 + bob));
+        this.guide.rotation.y = a + Math.PI;
+        this.guide.rotation.y = a;
+      }
+    }
+    const mat = this.guide.material as THREE.MeshBasicMaterial;
+    mat.opacity += ((show ? 0.9 : 0) - mat.opacity) * damp(8, dt);
+    this.guide.visible = mat.opacity > 0.02;
+    this.guideHint = obj?.hint ?? null;
+  }
+  private guideHint: string | null = null;
+
+  syncHud(force: boolean): void {
+    const s = this.save;
+    const c = this.player.carrier;
+    const patch = {
+      gold: Math.floor(s.gold),
+      wood: c.countOf('log') + c.countOf('plank'),
+      stone: c.countOf('stone'),
+      carried: c.count,
+      capacity: c.capacity,
+      waveActive: this.combat.waveActive,
+      waveNumber: s.wave + (this.combat.waveActive ? 1 : 0),
+      waveTimer: Math.max(0, Math.ceil(s.waveTimer)),
+      enemiesLeft: this.combat.enemiesLeft,
+      muted: s.muted,
+      hint: this.guideHint,
+      hp: Math.ceil(this.player.hp),
+      maxHp: PLAYER.maxHp,
+      fps: this.fps,
+    };
+    if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
+      this.hud.set({ ...patch, upgrades: this.upgradeList() });
+    } else this.hud.set(patch);
+  }
+
+  /** Waves interval exported for HUD progress. */
+  get waveInterval(): number {
+    return this.save.wave === 0 ? WAVES.firstDelay : WAVES.interval;
+  }
+
+  // debug helpers for automated tests
+  debug = {
+    give: (t: CarryType, n: number) => {
+      for (let i = 0; i < n; i++) if (this.player.carrier.free > 0) this.player.carrier.push(t);
+    },
+    gold: (n: number) => (this.save.gold += n),
+    teleport: (x: number, z: number) => this.player.pos.set(x, 0, z),
+    wave: () => (this.save.waveTimer = 0.1),
+    unlock: (id: string) => {
+      const u = UNLOCK_BY_ID[id];
+      if (u && !this.save.unlocks[id]?.done) this.completeUnlock(u, true);
+    },
+    pilePos: () => ({ sawIn: SAW_IN_PILE, sawOut: SAW_OUT_PILE, coins: COIN_PILE }),
+  };
+}
+
+function setTimeoutGame(g: Game, t: number, fn: () => void): void {
+  g.addTimer(t, fn);
+}

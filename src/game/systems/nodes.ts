@@ -1,0 +1,315 @@
+// Harvestable trees & rocks rendered through InstancedMeshes, with hit-flash,
+// felling animation, stumps and pop-up regrowth.
+import * as THREE from 'three';
+import { ROCK, TREE } from '../config';
+import { MAT, rockGeometry, stumpGeometry, treeGeometry, type TreeKind } from '../world/meshes';
+import { ZONES, exclusionCircles, inRect, type ZoneId } from '../world/layout';
+import { clamp, easeIn, easeOutBack, easeOutElastic, mulberry32 } from '../util';
+
+export type NodeKind = TreeKind | 'rock';
+export type NodeState = 'hidden' | 'alive' | 'falling' | 'stump' | 'growing';
+
+export interface ResNode {
+  id: number;
+  kind: NodeKind;
+  x: number;
+  z: number;
+  zone: ZoneId;
+  hp: number;
+  maxHp: number;
+  state: NodeState;
+  t: number;
+  yaw: number;
+  size: number;
+  fallX: number;
+  fallZ: number;
+  flash: number;
+  shake: number;
+  index: number;
+  claimedBy: number;
+  radius: number;
+  yields: number;
+  lastHitter: unknown;
+  dirty: boolean;
+  delay: number;
+}
+
+const KINDS: NodeKind[] = ['round', 'roundBig', 'pine', 'pineBig', 'rock'];
+
+export class Nodes {
+  list: ResNode[] = [];
+  private meshes = new Map<NodeKind, THREE.InstancedMesh>();
+  private stumps: THREE.InstancedMesh;
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  private v = new THREE.Vector3();
+  private s = new THREE.Vector3();
+  private c = new THREE.Color();
+  private axis = new THREE.Vector3();
+  private q2 = new THREE.Quaternion();
+  onFelled: ((n: ResNode) => void) | null = null;
+
+  constructor(scene: THREE.Scene) {
+    const rnd = mulberry32(1337);
+    const excl = exclusionCircles();
+    let id = 0;
+    const counts = new Map<NodeKind, number>();
+    for (const z of ZONES) {
+      if (z.trees + z.rocks === 0) continue;
+      const placed: Array<[number, number]> = [];
+      const tryPlace = (minGap: number): [number, number] | null => {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const x = z.rect.x0 + 1.4 + rnd() * (z.rect.x1 - z.rect.x0 - 2.8);
+          const zz = z.rect.z0 + 1.4 + rnd() * (z.rect.z1 - z.rect.z0 - 2.8);
+          if (excl.some(([ex, ez, er]) => (ex - x) ** 2 + (ez - zz) ** 2 < er * er)) continue;
+          if (placed.some(([px, pz]) => (px - x) ** 2 + (pz - zz) ** 2 < minGap * minGap)) continue;
+          // camp: keep trees towards the edges so the middle stays open
+          if (z.id === 'camp' && Math.abs(x) < 7.5 && Math.abs(zz) < 7.5 && rnd() < 0.85) continue;
+          return [x, zz];
+        }
+        return null;
+      };
+      for (let i = 0; i < z.rocks; i++) {
+        const p = tryPlace(2.6);
+        if (!p) continue;
+        placed.push(p);
+        this.list.push(this.make(id++, 'rock', p[0], p[1], z.id, rnd));
+      }
+      for (let i = 0; i < z.trees; i++) {
+        const p = tryPlace(1.75);
+        if (!p) continue;
+        placed.push(p);
+        const big = rnd() < z.bigTreeChance;
+        const pine = z.pine ? rnd() < 0.75 : rnd() < 0.15;
+        const kind: NodeKind = pine ? (big ? 'pineBig' : 'pine') : big ? 'roundBig' : 'round';
+        this.list.push(this.make(id++, kind, p[0], p[1], z.id, rnd));
+      }
+    }
+    for (const n of this.list) {
+      n.index = counts.get(n.kind) ?? 0;
+      counts.set(n.kind, n.index + 1);
+    }
+    for (const k of KINDS) {
+      const geo = k === 'rock' ? rockGeometry(7) : treeGeometry(k, k.length * 3);
+      const mat = k === 'rock' ? MAT.std : MAT.canopy;
+      const im = new THREE.InstancedMesh(geo, mat, Math.max(1, counts.get(k) ?? 0));
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(im.count * 3).fill(1), 3);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      scene.add(im);
+      this.meshes.set(k, im);
+    }
+    this.stumps = new THREE.InstancedMesh(stumpGeometry(), MAT.std, this.list.length);
+    this.stumps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.stumps.castShadow = true;
+    this.stumps.receiveShadow = true;
+    this.stumps.frustumCulled = false;
+    this.stumps.count = 0;
+    scene.add(this.stumps);
+    for (const n of this.list) n.dirty = true;
+  }
+
+  private make(id: number, kind: NodeKind, x: number, z: number, zone: ZoneId, rnd: () => number): ResNode {
+    const isRock = kind === 'rock';
+    const big = kind === 'roundBig' || kind === 'pineBig';
+    const hp = isRock ? ROCK.hp : big ? TREE.bigHp : TREE.smallHp;
+    return {
+      id, kind, x, z, zone, hp, maxHp: hp,
+      state: 'hidden', t: 0,
+      yaw: rnd() * Math.PI * 2,
+      size: isRock ? 0.85 + rnd() * 0.3 : 0.85 + rnd() * 0.3,
+      fallX: 0, fallZ: 1, flash: 0, shake: 0, index: 0,
+      claimedBy: -1,
+      radius: isRock ? 0.85 : big ? 0.42 : 0.34,
+      yields: isRock ? 2 : big ? 3 : 2,
+      lastHitter: null, dirty: true, delay: 0,
+    };
+  }
+
+  /** Reveal all nodes of a zone, optionally with a staggered pop-in. */
+  revealZone(zone: ZoneId, animate: boolean, ox = 0, oz = 0): void {
+    for (const n of this.list) {
+      if (n.zone !== zone || n.state !== 'hidden') continue;
+      if (animate) {
+        n.state = 'growing';
+        n.t = 0;
+        n.delay = 0.25 + Math.hypot(n.x - ox, n.z - oz) * 0.03;
+      } else {
+        n.state = 'alive';
+        n.t = 1;
+      }
+      n.hp = n.maxHp;
+      n.dirty = true;
+    }
+  }
+
+  isTree(n: ResNode): boolean {
+    return n.kind !== 'rock';
+  }
+
+  /** Apply damage; returns true if this hit felled the node. */
+  hit(n: ResNode, dmg: number, fromX: number, fromZ: number, hitter: unknown): boolean {
+    if (n.state !== 'alive') return false;
+    n.hp -= dmg;
+    n.flash = 1;
+    n.shake = 1;
+    n.dirty = true;
+    n.lastHitter = hitter;
+    if (n.hp <= 0) {
+      const dx = n.x - fromX;
+      const dz = n.z - fromZ;
+      const l = Math.hypot(dx, dz) || 1;
+      n.fallX = dx / l;
+      n.fallZ = dz / l;
+      n.state = 'falling';
+      n.t = 0;
+      n.claimedBy = -1;
+      this.onFelled?.(n);
+      return true;
+    }
+    return false;
+  }
+
+  /** Nearest harvestable node within `range` of (x,z) measured to its surface. */
+  nearest(x: number, z: number, range: number, filter?: (n: ResNode) => boolean): ResNode | null {
+    let best: ResNode | null = null;
+    let bd = Infinity;
+    for (const n of this.list) {
+      if (n.state !== 'alive') continue;
+      if (filter && !filter(n)) continue;
+      const d = Math.hypot(n.x - x, n.z - z) - n.radius;
+      if (d < range && d < bd) {
+        bd = d;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  /** Collision: push a circle out of alive nodes. */
+  collide(p: THREE.Vector3, r: number): void {
+    for (const n of this.list) {
+      if (n.state !== 'alive' && n.state !== 'growing') continue;
+      const dx = p.x - n.x;
+      const dz = p.z - n.z;
+      const rr = r + n.radius * 0.8;
+      if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rr * rr && d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        p.x = n.x + (dx / d) * rr;
+        p.z = n.z + (dz / d) * rr;
+      }
+    }
+  }
+
+  update(dt: number): void {
+    let stumpCount = 0;
+    for (const n of this.list) {
+      switch (n.state) {
+        case 'falling':
+          n.t += dt / (this.isTree(n) ? 0.75 : 0.35);
+          n.dirty = true;
+          if (n.t >= 1) {
+            n.state = 'stump';
+            n.t = 0;
+          }
+          break;
+        case 'stump':
+          n.t += dt;
+          if (n.t >= (this.isTree(n) ? TREE.respawn : ROCK.respawn)) {
+            n.state = 'growing';
+            n.t = 0;
+            n.delay = 0;
+            n.hp = n.maxHp;
+            n.dirty = true;
+          }
+          break;
+        case 'growing':
+          if (n.delay > 0) {
+            n.delay -= dt;
+            break;
+          }
+          n.t += dt / 0.7;
+          n.dirty = true;
+          if (n.t >= 1) {
+            n.state = 'alive';
+            n.t = 1;
+          }
+          break;
+        case 'alive':
+          if (n.flash > 0 || n.shake > 0) {
+            n.flash = Math.max(0, n.flash - dt * 6);
+            n.shake = Math.max(0, n.shake - dt * 5);
+            n.dirty = true;
+          }
+          break;
+      }
+      if (this.isTree(n) && (n.state === 'stump' || (n.state === 'falling' && n.t > 0.5) || (n.state === 'growing' && n.t < 0.3))) {
+        this.v.set(n.x, 0, n.z);
+        this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, n.yaw);
+        const sc = n.size * (n.kind.endsWith('Big') ? 1.3 : 1);
+        this.s.set(sc, sc, sc);
+        this.m.compose(this.v, this.q, this.s);
+        this.stumps.setMatrixAt(stumpCount++, this.m);
+      }
+      if (!n.dirty) continue;
+      n.dirty = false;
+      const im = this.meshes.get(n.kind)!;
+      let scale = n.size;
+      let sy = 1;
+      this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, n.yaw);
+      this.v.set(n.x, 0, n.z);
+      if (n.state === 'hidden') scale = 0;
+      else if (n.state === 'stump') scale = 0;
+      else if (n.state === 'growing') {
+        if (n.delay > 0) scale = 0;
+        else scale *= easeOutElastic(clamp(n.t, 0, 1));
+      } else if (n.state === 'falling') {
+        if (this.isTree(n)) {
+          const ft = clamp(n.t / 0.6, 0, 1);
+          const ang = easeIn(ft) * (Math.PI / 2 - 0.1);
+          this.axis.set(n.fallZ, 0, -n.fallX).normalize();
+          this.q2.setFromAxisAngle(this.axis, ang);
+          this.q.premultiply(this.q2);
+          // sink & shrink after impact
+          if (n.t > 0.6) scale *= 1 - easeIn((n.t - 0.6) / 0.4);
+        } else {
+          scale *= 1 - easeOutBack(clamp(n.t, 0, 1)) * 0.98;
+        }
+      } else if (n.state === 'alive') {
+        if (n.shake > 0) {
+          const w = Math.sin(n.shake * 30) * 0.06 * n.shake;
+          this.e.set(w * n.fallZ, 0, w);
+          this.q2.setFromEuler(this.e);
+          this.q.premultiply(this.q2);
+          sy = 1 - n.shake * 0.06;
+        }
+        // hp-based squish for rocks
+        if (n.kind === 'rock') scale *= 0.75 + 0.25 * (n.hp / n.maxHp);
+      }
+      this.s.set(scale, scale * sy, scale);
+      this.m.compose(this.v, this.q, this.s);
+      im.setMatrixAt(n.index, this.m);
+      im.instanceMatrix.needsUpdate = true;
+      const f = 1 + n.flash * 1.6;
+      this.c.setRGB(f, f, f);
+      im.setColorAt(n.index, this.c);
+      im.instanceColor!.needsUpdate = true;
+    }
+    this.stumps.count = stumpCount;
+    this.stumps.instanceMatrix.needsUpdate = true;
+  }
+
+  activeTrees(zoneOk: (z: ZoneId) => boolean): ResNode[] {
+    return this.list.filter((n) => n.state === 'alive' && this.isTree(n) && zoneOk(n.zone));
+  }
+
+  inZoneRect(n: ResNode): boolean {
+    const z = ZONES.find((zz) => zz.id === n.zone)!;
+    return inRect(z.rect, n.x, n.z);
+  }
+}

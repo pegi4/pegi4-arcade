@@ -1,0 +1,197 @@
+// Chibi low-poly character rig shared by the player, workers, customers and
+// goblins. Each rig is ~7 draw calls; limbs pivot at the joints.
+import * as THREE from 'three';
+import { MAT, merge, paint } from '../world/meshes';
+import { COLORS } from '../config';
+
+export interface HumanoidStyle {
+  skin: number;
+  shirt: number;
+  pants: number;
+  hat?: number | null;
+  hatKind?: 'cap' | 'helmet' | 'hood' | 'none';
+  ears?: boolean;
+  tool?: 'axe' | 'club' | 'none' | 'sack';
+  backpack?: boolean;
+  scale?: number;
+  belly?: boolean;
+}
+
+function T(g: THREE.BufferGeometry, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s: number | [number, number, number] = 1) {
+  const m = new THREE.Matrix4();
+  const sc = Array.isArray(s) ? new THREE.Vector3(...s) : new THREE.Vector3(s, s, s);
+  m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), sc);
+  return g.applyMatrix4(m);
+}
+
+export class Humanoid {
+  root = new THREE.Group();
+  body = new THREE.Group();
+  armL = new THREE.Group();
+  armR = new THREE.Group();
+  legL = new THREE.Group();
+  legR = new THREE.Group();
+  head: THREE.Mesh;
+  tool: THREE.Object3D | null = null;
+  material: THREE.MeshLambertMaterial;
+  private flashT = 0;
+  walkPhase = 0;
+  /** 0..1 swing progress, <0 when idle. */
+  swing = -1;
+  squash = 0;
+
+  constructor(style: HumanoidStyle) {
+    const mat = MAT.std.clone();
+    mat.emissive = new THREE.Color(0x000000);
+    this.material = mat;
+    const s = style.scale ?? 1;
+    this.root.scale.setScalar(s);
+    this.root.add(this.body);
+
+    // torso (+ optional backpack frame)
+    const torso: THREE.BufferGeometry[] = [
+      paint(T(new THREE.BoxGeometry(0.5, 0.55, 0.34), 0, 0.72, 0), style.shirt, 0.08, 1),
+      paint(T(new THREE.BoxGeometry(0.52, 0.1, 0.36), 0, 0.47, 0), style.pants, 0.05, 2),
+    ];
+    if (style.belly) torso.push(paint(T(new THREE.SphereGeometry(0.24, 7, 5), 0, 0.66, 0.1, 0, 0, 0, [1, 0.9, 0.8]), style.shirt, 0.06));
+    if (style.backpack) {
+      torso.push(paint(T(new THREE.BoxGeometry(0.08, 0.8, 0.08), -0.2, 0.85, -0.28), COLORS.woodDark));
+      torso.push(paint(T(new THREE.BoxGeometry(0.08, 0.8, 0.08), 0.2, 0.85, -0.28), COLORS.woodDark));
+      torso.push(paint(T(new THREE.BoxGeometry(0.62, 0.07, 0.42), 0, 1.02, -0.38), COLORS.wood, 0.05));
+      torso.push(paint(T(new THREE.BoxGeometry(0.5, 0.06, 0.06), 0, 0.6, -0.28), COLORS.wood));
+      torso.push(paint(T(new THREE.BoxGeometry(0.06, 0.55, 0.06), -0.16, 0.75, 0.18, 0.2, 0, 0), 0x6b4226));
+      torso.push(paint(T(new THREE.BoxGeometry(0.06, 0.55, 0.06), 0.16, 0.75, 0.18, 0.2, 0, 0), 0x6b4226));
+    }
+    if (style.tool === 'sack') torso.push(paint(T(new THREE.SphereGeometry(0.22, 6, 5), 0, 0.78, -0.3), 0xd8c08f, 0.1));
+    const torsoMesh = new THREE.Mesh(merge(torso), mat);
+    torsoMesh.castShadow = true;
+    this.body.add(torsoMesh);
+
+    // head
+    const headParts: THREE.BufferGeometry[] = [paint(new THREE.IcosahedronGeometry(0.27, 1), style.skin, 0.04, 3)];
+    headParts.push(paint(T(new THREE.SphereGeometry(0.045, 5, 4), -0.1, 0.03, 0.24), 0x2b2b2b));
+    headParts.push(paint(T(new THREE.SphereGeometry(0.045, 5, 4), 0.1, 0.03, 0.24), 0x2b2b2b));
+    if (style.ears) {
+      headParts.push(paint(T(new THREE.ConeGeometry(0.09, 0.32, 4), -0.32, 0.05, 0, 0, 0, Math.PI / 2.4), style.skin, 0.05));
+      headParts.push(paint(T(new THREE.ConeGeometry(0.09, 0.32, 4), 0.32, 0.05, 0, 0, 0, -Math.PI / 2.4), style.skin, 0.05));
+      headParts.push(paint(T(new THREE.ConeGeometry(0.05, 0.1, 4), 0, -0.02, 0.3, Math.PI / 2, 0, 0), style.skin));
+    } else {
+      headParts.push(paint(T(new THREE.SphereGeometry(0.05, 5, 4), 0, -0.04, 0.27), 0xffb08a));
+    }
+    const hk = style.hatKind ?? 'none';
+    if (hk === 'cap' && style.hat != null) {
+      headParts.push(paint(T(new THREE.SphereGeometry(0.29, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.06, 0), style.hat, 0.05));
+      headParts.push(paint(T(new THREE.BoxGeometry(0.36, 0.04, 0.22), 0, 0.08, 0.25), style.hat, 0.05));
+    } else if (hk === 'helmet' && style.hat != null) {
+      headParts.push(paint(T(new THREE.SphereGeometry(0.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.05, 0), style.hat, 0.05));
+      headParts.push(paint(T(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 10), 0, 0.06, 0), style.hat, 0.05));
+    } else if (hk === 'hood' && style.hat != null) {
+      headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));
+    }
+    this.head = new THREE.Mesh(merge(headParts), mat);
+    this.head.position.set(0, 1.25, 0);
+    this.head.castShadow = true;
+    this.body.add(this.head);
+
+    // limbs
+    const armGeo = merge([paint(T(new THREE.BoxGeometry(0.14, 0.42, 0.14), 0, -0.2, 0), style.shirt, 0.06), paint(T(new THREE.SphereGeometry(0.085, 5, 4), 0, -0.44, 0), style.skin)]);
+    const legGeo = merge([paint(T(new THREE.BoxGeometry(0.17, 0.42, 0.18), 0, -0.21, 0), style.pants, 0.06), paint(T(new THREE.BoxGeometry(0.19, 0.08, 0.26), 0, -0.42, 0.04), 0x5a3a22)]);
+    for (const [g, x] of [[this.armL, -0.32], [this.armR, 0.32]] as const) {
+      g.position.set(x, 0.96, 0);
+      const m = new THREE.Mesh(armGeo, mat);
+      m.castShadow = true;
+      g.add(m);
+      this.body.add(g);
+    }
+    for (const [g, x] of [[this.legL, -0.13], [this.legR, 0.13]] as const) {
+      g.position.set(x, 0.44, 0);
+      const m = new THREE.Mesh(legGeo, mat);
+      m.castShadow = true;
+      g.add(m);
+      this.body.add(g);
+    }
+
+    if (style.tool === 'axe' || style.tool === 'club') {
+      const parts =
+        style.tool === 'axe'
+          ? [
+              paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
+              paint(T(new THREE.BoxGeometry(0.06, 0.2, 0.26), 0, 0.2, 0.13), 0xdfe6ee, 0.05),
+              paint(T(new THREE.BoxGeometry(0.07, 0.22, 0.05), 0, 0.2, 0.27), 0xffffff),
+            ]
+          : [paint(T(new THREE.CylinderGeometry(0.1, 0.05, 0.75, 6), 0, 0.05, 0), 0x8a5a2e, 0.1), paint(T(new THREE.DodecahedronGeometry(0.13, 0), 0, 0.38, 0), 0x6b4226)];
+      const tool = new THREE.Mesh(merge(parts), mat);
+      tool.castShadow = true;
+      tool.position.set(0, -0.42, 0.08);
+      tool.rotation.x = Math.PI / 2;
+      this.armR.add(tool);
+      this.tool = tool;
+    }
+  }
+
+  flash(): void {
+    this.flashT = 1;
+  }
+
+  /** Animate limbs. speed01: 0 idle .. 1 full run. */
+  animate(dt: number, speed01: number, time: number): void {
+    this.walkPhase += dt * (4 + speed01 * 9) * (speed01 > 0.05 ? 1 : 0);
+    const sw = Math.sin(this.walkPhase) * 0.8 * Math.min(1, speed01 * 1.4);
+    this.legL.rotation.x = sw;
+    this.legR.rotation.x = -sw;
+    this.armL.rotation.x = -sw * 0.8;
+    const bob = Math.abs(Math.cos(this.walkPhase)) * 0.06 * Math.min(1, speed01 * 1.5);
+    const breathe = Math.sin(time * 2.2) * 0.012;
+    this.body.position.y = bob + breathe;
+
+    if (this.swing >= 0) {
+      // wind-up then strike
+      const t = this.swing;
+      const ang = t < 0.35 ? -2.6 * (t / 0.35) : -2.6 + 3.6 * Math.min(1, (t - 0.35) / 0.25);
+      this.armR.rotation.x = ang;
+      this.armR.rotation.z = -0.15;
+      this.body.rotation.x = t < 0.35 ? -0.08 : 0.12 * (1 - (t - 0.35) / 0.65);
+    } else {
+      this.armR.rotation.x = sw * 0.8;
+      this.armR.rotation.z = 0;
+      this.body.rotation.x = speed01 * 0.12;
+    }
+    // squash & stretch on item catch
+    if (this.squash > 0) {
+      this.squash = Math.max(0, this.squash - dt * 6);
+      const q = Math.sin(this.squash * Math.PI) * 0.12;
+      this.body.scale.set(1 + q, 1 - q, 1 + q);
+    } else this.body.scale.set(1, 1, 1);
+
+    if (this.flashT > 0) {
+      this.flashT = Math.max(0, this.flashT - dt * 7);
+      this.material.emissive.setRGB(this.flashT, this.flashT * 0.95, this.flashT * 0.9);
+    } else if (this.material.emissive.r !== 0) this.material.emissive.setRGB(0, 0, 0);
+  }
+
+  dispose(): void {
+    this.material.dispose();
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+    });
+  }
+}
+
+export function buildTractor(): THREE.Group {
+  const g = new THREE.Group();
+  const p: THREE.BufferGeometry[] = [
+    paint(T(new THREE.BoxGeometry(1.0, 0.45, 1.5), 0, 0.55, 0.15), 0xe84a3c, 0.06, 1),
+    paint(T(new THREE.BoxGeometry(0.8, 0.35, 0.6), 0, 0.88, 0.55), 0xe84a3c, 0.06, 2),
+    paint(T(new THREE.BoxGeometry(0.5, 0.08, 0.5), 0, 0.82, -0.2), 0x333333),
+    paint(T(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 6), 0.25, 1.2, 0.7), 0x444444),
+    paint(T(new THREE.BoxGeometry(0.7, 0.06, 0.05), 0, 0.98, 0.86), 0xbfeaff),
+  ];
+  for (const [x, z, r] of [[-0.55, -0.35, 0.42], [0.55, -0.35, 0.42], [-0.5, 0.7, 0.26], [0.5, 0.7, 0.26]]) {
+    p.push(paint(T(new THREE.CylinderGeometry(r, r, 0.25, 10), x, r, z, 0, 0, Math.PI / 2), 0x2b2b2b, 0.05));
+    p.push(paint(T(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.27, 8), x, r, z, 0, 0, Math.PI / 2), 0xffc93c, 0.05));
+  }
+  const m = new THREE.Mesh(merge(p), MAT.std);
+  m.castShadow = true;
+  g.add(m);
+  return g;
+}

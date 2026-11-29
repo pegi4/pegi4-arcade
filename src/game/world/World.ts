@@ -1,0 +1,406 @@
+// Static scenery: wild ground, river, zone platforms that rise when unlocked,
+// the backdrop forest, fences, bridge and camp buildings.
+import * as THREE from 'three';
+import { COLORS } from '../config';
+import { clamp, easeIn, easeOutBack, mulberry32 } from '../util';
+import {
+  MAT,
+  bridgePlank,
+  bridgeRail,
+  buildCampfire,
+  buildHut,
+  buildMarket,
+  buildSawmill,
+  buildUpgradeStation,
+  fenceSegment,
+  flowerGeometry,
+  grassPlane,
+  paint,
+  platformGeometry,
+  rockGeometry,
+  treeGeometry,
+  tuftGeometry,
+} from './meshes';
+import { BUILDINGS, RIVER, ZONES, ZONE_BY_ID, inRect, type ZoneId } from './layout';
+
+interface Anim {
+  obj: THREE.Object3D;
+  t: number;
+  delay: number;
+  dur: number;
+  kind: 'rise' | 'sink' | 'pop' | 'shrink';
+  fromY: number;
+  toY: number;
+  done?: () => void;
+}
+
+export class World {
+  group = new THREE.Group();
+  platforms = new Map<ZoneId, THREE.Group>();
+  wild = new Map<ZoneId, THREE.InstancedMesh[]>();
+  fences = new Map<string, THREE.Object3D>();
+  bridge = new THREE.Group();
+  bridgePieces: THREE.Object3D[] = [];
+  sawmill: ReturnType<typeof buildSawmill>;
+  campfire: ReturnType<typeof buildCampfire>;
+  water: THREE.Mesh;
+  private anims: Anim[] = [];
+  private waterMat: THREE.MeshLambertMaterial;
+  private waterTime = { value: 0 };
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group);
+    const rnd = mulberry32(99);
+
+    // --- wild ground (both banks) -------------------------------------------
+    const west = new THREE.Mesh(grassPlane(RIVER.x0 + 80, 150, 60, COLORS.wild, 0.12, 4), MAT.std);
+    west.position.set((RIVER.x0 - 80) / 2, -0.3, 0);
+    west.receiveShadow = true;
+    const eastW = 90 - RIVER.x1;
+    const east = new THREE.Mesh(grassPlane(eastW, 150, 40, COLORS.wild, 0.12, 5), MAT.std);
+    east.position.set(RIVER.x1 + eastW / 2, -0.3, 0);
+    east.receiveShadow = true;
+    this.group.add(west, east);
+
+    // --- river ------------------------------------------------------------------
+    const bed = new THREE.Mesh(grassPlane(RIVER.x1 - RIVER.x0 + 0.4, 150, 4, 0x3d8f86, 0.1, 6), MAT.std);
+    bed.position.set((RIVER.x0 + RIVER.x1) / 2, -1.0, 0);
+    this.group.add(bed);
+    for (const [x, side] of [[RIVER.x0, 1], [RIVER.x1, -1]] as const) {
+      const bank = new THREE.Mesh(paint(new THREE.BoxGeometry(0.6, 0.8, 150, 1, 1, 30), COLORS.dirt, 0.15, 7), MAT.std);
+      bank.position.set(x - side * 0.3 + side * 0.3, -0.7, 0);
+      bank.receiveShadow = true;
+      this.group.add(bank);
+    }
+    this.waterMat = new THREE.MeshLambertMaterial({ color: COLORS.water, transparent: true, opacity: 0.88, emissive: new THREE.Color(0x0a4a50) });
+    const wt = this.waterTime;
+    this.waterMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = wt;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform float uT;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += sin(position.x*1.3+uT*1.5)*0.04 + cos(position.y*0.9+uT)*0.04;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed,1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform float uT;')
+        .replace(
+          '#include <dithering_fragment>',
+          `#include <dithering_fragment>
+          float edge = min(vWp.x - ${RIVER.x0.toFixed(2)}, ${RIVER.x1.toFixed(2)} - vWp.x);
+          float foam = smoothstep(0.7, 0.0, edge) * (0.55 + 0.45 * sin(vWp.z * 2.0 + uT * 2.5));
+          float stripes = smoothstep(0.92, 1.0, sin(vWp.z * 0.9 - uT * 2.2 + sin(vWp.x * 1.7) * 1.5));
+          float sparkle = step(0.985, fract(sin(dot(floor(vWp.xz * 3.0), vec2(12.9898, 78.233)) + floor(uT * 3.0)) * 43758.5453));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), clamp(foam * 0.8 + stripes * 0.25 + sparkle * 0.6, 0.0, 1.0));`,
+        );
+    };
+    const wg = new THREE.PlaneGeometry(RIVER.x1 - RIVER.x0, 150, 12, 120);
+    wg.rotateX(-Math.PI / 2);
+    this.water = new THREE.Mesh(wg, this.waterMat);
+    this.water.position.set((RIVER.x0 + RIVER.x1) / 2, -0.55, 0);
+    this.water.receiveShadow = true;
+    this.group.add(this.water);
+
+    // river decoration: stones & reeds along banks
+    const bankRocks = new THREE.InstancedMesh(rockGeometry(21), MAT.std, 40);
+    const m = new THREE.Matrix4();
+    let ri = 0;
+    for (let i = 0; i < 40; i++) {
+      const side = i % 2 ? RIVER.x0 + 0.3 : RIVER.x1 - 0.3;
+      const z = -70 + rnd() * 140;
+      if (Math.abs(z) < 3) continue;
+      const s = 0.25 + rnd() * 0.35;
+      m.compose(new THREE.Vector3(side + (rnd() - 0.5) * 0.6, -0.55, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 6, 0)), new THREE.Vector3(s, s, s));
+      bankRocks.setMatrixAt(ri++, m);
+    }
+    bankRocks.count = ri;
+    this.group.add(bankRocks);
+
+    // --- zone platforms ----------------------------------------------------------
+    for (const z of ZONES) {
+      const w = z.rect.x1 - z.rect.x0;
+      const d = z.rect.z1 - z.rect.z0;
+      const g = new THREE.Group();
+      g.position.set((z.rect.x0 + z.rect.x1) / 2, 0, (z.rect.z0 + z.rect.z1) / 2);
+      if (z.id !== 'bridge') {
+        const plat = new THREE.Mesh(platformGeometry(w, d, z.id.length * 17), MAT.std);
+        plat.receiveShadow = true;
+        g.add(plat);
+        this.decorate(g, w, d, z.id, rnd);
+      }
+      this.platforms.set(z.id, g);
+      this.group.add(g);
+      if (z.id !== 'camp') g.visible = false;
+    }
+
+    // --- backdrop wild forest -------------------------------------------------------
+    this.buildWildForest(scene, rnd);
+
+    // --- fences around the camp ---------------------------------------------------------
+    const camp = ZONE_BY_ID.camp.rect;
+    const fenceMesh = (len: number, x: number, z: number, ry: number) => {
+      const fm = new THREE.Mesh(fenceSegment(len), MAT.std);
+      fm.castShadow = true;
+      fm.position.set(x, 0, z);
+      fm.rotation.y = ry;
+      return fm;
+    };
+    const mkEdge = (key: string, segs: Array<[number, number]>, fixed: number, horizontal: boolean) => {
+      const g = new THREE.Group();
+      for (const [a, b] of segs) {
+        const len = b - a;
+        const mid = (a + b) / 2;
+        g.add(horizontal ? fenceMesh(len, mid, fixed, 0) : fenceMesh(len, fixed, mid, Math.PI / 2));
+      }
+      this.fences.set(key, g);
+      this.group.add(g);
+    };
+    mkEdge('north', [[camp.x0 + 0.4, -2.2], [2.2, 4.3], [9.3, camp.x1 - 0.4]], camp.z0 + 0.3, true);
+    mkEdge('south', [[camp.x0 + 0.4, -2.2], [2.2, camp.x1 - 0.4]], camp.z1 - 0.3, true);
+    mkEdge('west', [[camp.z0 + 0.4, -2.2], [2.2, camp.z1 - 0.4]], camp.x0 + 0.3, false);
+    mkEdge('east', [[camp.z0 + 0.4, -2.4], [2.4, camp.z1 - 0.4]], camp.x1 - 0.3, false);
+
+    // --- bridge ------------------------------------------------------------------------
+    const plankGeo = bridgePlank();
+    for (let x = 11.6; x <= 23.2; x += 0.78) {
+      const p = new THREE.Mesh(plankGeo, MAT.std);
+      p.position.set(x, -0.06, (rnd() - 0.5) * 0.08);
+      p.rotation.y = (rnd() - 0.5) * 0.05;
+      p.castShadow = true;
+      p.receiveShadow = true;
+      this.bridge.add(p);
+      this.bridgePieces.push(p);
+    }
+    for (const z of [-1.85, 1.85]) {
+      const rail = new THREE.Mesh(bridgeRail(10.5), MAT.std);
+      rail.position.set(17.3, -0.25, z);
+      rail.castShadow = true;
+      this.bridge.add(rail);
+      this.bridgePieces.push(rail);
+    }
+    this.bridge.visible = false;
+    this.group.add(this.bridge);
+
+    // --- buildings ---------------------------------------------------------------------
+    this.sawmill = buildSawmill();
+    this.sawmill.group.position.set(BUILDINGS.sawmill.x, 0, BUILDINGS.sawmill.z);
+    this.group.add(this.sawmill.group);
+    const market = buildMarket();
+    market.position.set(BUILDINGS.market.x, 0, BUILDINGS.market.z);
+    this.group.add(market);
+    const upg = buildUpgradeStation();
+    upg.position.set(BUILDINGS.upgrade.x, 0, BUILDINGS.upgrade.z);
+    upg.rotation.y = Math.PI / 2;
+    this.group.add(upg);
+    const hut = buildHut();
+    hut.position.set(BUILDINGS.hut.x, 0, BUILDINGS.hut.z);
+    hut.rotation.y = -Math.PI / 2;
+    hut.scale.setScalar(0.82);
+    this.group.add(hut);
+    this.campfire = buildCampfire();
+    this.campfire.group.position.set(BUILDINGS.campfire.x, 0, BUILDINGS.campfire.z);
+    this.group.add(this.campfire.group);
+    // little log benches around the fire
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      const b = new THREE.Mesh(paint(new THREE.CylinderGeometry(0.18, 0.18, 1.1, 7).rotateZ(Math.PI / 2), COLORS.bark, 0.1, i), MAT.std);
+      b.position.set(Math.cos(a) * 1.7, 0.18, Math.sin(a) * 1.7);
+      b.rotation.y = -a + Math.PI / 2;
+      b.castShadow = true;
+      this.group.add(b);
+    }
+  }
+
+  private decorate(g: THREE.Group, w: number, d: number, id: ZoneId, rnd: () => number): void {
+    const flowerCols = [0xffffff, 0xffe14a, 0xff7eb6, 0xb18cff, 0xff6f61];
+    const tufts = new THREE.InstancedMesh(tuftGeometry(), MAT.std, Math.round((w * d) / 6));
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    for (let i = 0; i < tufts.count; i++) {
+      v.set((rnd() - 0.5) * (w - 1), 0, (rnd() - 0.5) * (d - 1));
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6);
+      const sc = 0.7 + rnd() * 0.8;
+      s.set(sc, sc, sc);
+      m.compose(v, q, s);
+      tufts.setMatrixAt(i, m);
+    }
+    g.add(tufts);
+    for (const c of flowerCols) {
+      const n = Math.round((w * d) / (id === 'camp' ? 60 : 40));
+      const f = new THREE.InstancedMesh(flowerGeometry(c), MAT.std, n);
+      for (let i = 0; i < n; i++) {
+        // cluster flowers
+        const cx = (rnd() - 0.5) * (w - 2);
+        const cz = (rnd() - 0.5) * (d - 2);
+        v.set(cx + (rnd() - 0.5) * 1.2, 0, cz + (rnd() - 0.5) * 1.2);
+        if (id === 'camp' && Math.hypot(v.x, v.z) < 3) v.multiplyScalar(2.2);
+        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6);
+        const sc = 0.8 + rnd() * 0.6;
+        s.set(sc, sc, sc);
+        m.compose(v, q, s);
+        f.setMatrixAt(i, m);
+      }
+      g.add(f);
+    }
+    // worn dirt paths in camp
+    if (id === 'camp') {
+      const pathMat = MAT.std;
+      const paths: Array<[number, number, number, number]> = [
+        [0, -6, 2.2, 12],
+        [-6, 0, 12, 2.2],
+        [6, 0, 12, 2.2],
+        [0, 6, 2.2, 12],
+      ];
+      for (const [x, z, pw, pd] of paths) {
+        const p = new THREE.Mesh(grassPlane(pw, pd, 6, 0xd9b77d, 0.12, x + z), pathMat);
+        p.position.set(x, 0.012, z);
+        p.receiveShadow = true;
+        g.add(p);
+      }
+      const ring = new THREE.Mesh(paint(new THREE.CircleGeometry(3.4, 18).rotateX(-Math.PI / 2), 0xd9b77d, 0.12, 3), pathMat);
+      ring.position.y = 0.014;
+      ring.receiveShadow = true;
+      g.add(ring);
+    }
+  }
+
+  private buildWildForest(scene: THREE.Scene, rnd: () => number): void {
+    const roundGeo = treeGeometry('round', 41, true);
+    const pineGeo = treeGeometry('pine', 43, true);
+    type P = { x: number; z: number; s: number; r: number; pine: boolean; tint: number };
+    const buckets = new Map<string, P[]>();
+    const add = (key: string, p: P) => {
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, (b = []));
+      b.push(p);
+    };
+    const step = 2.7;
+    for (let x = -66; x <= 76; x += step) {
+      for (let z = -64; z <= 64; z += step) {
+        const px = x + (rnd() - 0.5) * step * 0.9;
+        const pz = z + (rnd() - 0.5) * step * 0.9;
+        if (px > RIVER.x0 - 0.8 && px < RIVER.x1 + 0.8) continue;
+        let zone: ZoneId | null = null;
+        for (const zn of ZONES) if (inRect(zn.rect, px, pz, -0.6)) zone = zn.id;
+        if (zone === 'camp' || zone === 'bridge') continue;
+        const p: P = { x: px, z: pz, s: 0.85 + rnd() * 0.7, r: rnd() * 6, pine: rnd() < (pz > 12 || px > 22 ? 0.6 : 0.3), tint: 0.72 + rnd() * 0.3 };
+        add(zone ?? `outer:${Math.floor(px / 22)}:${Math.floor(pz / 22)}`, p);
+      }
+    }
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    const c = new THREE.Color();
+    for (const [key, list] of buckets) {
+      const meshes: THREE.InstancedMesh[] = [];
+      for (const pine of [false, true]) {
+        const sub = list.filter((p) => p.pine === pine);
+        if (!sub.length) continue;
+        const im = new THREE.InstancedMesh(pine ? pineGeo : roundGeo, MAT.canopy, sub.length);
+        im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(sub.length * 3), 3);
+        sub.forEach((p, i) => {
+          v.set(p.x, -0.3, p.z);
+          q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.r);
+          s.set(p.s, p.s * (0.9 + (p.tint - 0.72)), p.s);
+          m.compose(v, q, s);
+          im.setMatrixAt(i, m);
+          c.setRGB(p.tint * 0.92, p.tint, p.tint * 0.9);
+          im.setColorAt(i, c);
+        });
+        im.castShadow = true;
+        im.receiveShadow = true;
+        // chunked so frustum culling (incl. the tight shadow frustum) skips far trees
+        im.computeBoundingSphere();
+        if (im.boundingSphere) im.boundingSphere.radius += 3;
+        scene.add(im);
+        meshes.push(im);
+      }
+      if (!key.startsWith('outer')) this.wild.set(key as ZoneId, meshes);
+    }
+  }
+
+  /** Instantly reflect an unlocked zone (on load). */
+  showZone(id: ZoneId): void {
+    const p = this.platforms.get(id);
+    if (p) {
+      p.visible = true;
+      p.position.y = 0;
+    }
+    for (const im of this.wild.get(id) ?? []) im.visible = false;
+    const fenceKey = id === 'quarry' ? null : id;
+    if (fenceKey && this.fences.has(fenceKey)) this.fences.get(fenceKey)!.visible = false;
+    if (id === 'quarry') {
+      this.bridge.visible = true;
+      this.showZone('bridge');
+    }
+  }
+
+  /** Animated unlock: wild forest sinks, platform rises, bridge planks pop in. */
+  revealZone(id: ZoneId): void {
+    const p = this.platforms.get(id);
+    if (p) {
+      p.visible = true;
+      p.position.y = -1.4;
+      this.anims.push({ obj: p, t: 0, delay: 0.15, dur: 0.9, kind: 'rise', fromY: -1.4, toY: 0 });
+    }
+    for (const im of this.wild.get(id) ?? []) {
+      this.anims.push({ obj: im, t: 0, delay: 0, dur: 0.6, kind: 'sink', fromY: 0, toY: -3.5, done: () => (im.visible = false) });
+    }
+    const fence = this.fences.get(id);
+    if (fence) this.anims.push({ obj: fence, t: 0, delay: 0, dur: 0.4, kind: 'sink', fromY: 0, toY: -1.2, done: () => (fence.visible = false) });
+    if (id === 'quarry') {
+      this.bridge.visible = true;
+      this.bridgePieces.forEach((pc, i) => {
+        const y = pc.position.y;
+        pc.scale.setScalar(0.001);
+        this.anims.push({ obj: pc, t: 0, delay: 0.05 + i * 0.06, dur: 0.35, kind: 'pop', fromY: y + 1.2, toY: y });
+      });
+      this.revealZone('bridge');
+    }
+  }
+
+  /** Generic pop-in for buildings (towers). */
+  popIn(obj: THREE.Object3D, delay = 0): void {
+    obj.scale.setScalar(0.001);
+    this.anims.push({ obj, t: 0, delay, dur: 0.55, kind: 'pop', fromY: obj.position.y - 1, toY: obj.position.y });
+  }
+
+  update(dt: number, time: number): void {
+    this.waterTime.value = time;
+    // campfire flicker
+    const f = this.campfire.flame;
+    f.scale.set(1 + Math.sin(time * 17) * 0.08, 1 + Math.sin(time * 11.3) * 0.15 + Math.sin(time * 23) * 0.05, 1 + Math.cos(time * 15) * 0.08);
+    f.rotation.y = time * 2;
+    for (let i = this.anims.length - 1; i >= 0; i--) {
+      const a = this.anims[i];
+      if (a.delay > 0) {
+        a.delay -= dt;
+        continue;
+      }
+      a.t += dt / a.dur;
+      const t = clamp(a.t, 0, 1);
+      switch (a.kind) {
+        case 'rise':
+          a.obj.position.y = a.fromY + (a.toY - a.fromY) * easeOutBack(t);
+          break;
+        case 'sink':
+          a.obj.position.y = a.fromY + (a.toY - a.fromY) * easeIn(t);
+          break;
+        case 'pop': {
+          const s = easeOutBack(t);
+          a.obj.scale.setScalar(Math.max(0.001, s));
+          a.obj.position.y = a.fromY + (a.toY - a.fromY) * Math.min(1, t * 1.4);
+          break;
+        }
+        case 'shrink':
+          a.obj.scale.setScalar(Math.max(0.001, 1 - easeIn(t)));
+          break;
+      }
+      if (a.t >= 1) {
+        this.anims.splice(i, 1);
+        a.done?.();
+      }
+    }
+  }
+}
