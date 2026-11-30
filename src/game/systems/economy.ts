@@ -153,7 +153,7 @@ export class Economy {
     let queueing = 0;
     for (const c of this.customers) if (c.state !== 'leave') queueing++;
     if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < this.g.caps.queue) {
-      this.spawnT = 1.1;
+      this.spawnT = 0.75;
       this.spawnCustomer();
     }
     // assign queue slots in order
@@ -252,7 +252,8 @@ export class Economy {
       pos: new THREE.Vector3(CUSTOMER_PATH.enter.x, 0, CUSTOMER_PATH.enter.z),
       yaw: 0,
       state: 'enter',
-      wants: 1 + ((Math.random() * 3) | 0),
+      // bigger market, bigger shopping lists
+      wants: 1 + ((Math.random() * 3) | 0) + Math.floor(this.g.save.upgrades.market / 3),
       got: 0,
       serveT: 0.3,
       slot: 0,

@@ -115,12 +115,16 @@ export class Pad {
       ctx.fillText(title, W / 2, 36);
     }
     const top = 64;
+    // three or more cost lines: shrink the icon and tighten spacing so all of them fit
+    const tight = lines.length >= 3;
+    const step = tight ? 56 : 62;
     if (big) {
-      drawIcon(ctx, big, W / 2, top + (lines.length ? 64 : 110), lines.length ? 96 : 150);
+      if (tight) drawIcon(ctx, big, W / 2, top + 34, 64);
+      else drawIcon(ctx, big, W / 2, top + (lines.length ? 64 : 110), lines.length ? 96 : 150);
     }
-    const startY = big ? top + 150 : top + 110 - (lines.length - 1) * 30;
+    const startY = big ? top + (tight ? 98 : 150) : top + 110 - (lines.length - 1) * 30;
     lines.forEach((l, i) => {
-      const y = startY + i * 62;
+      const y = startY + i * step;
       ctx.font = font(48);
       const tw = ctx.measureText(l.text).width;
       const total = 52 + 10 + tw;
@@ -134,14 +138,14 @@ export class Pad {
     });
     // row of small icons: what this pad accepts
     if (accepts?.length) {
-      const y = startY + lines.length * 62 + 6;
-      const step = 54;
-      const x0 = W / 2 - ((accepts.length - 1) * step) / 2;
+      const y = startY + lines.length * step + 6;
+      const gap = Math.min(54, (W - 72) / Math.max(1, accepts.length - 1));
+      const x0 = W / 2 - ((accepts.length - 1) * gap) / 2;
       ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.beginPath();
-      ctx.roundRect(x0 - 32, y - 28, (accepts.length - 1) * step + 64, 56, 28);
+      ctx.roundRect(x0 - 32, y - 28, (accepts.length - 1) * gap + 64, 56, 28);
       ctx.fill();
-      accepts.forEach((ic, i) => drawIcon(ctx, ic, x0 + i * step, y, 46));
+      accepts.forEach((ic, i) => drawIcon(ctx, ic, x0 + i * gap, y, 46));
     }
     this.tex.needsUpdate = true;
   }

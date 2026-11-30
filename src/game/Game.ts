@@ -11,6 +11,7 @@ import {
   speedBonus,
   starsForSeason,
   ITEM_HEIGHT,
+  ITEM_VALUE,
   PLAYER,
   TOWER,
   UPGRADE_MAX,
@@ -1245,6 +1246,7 @@ export class Game {
   }
 
   private labelT = 0;
+  private quickSellTold = false;
   private refreshPadLabels(): void {
     const s = this.save;
     this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
@@ -1324,7 +1326,25 @@ export class Game {
         return true;
       }
       case 'market': {
-        if (s.marketStock.length + this.marketIncoming >= this.caps.market) return false;
+        if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
+          // stock is full: a trader buys the rest on the spot at 70%
+          const t = c.take(['meat', 'stone', 'log', 'plank', 'brick'], from);
+          if (!t) return false;
+          const v = ITEM_VALUE[t] * this.valueMul * 0.7;
+          this.pend.gold += v;
+          const dest = new THREE.Vector3(BUILDINGS.market.x, 1.3, BUILDINGS.market.z + 0.6);
+          this.flyers.launch(t, from.clone(), () => dest, () => {
+            this.pend.gold -= v;
+            this.addGold(v, null);
+            this.addTally('quick', v, 'gold');
+            this.sfx.coin();
+          }, 0.32, 1.3);
+          if (!this.quickSellTold) {
+            this.quickSellTold = true;
+            this.toast('Market full: a trader buys the rest now at 70% price');
+          }
+          return true;
+        }
         // most valuable first, stones last; the market always buys everything
         const t = c.take(['brick', 'plank', 'meat', 'log'], from) ?? c.take(['stone'], from);
         if (!t) return false;
@@ -1485,6 +1505,18 @@ export class Game {
     const s = this.save;
     const c = this.player.carrier;
     if (!this.moved && s.stats.felled === 0) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'Drag anywhere to move' };
+    // standing on a build pad you can't pay into: say exactly what's missing
+    for (const u of UNLOCKS) {
+      const pad = this.padById.get(u.id);
+      if (!pad?.visible || !pad.occupied || s.unlocks[u.id]?.done) continue;
+      const rem = this.unlockRemaining(u);
+      const canPay = ((rem.gold ?? 0) > 0 && s.gold >= 1) || CARRY_TYPES.some((k) => (rem[k] ?? 0) > 0 && c.countOf(k) > 0);
+      if (canPay) break;
+      const parts = (['gold', ...CARRY_TYPES] as const).filter((k) => (rem[k] ?? 0) > 0).map((k) => `${Math.ceil(rem[k]!)} ${k === 'gold' ? 'gold' : k + 's'}`);
+      if (!parts.length) break;
+      const tip = (rem.plank ?? 0) > 0 && c.countOf('log') > 0 ? ' (logs → planks at the Sawmill)' : (rem.brick ?? 0) > 0 && c.countOf('stone') > 0 ? ' (stones → bricks at the Stonemason)' : '';
+      return { x: u.x, z: u.z, hint: `${u.label} needs ${parts.join(' + ')}${tip}` };
+    }
     const stones = c.countOf('stone');
     if (stones > 0) {
       // the always-hungry stonemason only takes over the hint for a real load or when close by
