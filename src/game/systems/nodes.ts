@@ -34,6 +34,8 @@ export interface ResNode {
   delay: number;
   /** Rare jackpot node: tinted gold, sparkles, pays out big. */
   golden: boolean;
+  /** Seconds since it turned golden (it fades back after a while). */
+  goldenAge: number;
 }
 
 const KINDS: NodeKind[] = ['round', 'roundBig', 'pine', 'pineBig', 'rock'];
@@ -127,7 +129,7 @@ export class Nodes {
       claimedBy: -1,
       radius: isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0, golden: false,
+      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0,
     };
   }
 
@@ -231,6 +233,7 @@ export class Nodes {
           if (n.t >= (this.isTree(n) ? TREE.respawn : ROCK.respawn)) {
             n.state = 'growing';
             n.golden = Math.random() < 0.025;
+            n.goldenAge = 0;
             n.t = 0;
             n.delay = 0;
             n.hp = n.maxHp;

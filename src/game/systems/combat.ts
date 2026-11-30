@@ -412,7 +412,7 @@ export class Combat {
 
   /** Damage an enemy (from player, tower or splash). */
   damage(e: Enemy, dmg: number, fromX: number, fromZ: number, byPlayer: boolean): void {
-    if (e.state === 'dying') return;
+    if (e.state === 'dying' || (e.kind === 'treasure' && !byPlayer)) return;
     e.hp -= dmg;
     e.rig.flash();
     const dx = e.pos.x - fromX;
@@ -470,11 +470,13 @@ export class Combat {
   }
 
   /** Nearest living enemy to (x,z) within range. */
-  nearest(x: number, z: number, range: number): Enemy | null {
+  nearest(x: number, z: number, range: number, forTower = false): Enemy | null {
     let best: Enemy | null = null;
     let bd = range * range;
     for (const e of this.enemies) {
       if (e.state === 'dying' || e.spawnT < 0.4) continue;
+      // the Treasure Goblin is yours to catch: towers leave it alone
+      if (forTower && e.kind === 'treasure') continue;
       const d = (e.pos.x - x) ** 2 + (e.pos.z - z) ** 2;
       if (d < bd) {
         bd = d;
@@ -755,7 +757,7 @@ export class Combat {
       const st = s.towers[t.slot];
       t.cooldown -= dt;
       t.fireAnim = Math.max(0, t.fireAnim - dt * 3);
-      const target = this.nearest(t.x, t.z, cfg.range);
+      const target = this.nearest(t.x, t.z, cfg.range, true);
       if (target) {
         const want = Math.atan2(target.pos.x - t.x, target.pos.z - t.z);
         if (t.kind === 'arrow') t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y, damp(10, dt));
@@ -788,7 +790,7 @@ export class Combat {
           g.shake(0.18);
           g.particles.burst(p.to.x, 0.3, p.to.z, { count: 22, color: [0x9aa3ad, 0xc89a62, 0x6f7884], speed: 6, up: 5, size: 0.16 });
           for (const e of this.enemies) {
-            if (e.state === 'dying') continue;
+            if (e.state === 'dying' || e.kind === 'treasure') continue;
             if (Math.hypot(e.pos.x - p.to.x, e.pos.z - p.to.z) < p.splash) this.damage(e, p.dmg, p.to.x, p.to.z, false);
           }
         }

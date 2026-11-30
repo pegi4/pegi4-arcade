@@ -274,6 +274,7 @@ export class Game {
     for (const z of ZONES) if (this.zoneOpen(z.id)) this.nodes.revealZone(z.id, false);
     this.focus.copy(this.player.pos);
     if (s.lastSeen > 0) this.grantOffline((Date.now() - s.lastSeen) / 1000);
+    s.lastSeen = Math.max(s.lastSeen, Date.now());
   }
 
   private applyUpgrades(): void {
@@ -415,7 +416,8 @@ export class Game {
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack, ...w.carrier.inFlight]),
       walls: Object.fromEntries(Object.entries(s.walls).map(([id, hp]) => [id, Math.min(this.walls.maxHp(), hp + (this.repairIncoming.get(id) ?? 0))])),
       dropped: dropped.slice(0, 300),
-      lastSeen: Date.now(),
+      // never move backwards (a rewound clock can't re-earn the same hours)
+      lastSeen: Math.max(s.lastSeen, Date.now()),
       waveTimer: this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
     };
     writeSave(snap);
@@ -1159,7 +1161,7 @@ export class Game {
       if (enemy) this.swingTarget = { enemy };
       else {
         const stoneOk = this.stoneNeeded() || p.carrier.countOf('stone') < 10;
-        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock') : null;
+        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden) : null;
         this.swingTarget = node ? { node } : null;
       }
       if (this.swingTarget) {
@@ -1255,6 +1257,13 @@ export class Game {
     let anyGolden = false;
     for (const n of this.nodes.list) {
       if (!n.golden || n.state !== 'alive') continue;
+      // unclaimed gold fades after a while so a new one can show up somewhere better
+      n.goldenAge += dt;
+      if (n.goldenAge > 75) {
+        n.golden = false;
+        n.dirty = true;
+        continue;
+      }
       anyGolden = true;
       if (Math.random() < dt * 7) {
         const h = n.kind === 'rock' ? 0.4 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4;
@@ -1269,19 +1278,20 @@ export class Game {
     if (!cands.length) return;
     const n = cands[(Math.random() * cands.length) | 0];
     n.golden = true;
+    n.goldenAge = 0;
     n.dirty = true;
     this.particles.burst(n.x, 1.5, n.z, { count: 30, color: [0xffe14a, 0xffffff, 0xffc93c], speed: 4, up: 6, size: 0.14, life: 1 });
     this.toast(n.kind === 'rock' ? '✨ A golden rock appeared! Smash it!' : '✨ A golden tree appeared! Chop it!');
   }
 
   /** Back-to-back sales build a combo that pays bonus gold on the spot. */
-  private saleCombo(t: CarryType): void {
+  private saleCombo(t: CarryType, priceFactor = 1): void {
     this.comboN = this.time - this.lastSaleT < 0.9 ? this.comboN + 1 : 1;
     this.lastSaleT = this.time;
     const level = Math.floor(this.comboN / 8);
     if (level <= 0) return;
     const mult = Math.min(3, 1 + level * 0.25);
-    const bonus = ITEM_VALUE[t] * this.valueMul * (mult - 1);
+    const bonus = ITEM_VALUE[t] * this.valueMul * priceFactor * (mult - 1);
     this.addGold(bonus, null);
     this.addTally('combo', bonus, 'gold');
     if (this.comboN % 8 === 0) {
@@ -1302,7 +1312,8 @@ export class Game {
     const gold = Math.round(rate * secs * 0.4);
     if (gold <= 0) return;
     this.addGold(gold, null);
-    this.hud.set({ offline: { gold, secs: Math.round(secs) } });
+    const prev = this.hud.state.offline;
+    this.hud.set({ offline: { gold: (prev?.gold ?? 0) + gold, secs: (prev?.secs ?? 0) + Math.round(secs) } });
   }
 
   collectOffline(): void {
@@ -1477,7 +1488,7 @@ export class Game {
             this.addTally('quick', v, 'gold');
             this.sfx.coin();
           }, 0.32, 1.3);
-          this.saleCombo(t);
+          this.saleCombo(t, 0.7);
           if (!this.quickSellTold) {
             this.quickSellTold = true;
             this.toast('Market full: a trader buys the rest now at 70% price');
