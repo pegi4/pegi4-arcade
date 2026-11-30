@@ -4,7 +4,7 @@
 /** Camera orbit angle around Y (isometric 45°). */
 export const CAMERA_YAW = Math.PI / 4;
 
-export type ItemType = 'log' | 'plank' | 'stone' | 'meat' | 'coin';
+export type ItemType = 'log' | 'plank' | 'stone' | 'meat' | 'brick' | 'coin';
 export type CarryType = Exclude<ItemType, 'coin'>;
 
 export const ITEM_HEIGHT: Record<ItemType, number> = {
@@ -12,16 +12,21 @@ export const ITEM_HEIGHT: Record<ItemType, number> = {
   plank: 0.11,
   stone: 0.24,
   meat: 0.22,
+  brick: 0.17,
   coin: 0.05,
 };
 
-/** Gold paid by market customers per item. Planks are 3x logs. */
+/** Gold paid by market customers per item. Planks are 3x logs, bricks 5x stone. */
 export const ITEM_VALUE: Record<CarryType, number> = {
   log: 2,
   plank: 6,
   stone: 3,
   meat: 4,
+  brick: 16,
 };
+
+/** Every carryable type, most valuable first (used for selling / dropping). */
+export const CARRY_TYPES: CarryType[] = ['brick', 'plank', 'meat', 'log', 'stone'];
 
 export const PLAYER = {
   baseSpeed: 4.6,
@@ -46,7 +51,7 @@ export const WORKER = {
   capacity: 5,
   power: 1,
   swingTime: 0.75,
-  max: 8,
+  max: 12,
 };
 
 export const TREE = {
@@ -63,6 +68,12 @@ export const SAWMILL = {
   outputCap: 60,
 };
 
+export const MASON = {
+  processTime: 1.5,
+  inputCap: 40,
+  outputCap: 40,
+};
+
 export const MARKET = {
   stockCap: 40,
   serveTime: 0.55,
@@ -75,36 +86,67 @@ export const WAVES = {
 };
 
 export const UPGRADE_MAX = {
-  speed: 12,
-  power: 12,
-  capacity: 14,
+  speed: 18,
+  power: 20,
+  capacity: 24,
   workers: WORKER.max,
   tractor: 1,
-  sawmill: 10,
-  market: 10,
-  towers: 8,
+  sawmill: 20,
+  market: 20,
+  towers: 16,
+  value: 20,
+  crew: 12,
+  miners: 4,
+  mason: 12,
+  walls: 10,
 };
 
+/** Upgrades that only appear once a building exists. */
+export const UPGRADE_REQUIRES: Partial<Record<keyof typeof UPGRADE_MAX, string>> = { miners: 'mason', mason: 'mason' };
+
+/** Speed gained per level: full rate for the first 12, then a gentler slope. */
+export function speedBonus(level: number): number {
+  return Math.min(level, 12) * 0.45 + Math.max(0, level - 12) * 0.22;
+}
+
 export type UpgradeId = keyof typeof UPGRADE_MAX;
+
+/** Exponential cost that flattens to a gentler 1.22x per level past `knee`
+ *  so the late game stays reachable (early prices are unchanged). */
+function curve(base: number, growth: number, level: number, knee: number): number {
+  const a = Math.min(level, knee);
+  const b = Math.max(0, level - knee);
+  return Math.round(base * Math.pow(growth, a) * Math.pow(1.22, b));
+}
 
 export function upgradeCost(id: UpgradeId, level: number): number {
   switch (id) {
     case 'speed':
-      return Math.round(15 * Math.pow(1.55, level));
+      return curve(15, 1.55, level, 11);
     case 'power':
-      return Math.round(20 * Math.pow(1.6, level));
+      return curve(20, 1.6, level, 11);
     case 'capacity':
-      return Math.round(18 * Math.pow(1.5, level));
+      return curve(18, 1.5, level, 13);
     case 'workers':
-      return Math.round(40 * Math.pow(1.75, level));
+      return curve(40, 1.75, level, 7);
     case 'tractor':
       return 900;
     case 'sawmill':
-      return Math.round(45 * Math.pow(1.6, level));
+      return curve(45, 1.6, level, 9);
     case 'market':
-      return Math.round(40 * Math.pow(1.6, level));
+      return curve(40, 1.6, level, 9);
     case 'towers':
-      return Math.round(70 * Math.pow(1.7, level));
+      return curve(70, 1.7, level, 7);
+    case 'value':
+      return curve(150, 1.42, level, 10);
+    case 'crew':
+      return curve(120, 1.5, level, 8);
+    case 'miners':
+      return curve(400, 1.8, level, 4);
+    case 'mason':
+      return curve(250, 1.55, level, 8);
+    case 'walls':
+      return curve(180, 1.55, level, 8);
   }
 }
 
@@ -116,7 +158,10 @@ export function buildingCaps(u: Record<UpgradeId, number>) {
     sawTime: SAWMILL.processTime * Math.pow(0.84, u.sawmill),
     market: MARKET.stockCap + u.market * 25,
     serve: MARKET.serveTime * Math.pow(0.85, u.market),
-    queue: Math.min(8, MARKET.maxQueue + Math.ceil(u.market / 2)),
+    queue: Math.min(10, MARKET.maxQueue + Math.ceil(u.market / 2)),
+    masonIn: MASON.inputCap + u.mason * 20,
+    masonOut: MASON.outputCap + u.mason * 20,
+    masonTime: MASON.processTime * Math.pow(0.86, u.mason),
     ammoMul: 1 + u.towers * 0.5,
     fireMul: Math.pow(0.88, u.towers),
     dmgMul: 1 + u.towers * 0.15,
@@ -124,7 +169,9 @@ export function buildingCaps(u: Record<UpgradeId, number>) {
 }
 export type BuildingCaps = ReturnType<typeof buildingCaps>;
 
-/** Order in which "Hire" produces workers. Carriers haul planks sawmill→market. */
+export type WorkerKind = 'lumberjack' | 'carrier' | 'miner';
+
+/** Order in which "Hire" produces workers. Carriers haul planks/bricks to the market. */
 export const HIRE_ORDER: Array<'lumberjack' | 'carrier'> = [
   'lumberjack',
   'carrier',
@@ -134,7 +181,27 @@ export const HIRE_ORDER: Array<'lumberjack' | 'carrier'> = [
   'lumberjack',
   'carrier',
   'lumberjack',
+  'carrier',
+  'lumberjack',
+  'carrier',
+  'lumberjack',
 ];
+
+/** Prestige: stars earned for a season and the permanent perks they give. */
+export const STARS = {
+  /** Stars for finishing a season: sqrt(earned / divisor), at least 1. */
+  divisor: 8000,
+  valuePerStar: 0.25,
+  speedPerStar: 0.04,
+  maxSpeedBonus: 0.4,
+  startGoldPerStar: 60,
+};
+
+export function starsForSeason(earned: number): number {
+  return Math.max(1, Math.floor(Math.sqrt(Math.max(0, earned) / STARS.divisor)));
+}
+
+export const BOSS = { every: 5, baseHp: 70, hpPerWave: 14, speed: 1.55, dmg: 5, scale: 1.75 };
 
 export const TOWER = {
   arrow: {

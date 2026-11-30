@@ -224,6 +224,12 @@ export function itemGeometry(type: string): THREE.BufferGeometry {
         paint(T(new THREE.CylinderGeometry(0.035, 0.035, 0.26, 5), 0.17, 0, 0, 0, 0, Math.PI / 2), 0xfff3e0, 0.04),
         paint(T(new THREE.SphereGeometry(0.055, 5, 4), 0.3, 0, 0), 0xfff3e0, 0.04),
       ]);
+    case 'brick':
+      return merge([
+        paint(new THREE.BoxGeometry(0.5, 0.15, 0.26), 0xd2583c, 0.14, 13),
+        paint(T(new THREE.BoxGeometry(0.51, 0.025, 0.27), 0, 0.02, 0), 0xb8452e, 0.06, 14),
+        paint(T(new THREE.BoxGeometry(0.06, 0.155, 0.265), 0.08, 0, 0), 0xe7a07c, 0.05, 15),
+      ]);
     case 'coin':
       return merge([
         paint(new THREE.CylinderGeometry(0.15, 0.15, 0.045, 10), COLORS.gold, 0.06, 12),
@@ -500,4 +506,92 @@ export function padRingGeometry(size: number): THREE.BufferGeometry {
   const g = new THREE.ShapeGeometry(shape, 6);
   g.rotateX(-Math.PI / 2);
   return g;
+}
+
+// ---- late-game buildings ----------------------------------------------------------
+
+/** Stone workshop with a kiln; `hammer` pivots for the chisel animation. */
+export function buildMason(): { group: THREE.Group; hammer: THREE.Object3D; glow: THREE.Mesh } {
+  const group = new THREE.Group();
+  const p: THREE.BufferGeometry[] = [];
+  p.push(paint(T(new THREE.BoxGeometry(4.6, 0.3, 3.2), 0, 0.15, 0), COLORS.stoneDark, 0.12, 1));
+  // stone back wall made of blocks
+  for (let row = 0; row < 4; row++) {
+    for (let i = 0; i < 6; i++) {
+      const off = row % 2 ? 0.35 : 0;
+      const x = -1.9 + i * 0.72 + off;
+      if (x > 2.1) continue;
+      p.push(paint(T(new THREE.BoxGeometry(0.68, 0.4, 0.4), x, 0.52 + row * 0.42, -1.3), row % 2 ? COLORS.stone : 0xb3bcc6, 0.18, row * 7 + i));
+    }
+  }
+  // side walls
+  for (const x of [-2.1, 2.1]) p.push(paint(T(new THREE.BoxGeometry(0.36, 1.7, 2.2), x, 1.1, -0.35), COLORS.stone, 0.15, x * 3));
+  // slate roof
+  p.push(paint(T(new THREE.BoxGeometry(5.0, 0.18, 2.0), 0, 2.45, -0.7, -0.38, 0, 0), 0x5a6a85, 0.1, 5));
+  p.push(paint(T(new THREE.BoxGeometry(5.0, 0.18, 2.0), 0, 2.45, 0.6, 0.38, 0, 0), 0x4c5b75, 0.1, 6));
+  // kiln + chimney
+  p.push(paint(T(new THREE.CylinderGeometry(0.75, 0.9, 1.3, 8), -1.2, 0.95, -0.3), 0xb8452e, 0.15, 8));
+  p.push(paint(T(new THREE.BoxGeometry(0.5, 0.5, 0.2), -1.2, 0.75, 0.42), 0x2b1a12, 0.05, 9));
+  p.push(paint(T(new THREE.BoxGeometry(0.55, 1.8, 0.55), -1.6, 2.8, -0.9), 0x8a8f99, 0.15, 10));
+  // workbench with a block on it
+  p.push(paint(T(new THREE.BoxGeometry(1.9, 0.18, 1.0), 0.9, 0.95, 0.1), 0xb57a45, 0.08, 11));
+  for (const x of [0.1, 1.7]) p.push(paint(T(new THREE.BoxGeometry(0.16, 0.7, 0.8), x, 0.55, 0.1), COLORS.woodDark, 0.08, 12));
+  p.push(paint(T(new THREE.BoxGeometry(0.6, 0.35, 0.45), 0.9, 1.22, 0.1), 0xc7ced6, 0.12, 13));
+  // sign with a brick
+  p.push(paint(T(new THREE.BoxGeometry(1.6, 0.5, 0.08), 0.4, 2.05, 1.45), 0xf3d39a, 0.05, 14));
+  p.push(paint(T(new THREE.BoxGeometry(0.6, 0.22, 0.06), 0.4, 2.05, 1.5), 0xd2583c, 0.08, 15));
+  group.add(mesh(merge(p)));
+  const glow = new THREE.Mesh(paint(T(new THREE.BoxGeometry(0.38, 0.34, 0.05), -1.2, 0.75, 0.53), 0xff8a1f), MAT.basic.clone());
+  group.add(glow);
+  const hammer = new THREE.Group();
+  hammer.position.set(1.35, 1.5, 0.1);
+  hammer.add(
+    mesh(
+      merge([
+        paint(T(new THREE.BoxGeometry(0.07, 0.07, 0.6), 0, 0, -0.3), COLORS.woodDark),
+        paint(T(new THREE.BoxGeometry(0.2, 0.16, 0.16), 0, 0, -0.62), 0x5a6270, 0.05),
+      ]),
+    ),
+  );
+  hammer.rotation.y = Math.PI / 2;
+  group.add(hammer);
+  return { group, hammer, glow };
+}
+
+/** The end-game monument: a golden hero on a stone plinth. */
+export function buildStatue(): { group: THREE.Group; figure: THREE.Object3D } {
+  const group = new THREE.Group();
+  const p: THREE.BufferGeometry[] = [];
+  p.push(paint(T(new THREE.CylinderGeometry(2.0, 2.3, 0.35, 10), 0, 0.17, 0), COLORS.stone, 0.12, 1));
+  p.push(paint(T(new THREE.CylinderGeometry(1.45, 1.6, 0.4, 8), 0, 0.55, 0), 0xb3bcc6, 0.12, 2));
+  p.push(paint(T(new THREE.BoxGeometry(1.6, 1.2, 1.6), 0, 1.35, 0), 0xd6dde4, 0.1, 3));
+  p.push(paint(T(new THREE.BoxGeometry(1.8, 0.18, 1.8), 0, 2.0, 0), 0xb3bcc6, 0.1, 4));
+  // brick trim
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    p.push(paint(T(new THREE.BoxGeometry(0.5, 0.16, 0.26), Math.cos(a) * 1.85, 0.42, Math.sin(a) * 1.85, 0, -a, 0), 0xd2583c, 0.12, i));
+  }
+  group.add(mesh(merge(p)));
+  const gold = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: new THREE.Color(0x5a3a00) });
+  const g: THREE.BufferGeometry[] = [];
+  const C = 0xffc93c;
+  g.push(paint(T(new THREE.BoxGeometry(0.22, 0.7, 0.26), -0.16, 0.35, 0), C, 0.1, 1));
+  g.push(paint(T(new THREE.BoxGeometry(0.22, 0.7, 0.26), 0.16, 0.35, 0), C, 0.1, 2));
+  g.push(paint(T(new THREE.BoxGeometry(0.62, 0.72, 0.4), 0, 1.05, 0), C, 0.1, 3));
+  g.push(paint(T(new THREE.BoxGeometry(0.6, 0.55, 0.55), 0, 1.72, 0), 0xffd866, 0.08, 4));
+  g.push(paint(T(new THREE.BoxGeometry(0.18, 0.62, 0.18), -0.42, 1.55, 0, 0, 0, -0.5), C, 0.1, 5));
+  g.push(paint(T(new THREE.BoxGeometry(0.18, 0.62, 0.18), 0.42, 1.7, 0, 0, 0, 2.6), C, 0.1, 6));
+  // axe raised high
+  g.push(paint(T(new THREE.BoxGeometry(0.08, 1.1, 0.08), 0.62, 2.25, 0, 0, 0, 0.25), 0xe0a52a, 0.1, 7));
+  g.push(paint(T(new THREE.BoxGeometry(0.42, 0.3, 0.06), 0.82, 2.72, 0, 0, 0, 0.25), 0xfff2b0, 0.05, 8));
+  // crown
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    g.push(paint(T(new THREE.ConeGeometry(0.09, 0.26, 4), Math.cos(a) * 0.24, 2.12, Math.sin(a) * 0.24), 0xfff2b0, 0.05, i));
+  }
+  const figure = new THREE.Mesh(merge(g), gold);
+  figure.castShadow = true;
+  figure.position.y = 2.09;
+  group.add(figure);
+  return { group, figure };
 }

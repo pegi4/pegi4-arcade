@@ -1,14 +1,14 @@
-// Autonomous helpers: lumberjacks chop & deliver logs to the sawmill,
-// carriers haul planks from the sawmill to the market.
+// Autonomous helpers: lumberjacks chop & deliver logs to the sawmill, miners
+// break rocks for the stonemason, carriers haul planks/bricks to the market.
 import * as THREE from 'three';
-import { WORKER } from '../config';
+import { WORKER, type WorkerKind } from '../config';
 import { Humanoid } from '../entities/humanoid';
 import { BUILDINGS, findPath } from '../world/layout';
 import type { Game } from '../Game';
 import type { ResNode } from './nodes';
 import { Carrier } from './stack';
 import { angleLerp, damp } from '../util';
-import { SAW_IN_PILE, SAW_OUT_PILE } from './economy';
+import { MASON_IN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 
 type WState = 'seek' | 'walk' | 'chop' | 'deliver' | 'unload' | 'toSaw' | 'load' | 'toMarket' | 'sell' | 'idle';
 
@@ -27,24 +27,34 @@ export class Worker {
   stuckT = 0;
   lastX = 0;
   lastZ = 0;
-  constructor(public id: number, public kind: 'lumberjack' | 'carrier', scene: THREE.Scene, x: number, z: number) {
+  /** Where a carrier is currently loading from. */
+  src: 'saw' | 'mason' = 'saw';
+  constructor(public id: number, public kind: WorkerKind, scene: THREE.Scene, x: number, z: number, bonusCap: number) {
     this.rig = new Humanoid({
       skin: 0xffd2a8,
-      shirt: kind === 'lumberjack' ? 0xff9f1c : 0x2ec4b6,
-      pants: 0x5b4636,
-      hat: kind === 'lumberjack' ? 0xffd23f : 0xffffff,
-      hatKind: kind === 'lumberjack' ? 'helmet' : 'cap',
-      tool: kind === 'lumberjack' ? 'axe' : 'none',
+      shirt: kind === 'lumberjack' ? 0xff9f1c : kind === 'miner' ? 0x7d8796 : 0x2ec4b6,
+      pants: kind === 'miner' ? 0x3c4a66 : 0x5b4636,
+      hat: kind === 'carrier' ? 0xffffff : kind === 'miner' ? 0xff7b39 : 0xffd23f,
+      hatKind: kind === 'carrier' ? 'cap' : 'helmet',
+      tool: kind === 'lumberjack' ? 'axe' : kind === 'miner' ? 'pick' : 'none',
       backpack: true,
       scale: 0.86,
     });
     scene.add(this.rig.root);
     this.pos = new THREE.Vector3(x, 0, z);
-    this.carrier = new Carrier(this.pos, WORKER.capacity + (kind === 'carrier' ? 3 : 0), 1.08, 0.46, 0.86);
+    this.carrier = new Carrier(this.pos, Worker.baseCapacity(kind) + bonusCap, 1.08, 0.46, 0.86);
     this.carrier.onCatch = () => (this.rig.squash = 1);
-    this.state = kind === 'lumberjack' ? 'seek' : 'toSaw';
+    this.state = kind === 'carrier' ? 'toSaw' : 'seek';
     this.lastX = x;
     this.lastZ = z;
+  }
+
+  static baseCapacity(kind: WorkerKind): number {
+    return WORKER.capacity + (kind === 'carrier' ? 3 : 0);
+  }
+
+  get harvester(): boolean {
+    return this.kind !== 'carrier';
   }
 }
 
@@ -54,8 +64,8 @@ export class Workers {
   private tmp = new THREE.Vector3();
   constructor(private g: Game) {}
 
-  hire(kind: 'lumberjack' | 'carrier', animate: boolean): Worker {
-    const w = new Worker(this.nextId++, kind, this.g.scene, BUILDINGS.hut.x - 1.5 + Math.random(), BUILDINGS.hut.z - 2.2);
+  hire(kind: WorkerKind, animate: boolean): Worker {
+    const w = new Worker(this.nextId++, kind, this.g.scene, BUILDINGS.hut.x - 1.5 + Math.random(), BUILDINGS.hut.z - 2.2, this.g.crewCap);
     this.list.push(w);
     if (animate) {
       this.g.particles.burst(w.pos.x, 1, w.pos.z, { count: 24, color: [0xffffff, 0xffe14a, 0x9dff8a], speed: 4, up: 5, size: 0.12 });
@@ -80,13 +90,30 @@ export class Workers {
       w.path.shift();
       return w.path.length === 0;
     }
-    const sp = WORKER.speed * dt;
+    const sp = WORKER.speed * this.g.crewSpeed * dt;
     const nx = w.pos.x + (dx / d) * Math.min(sp, d);
     const nz = w.pos.z + (dz / d) * Math.min(sp, d);
     this.g.moveAgent(w.pos, nx, nz, 0.32, w.target);
     w.yaw = angleLerp(w.yaw, Math.atan2(dx, dz), damp(10, dt));
     w.speed01 = 0.75;
     return false;
+  }
+
+  /** Where a harvester drops its haul: sawmill for logs, stonemason for stones. */
+  private dropSpot(w: Worker): { x: number; z: number } {
+    return w.kind === 'miner' ? { x: MASON_IN_PILE.x + 0.2, z: MASON_IN_PILE.z + 1.7 } : { x: SAW_IN_PILE.x + 0.9, z: SAW_IN_PILE.z + 1.2 };
+  }
+
+  /** Carriers pick the busier pile: bricks are worth far more, so prefer them. */
+  private pickSource(w: Worker): void {
+    const s = this.g.save;
+    // only send another carrier to the bricks if those already heading there can't take them all
+    let claimed = 0;
+    for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === 'mason' && (o.state === 'toSaw' || o.state === 'load')) claimed += o.carrier.free;
+    const spare = s.masonOut - claimed;
+    w.src = this.g.world.mason && spare >= 4 && (s.sawOut < 6 || spare >= s.sawOut / 3) ? 'mason' : 'saw';
+    if (w.src === 'mason') this.go(w, MASON_OUT_PILE.x - 0.3, MASON_OUT_PILE.z + 1.9);
+    else this.go(w, SAW_OUT_PILE.x + 0.4, SAW_OUT_PILE.z + 1.3);
   }
 
   update(dt: number, time: number): void {
@@ -97,23 +124,33 @@ export class Workers {
       switch (w.state) {
         case 'idle':
           w.timer -= dt;
-          if (w.timer <= 0) w.state = w.kind === 'lumberjack' ? 'seek' : 'toSaw';
+          if (w.timer <= 0) w.state = w.harvester ? 'seek' : 'toSaw';
           break;
         case 'seek': {
           // a tree yields at least 2 logs: deliver when there's no room for them
+          if (w.kind === 'miner' && !g.world.mason) {
+            w.state = 'idle';
+            w.timer = 2;
+            break;
+          }
           if (w.carrier.free < 2 && w.carrier.count > 0) {
             if (w.carrier.incoming > 0) break; // let in-flight logs land first
             w.state = 'deliver';
-            this.go(w, SAW_IN_PILE.x + 0.9, SAW_IN_PILE.z + 1.2);
+            const d = this.dropSpot(w);
+            this.go(w, d.x, d.z);
             break;
           }
+          const wantRock = w.kind === 'miner';
+          const home = wantRock ? MASON_IN_PILE : null;
           let best: ResNode | null = null;
           let bd = Infinity;
           for (const n of g.nodes.list) {
-            if (n.state !== 'alive' || n.kind === 'rock' || n.claimedBy >= 0) continue;
+            if (n.state !== 'alive' || (n.kind === 'rock') !== wantRock || n.claimedBy >= 0) continue;
             if (!g.zoneOpen(n.zone)) continue;
-            // prefer trees near camp so helpers don't wander forever
-            const d = Math.hypot(n.x - w.pos.x, n.z - w.pos.z) + Math.hypot(n.x, n.z) * 0.35;
+            // prefer nodes near home so helpers don't wander forever
+            let d = Math.hypot(n.x - w.pos.x, n.z - w.pos.z) + (home ? Math.hypot(n.x - home.x, n.z - home.z) : Math.hypot(n.x, n.z)) * 0.35;
+            // miners stick to the quarry unless it's been mined out
+            if (wantRock && n.zone !== 'quarry') d += 60;
             if (d < bd) {
               bd = d;
               best = n;
@@ -122,7 +159,8 @@ export class Workers {
           if (!best) {
             if (w.carrier.count > 0) {
               w.state = 'deliver';
-              this.go(w, SAW_IN_PILE.x + 0.9, SAW_IN_PILE.z + 1.2);
+              const d = this.dropSpot(w);
+              this.go(w, d.x, d.z);
             } else {
               w.state = 'idle';
               w.timer = 1.5;
@@ -170,7 +208,7 @@ export class Workers {
             w.swingT += dt / WORKER.swingTime;
             if (!w.swingHit && w.swingT >= 0.55) {
               w.swingHit = true;
-              g.hitNode(t, WORKER.power, w.pos, w);
+              g.hitNode(t, WORKER.power * g.crewPower, w.pos, w);
             }
             if (w.swingT >= 1) {
               w.swingT = -1;
@@ -186,7 +224,9 @@ export class Workers {
           }
           break;
         case 'unload': {
-          w.yaw = angleLerp(w.yaw, Math.atan2(SAW_IN_PILE.x - w.pos.x, SAW_IN_PILE.z - w.pos.z), damp(10, dt));
+          const miner = w.kind === 'miner';
+          const pile = miner ? MASON_IN_PILE : SAW_IN_PILE;
+          w.yaw = angleLerp(w.yaw, Math.atan2(pile.x - w.pos.x, pile.z - w.pos.z), damp(10, dt));
           w.timer -= dt;
           if (w.timer > 0) break;
           w.timer = 0.13;
@@ -194,19 +234,20 @@ export class Workers {
             w.state = 'seek';
             break;
           }
-          if (s.sawIn + g.sawInIncoming >= g.caps.sawIn) break;
-          const item = w.carrier.take(['log'], this.tmp);
+          if (miner ? s.masonIn + g.masonInIncoming >= g.caps.masonIn : s.sawIn + g.sawInIncoming >= g.caps.sawIn) break;
+          const item = w.carrier.take([miner ? 'stone' : 'log'], this.tmp);
           if (!item) {
-            // non-log junk: just drop it on the ground
-            const other = w.carrier.take(['plank', 'stone', 'meat'], this.tmp);
+            // anything else: just drop it on the ground
+            const other = w.carrier.take(['plank', 'stone', 'meat', 'brick', 'log'], this.tmp);
             if (other) g.pickups.spawn(other, this.tmp.x, this.tmp.y, this.tmp.z);
             break;
           }
-          g.depositToSaw(this.tmp);
+          if (miner) g.depositToMason(this.tmp);
+          else g.depositToSaw(this.tmp);
           break;
         }
         case 'toSaw':
-          if (w.path.length === 0) this.go(w, SAW_OUT_PILE.x + 0.4, SAW_OUT_PILE.z + 1.3);
+          if (w.path.length === 0) this.pickSource(w);
           if (this.follow(w, dt)) {
             w.state = 'load';
             w.timer = 0.2;
@@ -214,14 +255,23 @@ export class Workers {
           }
           break;
         case 'load': {
-          w.yaw = angleLerp(w.yaw, Math.atan2(SAW_OUT_PILE.x - w.pos.x, SAW_OUT_PILE.z - w.pos.z), damp(10, dt));
+          const fromMason = w.src === 'mason';
+          const pile = fromMason ? MASON_OUT_PILE : SAW_OUT_PILE;
+          w.yaw = angleLerp(w.yaw, Math.atan2(pile.x - w.pos.x, pile.z - w.pos.z), damp(10, dt));
           w.timer -= dt;
           w.stuckT += dt;
           if (w.timer > 0) break;
           w.timer = 0.15;
-          if (w.carrier.free > 0 && s.sawOut > 0) {
-            g.takePlankFromSaw(w.carrier);
+          const avail = fromMason ? s.masonOut : s.sawOut;
+          if (w.carrier.free > 0 && avail > 0) {
+            if (fromMason) g.takeBrickFromMason(w.carrier);
+            else g.takePlankFromSaw(w.carrier);
             w.stuckT = 0;
+          } else if (w.carrier.count === 0 && w.stuckT > 3) {
+            // nothing here for a while: re-evaluate which pile to serve
+            w.stuckT = 0;
+            w.state = 'toSaw';
+            w.path = [];
           } else if (w.carrier.free <= 0 || (w.carrier.count > 0 && w.stuckT > 2.5)) {
             if (w.carrier.incoming === 0) {
               w.state = 'toMarket';
@@ -247,13 +297,13 @@ export class Workers {
             break;
           }
           if (s.marketStock.length + g.marketIncoming >= g.caps.market) break;
-          const item = w.carrier.take(['plank', 'log', 'meat'], this.tmp);
+          const item = w.carrier.take(['brick', 'plank', 'log', 'meat'], this.tmp);
           if (item) g.depositToMarket(item, this.tmp);
           break;
         }
       }
-      // lumberjacks vacuum up loose logs nearby
-      if (w.kind === 'lumberjack' && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, ['log']);
+      // harvesters vacuum up loose logs / stones nearby
+      if (w.harvester && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, [w.kind === 'miner' ? 'stone' : 'log']);
 
       // stuck detection while walking: re-path
       if (w.speed01 > 0) {
@@ -268,7 +318,7 @@ export class Workers {
             if (w.target && w.target.claimedBy === w.id) w.target.claimedBy = -1;
             w.target = null;
             w.path = [];
-            w.state = w.kind === 'lumberjack' ? (w.carrier.count >= w.carrier.capacity ? 'seek' : 'seek') : w.carrier.count > 0 ? 'toMarket' : 'toSaw';
+            w.state = w.harvester ? 'seek' : w.carrier.count > 0 ? 'toMarket' : 'toSaw';
             if (w.state === 'toMarket') this.go(w, BUILDINGS.marketIn.x - 1.3, BUILDINGS.marketIn.z + 0.4);
           }
         } else if (w.state !== 'load') w.stuckT = 0;
@@ -280,8 +330,8 @@ export class Workers {
       w.rig.root.rotation.y = w.yaw;
       w.rig.swing = w.swingT;
       w.carrier.yaw = w.yaw;
-      const vx = (Math.sin(w.yaw) * w.speed01 * WORKER.speed);
-      const vz = (Math.cos(w.yaw) * w.speed01 * WORKER.speed);
+      const vx = Math.sin(w.yaw) * w.speed01 * WORKER.speed * g.crewSpeed;
+      const vz = Math.cos(w.yaw) * w.speed01 * WORKER.speed * g.crewSpeed;
       w.carrier.update(dt, vx, vz);
       w.rig.animate(dt, w.speed01, time);
     }

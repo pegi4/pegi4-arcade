@@ -1,5 +1,5 @@
 // Persistent game state + a tiny observable store the React HUD subscribes to.
-import { type CarryType, type UpgradeId, WAVES, type TowerKind } from './config';
+import { type CarryType, type UpgradeId, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
 
 export interface SaveData {
   v: number;
@@ -13,7 +13,7 @@ export interface SaveData {
   marketStock: CarryType[];
   coinPile: number;
   towers: Record<number, { kind: TowerKind; ammo: number }>;
-  workers: Array<'lumberjack' | 'carrier'>;
+  workers: WorkerKind[];
   /** Items on each worker's back, parallel to `workers`. */
   workerStacks: CarryType[][];
   /** Loose items lying on the ground (respawned near camp on load). */
@@ -23,8 +23,32 @@ export interface SaveData {
   px: number;
   pz: number;
   muted: boolean;
-  stats: { felled: number; kills: number; earned: number };
+  stats: { felled: number; kills: number; earned: number; bricks: number; bosses: number };
   tutorial: number;
+  /** Stonemason piles (stones waiting / bricks ready). */
+  masonIn: number;
+  masonOut: number;
+  /** Index into the goal chain. */
+  goal: number;
+  /** Wall id -> current HP. */
+  walls: Record<string, number>;
+  /** Survives "New Season" (prestige); wiped only by Reset progress. */
+  meta: Meta;
+}
+
+export interface Meta {
+  stars: number;
+  seasons: number;
+  lifetimeEarned: number;
+  bestWave: number;
+}
+
+export function defaultMeta(): Meta {
+  return { stars: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0 };
+}
+
+export function defaultUpgrades(): Record<UpgradeId, number> {
+  return Object.fromEntries(Object.keys(UPGRADE_MAX).map((k) => [k, 0])) as Record<UpgradeId, number>;
 }
 
 const KEY = 'backstack.save.v1';
@@ -34,7 +58,7 @@ export function defaultSave(): SaveData {
     v: 1,
     gold: 0,
     stack: [],
-    upgrades: { speed: 0, power: 0, capacity: 0, workers: 0, tractor: 0, sawmill: 0, market: 0, towers: 0 },
+    upgrades: defaultUpgrades(),
     unlocks: {},
     sawIn: 0,
     sawOut: 0,
@@ -49,8 +73,13 @@ export function defaultSave(): SaveData {
     px: 0,
     pz: 2.5,
     muted: false,
-    stats: { felled: 0, kills: 0, earned: 0 },
+    stats: { felled: 0, kills: 0, earned: 0, bricks: 0, bosses: 0 },
     tutorial: 0,
+    masonIn: 0,
+    masonOut: 0,
+    goal: 0,
+    walls: {},
+    meta: defaultMeta(),
   };
 }
 
@@ -65,6 +94,7 @@ export function loadSave(): SaveData {
       ...parsed,
       upgrades: { ...d.upgrades, ...(parsed.upgrades ?? {}) },
       stats: { ...d.stats, ...(parsed.stats ?? {}) },
+      meta: { ...d.meta, ...(parsed.meta ?? {}) },
     };
     // Sanitize anything that could break the simulation.
     if (!Array.isArray(merged.stack)) merged.stack = [];
@@ -74,8 +104,19 @@ export function loadSave(): SaveData {
     if (!Array.isArray(merged.dropped)) merged.dropped = [];
     if (!merged.towers || typeof merged.towers !== 'object') merged.towers = {};
     if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
-    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz'] as const) {
+    if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
+    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'goal'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
+    }
+    // saves from before the goal chain: let the game fast-forward it
+    if (parsed.goal === undefined) merged.goal = -1;
+    for (const k of Object.keys(merged.upgrades) as UpgradeId[]) {
+      const v = merged.upgrades[k];
+      if (!(k in UPGRADE_MAX)) delete merged.upgrades[k];
+      else merged.upgrades[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(UPGRADE_MAX[k], Math.floor(v))) : 0;
+    }
+    for (const k of Object.keys(d.meta) as Array<keyof Meta>) {
+      if (typeof merged.meta[k] !== 'number' || !Number.isFinite(merged.meta[k])) merged.meta[k] = d.meta[k];
     }
     return merged;
   } catch {
@@ -109,6 +150,16 @@ export interface HudUpgrade {
   label: string;
   desc: string;
   next: string;
+  /** Shown instead of the price while the upgrade isn't available yet. */
+  locked?: string;
+}
+
+export interface HudGoal {
+  id: number;
+  text: string;
+  have: number;
+  need: number;
+  reward: number;
 }
 
 export interface HudState {
@@ -129,6 +180,11 @@ export interface HudState {
   maxHp: number;
   toast: { id: number; text: string } | null;
   fps: number;
+  stars: number;
+  season: number;
+  goal: HudGoal | null;
+  /** Set while the player stands on the New Season pad. */
+  prestige: { gain: number; total: number; earned: number } | null;
 }
 
 type Listener = (s: HudState) => void;
@@ -152,6 +208,10 @@ export class HudStore {
     maxHp: 1,
     toast: null,
     fps: 0,
+    stars: 0,
+    season: 1,
+    goal: null,
+    prestige: null,
   };
   private listeners = new Set<Listener>();
 

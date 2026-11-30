@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -84,6 +84,87 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.beginPath();
       ctx.roundRect(s * 0.12, -s * 0.05, s * 0.28, s * 0.1, s * 0.05);
       ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'brick': {
+      for (let i = 0; i < 2; i++) {
+        ctx.fillStyle = i ? '#e06a4a' : '#c24a32';
+        ctx.strokeStyle = 'rgba(90,30,15,0.95)';
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.42 + i * s * 0.1, -s * 0.26 + i * s * 0.26, s * 0.74, s * 0.24, s * 0.04);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255,220,200,0.7)';
+      ctx.lineWidth = s * 0.04;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.05, -s * 0.24);
+      ctx.lineTo(-s * 0.05, -s * 0.04);
+      ctx.moveTo(s * 0.05, s * 0.02);
+      ctx.lineTo(s * 0.05, s * 0.22);
+      ctx.stroke();
+      break;
+    }
+    case 'wall': {
+      ctx.fillStyle = '#c58a4e';
+      ctx.strokeStyle = 'rgba(60,35,15,0.9)';
+      for (let i = 0; i < 4; i++) {
+        const x = -s * 0.36 + i * s * 0.24;
+        ctx.beginPath();
+        ctx.moveTo(x - s * 0.1, s * 0.38);
+        ctx.lineTo(x - s * 0.1, -s * 0.2);
+        ctx.lineTo(x, -s * 0.38);
+        ctx.lineTo(x + s * 0.1, -s * 0.2);
+        ctx.lineTo(x + s * 0.1, s * 0.38);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#8a5a2e';
+      ctx.fillRect(-s * 0.46, s * 0.02, s * 0.92, s * 0.1);
+      break;
+    }
+    case 'star': {
+      ctx.fillStyle = '#ffd23f';
+      ctx.strokeStyle = 'rgba(140,85,0,0.95)';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const r = i % 2 ? s * 0.19 : s * 0.44;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff6c8';
+      ctx.beginPath();
+      ctx.arc(-s * 0.08, -s * 0.1, s * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'statue': {
+      ctx.fillStyle = '#b3bcc6';
+      ctx.strokeStyle = 'rgba(40,45,55,0.9)';
+      ctx.beginPath();
+      ctx.roundRect(-s * 0.3, s * 0.12, s * 0.6, s * 0.28, s * 0.04);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffc93c';
+      ctx.strokeStyle = 'rgba(140,85,0,0.95)';
+      ctx.beginPath();
+      ctx.roundRect(-s * 0.14, -s * 0.18, s * 0.28, s * 0.3, s * 0.05);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -s * 0.28, s * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = s * 0.07;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.12, -s * 0.12);
+      ctx.lineTo(s * 0.32, -s * 0.42);
       ctx.stroke();
       break;
     }

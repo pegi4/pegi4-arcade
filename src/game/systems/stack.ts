@@ -10,6 +10,8 @@ export class Carrier {
   /** Displayed (animated) height of every item, parallel to `stack`. */
   private shownY: number[] = [];
   incoming = 0;
+  /** Types of the reserved items still in the air (so saves can fold them in). */
+  inFlight: CarryType[] = [];
   capacity: number;
   pos: THREE.Vector3;
   yaw = 0;

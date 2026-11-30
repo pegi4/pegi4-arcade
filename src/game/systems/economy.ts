@@ -24,10 +24,15 @@ export const SAW_IN_PILE = new THREE.Vector3(BUILDINGS.sawmillIn.x + 0.4, 0, BUI
 export const SAW_OUT_PILE = new THREE.Vector3(BUILDINGS.sawmillOut.x - 2.1, 0, BUILDINGS.sawmillOut.z + 0.1);
 export const COIN_PILE = new THREE.Vector3(BUILDINGS.coins.x + 0.2, 0, BUILDINGS.coins.z - 1.9);
 export const COUNTER = new THREE.Vector3(BUILDINGS.market.x, 1.14, BUILDINGS.market.z);
+export const MASON_IN_PILE = new THREE.Vector3(BUILDINGS.masonIn.x - 0.4, 0, BUILDINGS.mason.z + 0.6);
+export const MASON_OUT_PILE = new THREE.Vector3(BUILDINGS.masonOut.x + 0.5, 0, BUILDINGS.mason.z + 0.6);
+const MASON_BENCH = new THREE.Vector3(BUILDINGS.mason.x + 0.9, 1.45, BUILDINGS.mason.z + 0.1);
 
 export class Economy {
   /** 0..1 progress of the log currently on the saw, -1 when idle. */
   sawT = -1;
+  /** 0..1 progress of the stone being cut into a brick, -1 when idle. */
+  masonT = -1;
   private bladeSpin = 0;
   customers: Customer[] = [];
   private spawnT = 0;
@@ -68,6 +73,18 @@ export class Economy {
     return out.set(COUNTER.x - 1.35 + (k % perRow) * 0.9, COUNTER.y + 0.07 + layer * 0.14, COUNTER.z + 0.1 + (row ? -0.32 : 0) + (rows > 1 ? 0.16 : 0));
   }
 
+  stonePileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const k = i % 9;
+    const layer = Math.floor(i / 9);
+    return out.set(MASON_IN_PILE.x + ((k % 3) - 1) * 0.42 + (layer % 2) * 0.08, 0.15 + layer * 0.26, MASON_IN_PILE.z + (Math.floor(k / 3) - 1) * 0.42);
+  }
+
+  brickPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const k = i % 6;
+    const layer = Math.floor(i / 6);
+    return out.set(MASON_OUT_PILE.x + ((k % 2) - 0.5) * 0.56, 0.08 + layer * 0.16, MASON_OUT_PILE.z + (Math.floor(k / 2) - 1) * 0.3);
+  }
+
   coinSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
     const col = i % 6;
     const layer = Math.floor(i / 6);
@@ -78,7 +95,7 @@ export class Economy {
   update(dt: number, time: number): void {
     const s = this.g.save;
     // --- sawmill
-    if (this.sawT < 0 && s.sawIn > 0 && s.sawOut < this.g.caps.sawOut) {
+    if (this.sawT < 0 && s.sawIn > 0 && s.sawOut + this.g.pend.sawOut < this.g.caps.sawOut) {
       s.sawIn--;
       this.sawT = 0;
     }
@@ -91,17 +108,45 @@ export class Economy {
       }
       if (this.sawT >= 1) {
         this.sawT = -1;
-        this.plankPileSlot(s.sawOut, this.tmp);
+        this.plankPileSlot(s.sawOut + this.g.pend.sawOut, this.tmp);
         this.g.world.sawmill.blade.getWorldPosition(this.tmp2);
         const dest = this.tmp.clone();
         const from = this.tmp2.clone();
+        this.g.pend.sawOut++;
         this.g.flyers.launch('plank', from, () => dest, () => {
+          this.g.pend.sawOut--;
           s.sawOut++;
           this.g.sfx.drop();
         }, 0.35, 0.8);
       }
     } else this.bladeSpin = Math.max(0, this.bladeSpin - dt * 1.5);
     this.g.world.sawmill.blade.rotation.z -= dt * 30 * this.bladeSpin;
+
+    // --- stonemason
+    if (this.g.world.mason) {
+      const pendOut = this.g.pend.masonOut;
+      if (this.masonT < 0 && s.masonIn > 0 && s.masonOut + pendOut < this.g.caps.masonOut) {
+        s.masonIn--;
+        this.masonT = 0;
+      }
+      if (this.masonT >= 0) {
+        this.masonT += dt / this.g.caps.masonTime;
+        this.g.world.masonWork = 1;
+        if (Math.random() < dt * 14) {
+          this.g.particles.burst(MASON_BENCH.x, MASON_BENCH.y, MASON_BENCH.z, { count: 2, color: [0xd6dde4, 0x9aa3ad, 0xffffff], speed: 2.2, up: 2.5, size: 0.07, life: 0.45 });
+        }
+        if (this.masonT >= 1) {
+          this.masonT = -1;
+          const dest = this.brickPileSlot(s.masonOut + this.g.pend.masonOut, new THREE.Vector3());
+          this.g.pend.masonOut++;
+          this.g.flyers.launch('brick', MASON_BENCH.clone(), () => dest, () => {
+            this.g.pend.masonOut--;
+            s.masonOut++;
+            this.g.sfx.drop();
+          }, 0.4, 0.9);
+        }
+      } else this.g.world.masonWork = 0;
+    }
 
     // --- customers
     this.spawnT -= dt;
@@ -156,9 +201,10 @@ export class Economy {
           const cpos = c.pos;
           c.got++;
           c.bought.push(t);
+          if (t === 'brick') s.stats.bricks++;
           this.g.flyers.launch(t, from, () => this.tmp2.set(cpos.x, 1.0, cpos.z), () => {
             c.rig.squash = 1;
-            this.payCoins(c.pos, ITEM_VALUE[t]);
+            this.payCoins(c.pos, ITEM_VALUE[t] * this.g.valueMul);
           }, 0.3, 0.8);
           if (c.got >= c.wants) c.state = 'leave';
         }
@@ -171,7 +217,7 @@ export class Economy {
 
   private payCoins(from: THREE.Vector3, value: number): void {
     const s = this.g.save;
-    const coins = Math.max(1, Math.min(4, Math.round(value / 2)));
+    const coins = Math.max(1, Math.min(5, Math.round(value / 3)));
     const per = value / coins;
     for (let i = 0; i < coins; i++) {
       const f = new THREE.Vector3(from.x, 1.2, from.z);
@@ -237,6 +283,17 @@ export class Economy {
       const x = p.x + (this.tmp2.x - p.x) * t;
       const z = p.z + (this.tmp2.z - p.z) * t;
       items.push(t < 0.6 ? 'log' : 'plank', x, p.y + 0.05, z, 0, Math.PI / 2, 0, 1);
+    }
+    if (this.g.world.mason) {
+      for (let i = 0; i < Math.min(s.masonIn, this.g.caps.masonIn); i++) {
+        this.stonePileSlot(i, p);
+        items.push('stone', p.x, p.y, p.z, 0, i * 1.3, 0, 1);
+      }
+      for (let i = 0; i < Math.min(s.masonOut, this.g.caps.masonOut); i++) {
+        this.brickPileSlot(i, p);
+        items.push('brick', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
+      }
+      if (this.masonT >= 0) items.push(this.masonT < 0.5 ? 'stone' : 'brick', MASON_BENCH.x, MASON_BENCH.y - 0.05, MASON_BENCH.z, 0, 0, 0, 1);
     }
     for (let i = 0; i < s.marketStock.length; i++) {
       this.stockSlot(i, p);

@@ -61,11 +61,55 @@ function WavePill({ s, interval }: { s: HudState; interval: number }) {
   );
 }
 
-const UPG_ICON: Record<string, string> = { speed: '👟', power: '⚒️', capacity: '🎒', workers: '👷', tractor: '🚜', sawmill: '🪚', market: '🏪', towers: '🏹' };
+const UPG_ICON: Record<string, string> = {
+  speed: '👟',
+  power: '⚒️',
+  capacity: '🎒',
+  workers: '👷',
+  tractor: '🚜',
+  sawmill: '🪚',
+  market: '🏪',
+  towers: '🏹',
+  value: '💰',
+  crew: '🎓',
+  miners: '⛏️',
+  mason: '🧱',
+  walls: '🛡️',
+};
+
+function GoalCard({ goal }: { goal: NonNullable<HudState['goal']> }) {
+  const frac = goal.need ? Math.min(1, goal.have / goal.need) : 0;
+  return (
+    <div className="goal" key={goal.id}>
+      <div className="goal-fill" style={{ transform: `scaleX(${frac})` }} />
+      <span className="goal-txt">🎯 {goal.text}</span>
+      {goal.need > 1 && (
+        <span className="goal-num">
+          {fmt(goal.have)}/{fmt(goal.need)}
+        </span>
+      )}
+      <span className="goal-rew">
+        <img src={iconUrl('gold', 32)} alt="" />
+        {fmt(goal.reward)}
+      </span>
+    </div>
+  );
+}
 
 const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrade; gold: number; onBuy: (id: HudUpgrade['id']) => void }) {
   const maxed = u.level >= u.max;
   const afford = gold >= u.cost;
+  if (u.locked) {
+    return (
+      <div className="upg locked">
+        <div className="upg-ico">{UPG_ICON[u.id]}</div>
+        <div className="upg-body">
+          <div className="upg-title">{u.label}</div>
+          <div className="upg-desc">🔒 {u.locked}</div>
+        </div>
+      </div>
+    );
+  }
   return (
     <button className={`upg ${maxed ? 'maxed' : afford ? 'afford' : 'poor'}`} disabled={maxed} onClick={() => onBuy(u.id)} data-ui>
       <div className="upg-ico">{UPG_ICON[u.id]}</div>
@@ -77,7 +121,7 @@ const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrad
         <div className="upg-desc">{maxed ? u.desc : `${u.desc} → ${u.next}`}</div>
         <div className="upg-pips">
           {u.max > 1 &&
-            Array.from({ length: Math.min(u.max, 14) }, (_, i) => <i key={i} className={i < u.level ? 'on' : ''} />)}
+            Array.from({ length: Math.min(u.max, 12) }, (_, i) => <i key={i} className={i < Math.round((u.level * Math.min(u.max, 12)) / u.max) ? 'on' : ''} />)}
         </div>
       </div>
       <div className="upg-cost">
@@ -102,10 +146,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const [splashLeaving, setSplashLeaving] = useState(false);
   const [showFps] = useState(() => new URLSearchParams(location.search).has('fps'));
 
+  const prestige = s.prestige;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu);
-  }, [game, splash, menu]);
+    game.setPaused(splash || menu || !!prestige);
+  }, [game, splash, menu, prestige]);
 
   useEffect(() => {
     if (!s.toast) return;
@@ -137,11 +182,20 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </button>
         </div>
       </div>
-      <div className={`stackbar ${s.carried >= s.capacity ? 'full' : ''}`}>
-        <div className="stackbar-fill" style={{ transform: `scaleX(${s.capacity ? s.carried / s.capacity : 0})` }} />
-        <span>
-          {s.carried}/{s.capacity}
-        </span>
+      <div className="subbar">
+        <div className={`stackbar ${s.carried >= s.capacity ? 'full' : ''}`}>
+          <div className="stackbar-fill" style={{ transform: `scaleX(${s.capacity ? s.carried / s.capacity : 0})` }} />
+          <span>
+            {s.carried}/{s.capacity}
+          </span>
+        </div>
+        {s.goal && !splash && <GoalCard goal={s.goal} />}
+        {s.stars > 0 && (
+          <div className="stars-pill" title="Stars: permanent bonuses">
+            <img src={iconUrl('star', 40)} alt="" />
+            {s.stars}
+          </div>
+        )}
       </div>
       {s.hint && !splash && <div className="hint">{s.hint}</div>}
       {toast && (
@@ -171,6 +225,15 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         <div className="modal-bg" data-ui onClick={() => setMenu(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Back Stack</h3>
+            <p className="modal-stats">
+              Season {s.season}
+              {s.stars > 0 && (
+                <>
+                  {' · '}
+                  <img src={iconUrl('star', 40)} alt="" /> {s.stars} stars (+{s.stars * 25}% gold)
+                </>
+              )}
+            </p>
             <button
               className="btn"
               onClick={() => {
@@ -191,6 +254,34 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
               Resume
             </button>
             <p className="modal-foot">Drag anywhere to move · step on pads to drop off</p>
+          </div>
+        </div>
+      )}
+
+      {prestige && !splash && !menu && (
+        <div className="modal-bg" data-ui onClick={() => game.dismissPrestige()}>
+          <div className="modal prestige" onClick={(e) => e.stopPropagation()}>
+            <img className="prestige-star" src={iconUrl('star', 128)} alt="" />
+            <h3>New Season</h3>
+            <p className="prestige-gain">
+              +{prestige.gain} <img src={iconUrl('star', 40)} alt="" /> → {prestige.total} stars
+            </p>
+            <p className="prestige-txt">
+              You earned <b>{fmt(prestige.earned)}</b> gold this season. Your camp, upgrades and buildings reset, but stars are forever.
+            </p>
+            <ul className="prestige-perks">
+              <li className="perk-head">Every star gives you</li>
+              <li>+25% gold from every sale</li>
+              <li>+4% move speed (up to +40%)</li>
+              <li>+60 starting gold</li>
+            </ul>
+            <p className="modal-foot">Earn more gold before you start a new season to get more stars.</p>
+            <button className="btn primary" onClick={() => game.prestige()}>
+              Start New Season
+            </button>
+            <button className="btn" onClick={() => game.dismissPrestige()}>
+              Not yet
+            </button>
           </div>
         </div>
       )}

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ItemType } from '../config';
 import { MAT, itemGeometry } from '../world/meshes';
 
-const TYPES: Array<ItemType | 'arrow'> = ['log', 'plank', 'stone', 'meat', 'coin', 'arrow'];
+const TYPES: Array<ItemType | 'arrow'> = ['log', 'plank', 'stone', 'meat', 'brick', 'coin', 'arrow'];
 
 export class ItemRenderer {
   meshes = new Map<string, THREE.InstancedMesh>();
@@ -16,7 +16,7 @@ export class ItemRenderer {
   private s = new THREE.Vector3();
   private p = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, capacity = 900) {
+  constructor(scene: THREE.Scene, capacity = 2048) {
     for (const t of TYPES) {
       const mat = t === 'coin' ? (MAT.std.clone() as THREE.MeshLambertMaterial) : MAT.std;
       if (t === 'coin') (mat as THREE.MeshLambertMaterial).emissive = new THREE.Color(0x6a4a00);

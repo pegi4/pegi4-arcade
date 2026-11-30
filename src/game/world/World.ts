@@ -10,7 +10,9 @@ import {
   buildCampfire,
   buildHut,
   buildMarket,
+  buildMason,
   buildSawmill,
+  buildStatue,
   buildUpgradeStation,
   fenceSegment,
   flowerGeometry,
@@ -43,6 +45,10 @@ export class World {
   bridgePieces: THREE.Object3D[] = [];
   sawmill: ReturnType<typeof buildSawmill>;
   campfire: ReturnType<typeof buildCampfire>;
+  mason: ReturnType<typeof buildMason> | null = null;
+  statue: ReturnType<typeof buildStatue> | null = null;
+  /** 0..1 chisel swing driven by the economy while bricks are being cut. */
+  masonWork = 0;
   water: THREE.Mesh;
   private anims: Anim[] = [];
   private waterMat: THREE.MeshLambertMaterial;
@@ -360,6 +366,25 @@ export class World {
     }
   }
 
+  /** Build the Stonemason in the quarry (popping in when animated). */
+  addMason(animate: boolean): void {
+    if (this.mason) return;
+    this.mason = buildMason();
+    this.mason.group.position.set(BUILDINGS.mason.x, 0, BUILDINGS.mason.z);
+    this.group.add(this.mason.group);
+    if (animate) this.popIn(this.mason.group, 0.1);
+  }
+
+  /** Raise the Golden Statue in Pine Ridge. */
+  addStatue(animate: boolean): void {
+    if (this.statue) return;
+    this.statue = buildStatue();
+    this.statue.group.position.set(BUILDINGS.statue.x, 0, BUILDINGS.statue.z);
+    this.statue.group.rotation.y = Math.PI / 4;
+    this.group.add(this.statue.group);
+    if (animate) this.popIn(this.statue.group, 0.1);
+  }
+
   /** Generic pop-in for buildings (towers). */
   popIn(obj: THREE.Object3D, delay = 0): void {
     obj.scale.setScalar(0.001);
@@ -372,6 +397,16 @@ export class World {
     const f = this.campfire.flame;
     f.scale.set(1 + Math.sin(time * 17) * 0.08, 1 + Math.sin(time * 11.3) * 0.15 + Math.sin(time * 23) * 0.05, 1 + Math.cos(time * 15) * 0.08);
     f.rotation.y = time * 2;
+    if (this.mason) {
+      const w = this.masonWork;
+      this.mason.hammer.rotation.x = w > 0 ? -0.9 + Math.abs(Math.sin(time * 9)) * 1.1 : -0.2;
+      const gm = this.mason.glow.material as THREE.MeshBasicMaterial;
+      gm.color.setRGB(1, 0.45 + Math.sin(time * 7) * 0.08 + w * 0.2, 0.1);
+    }
+    if (this.statue) {
+      this.statue.figure.rotation.y = Math.sin(time * 0.6) * 0.25;
+      this.statue.figure.position.y = 2.09 + Math.sin(time * 1.4) * 0.04;
+    }
     for (let i = this.anims.length - 1; i >= 0; i--) {
       const a = this.anims[i];
       if (a.delay > 0) {

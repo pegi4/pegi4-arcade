@@ -48,7 +48,7 @@ export interface UnlockDef {
   cost: Cost;
   /** Unlock that must be completed before this pad appears. */
   requires?: string;
-  kind: 'zone' | 'tower';
+  kind: 'zone' | 'tower' | 'building' | 'monument' | 'wall';
   tower?: TowerKind;
   towerSlot?: number;
 }
@@ -62,7 +62,36 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'tower2', label: 'Catapult', x: -9.4, z: 3.2, cost: { plank: 24, stone: 20 }, kind: 'tower', tower: 'catapult', towerSlot: 2, requires: 'west' },
   { id: 'south', label: 'Pine Ridge', x: 0, z: 10.2, cost: { gold: 450 }, kind: 'zone', requires: 'west' },
   { id: 'tower3', label: 'Catapult', x: 3.1, z: 9.3, cost: { plank: 36, stone: 30 }, kind: 'tower', tower: 'catapult', towerSlot: 3, requires: 'south' },
+  { id: 'wallN', label: 'North Wall', x: 3.4, z: -10.2, cost: { plank: 20, log: 15 }, kind: 'wall', requires: 'north' },
+  { id: 'wallE', label: 'Bridge Gate', x: 8.9, z: -0.3, cost: { plank: 16, log: 10 }, kind: 'wall', requires: 'quarry' },
+  { id: 'wallW', label: 'West Wall', x: -10.0, z: -6.6, cost: { plank: 24, log: 15 }, kind: 'wall', requires: 'west' },
+  { id: 'wallS', label: 'South Wall', x: -3.4, z: 10.2, cost: { plank: 28, log: 20 }, kind: 'wall', requires: 'south' },
+  { id: 'mason', label: 'Stonemason', x: 29.5, z: -4.7, cost: { gold: 500, plank: 30, stone: 20 }, kind: 'building', requires: 'south' },
+  { id: 'monument', label: 'Golden Statue', x: 0, z: 21.6, cost: { gold: 5000, brick: 60, plank: 80 }, kind: 'monument', requires: 'mason' },
 ];
+
+/**
+ * Camp walls. Each runs along one camp edge (or across the bridge). `axis` is
+ * the coordinate that is constant along the wall ('z' = runs along x), `out`
+ * is the sign pointing away from camp, `gaps` are gate openings along it.
+ */
+export interface WallDef {
+  id: string;
+  axis: 'x' | 'z';
+  line: number;
+  out: 1 | -1;
+  from: number;
+  to: number;
+  gaps: Array<[number, number]>;
+}
+
+export const WALLS: WallDef[] = [
+  { id: 'wallN', axis: 'z', line: -12, out: -1, from: -12, to: 12, gaps: [[-1.6, 1.6], [4.9, 9.6]] },
+  { id: 'wallE', axis: 'x', line: 12.6, out: 1, from: -1.9, to: 1.9, gaps: [[-1.9, 1.9]] },
+  { id: 'wallW', axis: 'x', line: -12, out: -1, from: -12, to: 12, gaps: [[-1.6, 1.6]] },
+  { id: 'wallS', axis: 'z', line: 12, out: 1, from: -12, to: 12, gaps: [[-1.6, 1.6]] },
+];
+export const WALL_BY_ID = Object.fromEntries(WALLS.map((w) => [w.id, w])) as Record<string, WallDef>;
 
 export const UNLOCK_BY_ID = Object.fromEntries(UNLOCKS.map((u) => [u.id, u])) as Record<string, UnlockDef>;
 
@@ -78,7 +107,21 @@ export const BUILDINGS = {
   upgrade: { x: -6.2, z: 6.3 },
   upgradePad: { x: -3.7, z: 6.3 },
   hut: { x: 6.3, z: 6.6 },
+  /** Stonemason in the quarry: stones in on the left, bricks out on the right. */
+  mason: { x: 29.5, z: -8.2 },
+  masonIn: { x: 26.4, z: -4.7 },
+  masonOut: { x: 32.6, z: -4.7 },
+  statue: { x: 0, z: 25.4 },
+  prestige: { x: 0, z: 19.4 },
 };
+
+/** Colliders that only exist once their building has been built. */
+export const MASON_COLLIDERS: Array<[number, number, number]> = [
+  [BUILDINGS.mason.x, BUILDINGS.mason.z, 1.9],
+  [BUILDINGS.mason.x - 1.3, BUILDINGS.mason.z, 1.6],
+  [BUILDINGS.mason.x + 1.3, BUILDINGS.mason.z, 1.6],
+];
+export const STATUE_COLLIDERS: Array<[number, number, number]> = [[BUILDINGS.statue.x, BUILDINGS.statue.z, 1.7]];
 
 /** Customers enter/leave the market from the north edge of camp. */
 export const CUSTOMER_PATH = {
@@ -123,6 +166,9 @@ export function exclusionCircles(): Array<[number, number, number]> {
     [0, -12, 3],
     [-12, 0, 3],
     [0, 12, 3],
+    // stonemason yard and statue plaza
+    [BUILDINGS.mason.x, BUILDINGS.mason.z + 1.5, 5.4],
+    [BUILDINGS.statue.x, BUILDINGS.statue.z - 1.5, 5.2],
   ];
   for (const u of UNLOCKS) out.push([u.x, u.z, u.kind === 'tower' ? 2.8 : 2.2]);
   return out;

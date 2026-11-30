@@ -9,9 +9,9 @@ export interface HumanoidStyle {
   shirt: number;
   pants: number;
   hat?: number | null;
-  hatKind?: 'cap' | 'helmet' | 'hood' | 'none';
+  hatKind?: 'cap' | 'helmet' | 'hood' | 'crown' | 'none';
   ears?: boolean;
-  tool?: 'axe' | 'club' | 'none' | 'sack';
+  tool?: 'axe' | 'club' | 'pick' | 'none' | 'sack';
   backpack?: boolean;
   scale?: number;
   belly?: boolean;
@@ -86,7 +86,13 @@ export class Humanoid {
       headParts.push(paint(T(new THREE.SphereGeometry(0.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.05, 0), style.hat, 0.05));
       headParts.push(paint(T(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 10), 0, 0.06, 0), style.hat, 0.05));
     } else if (hk === 'hood' && style.hat != null) {
-      headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));
+      headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));    } else if (hk === 'crown' && style.hat != null) {
+      headParts.push(paint(T(new THREE.CylinderGeometry(0.24, 0.26, 0.12, 8), 0, 0.27, 0), style.hat, 0.05));
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        headParts.push(paint(T(new THREE.ConeGeometry(0.06, 0.18, 4), Math.cos(a) * 0.2, 0.41, Math.sin(a) * 0.2), style.hat, 0.05));
+      }
+      headParts.push(paint(T(new THREE.OctahedronGeometry(0.06, 0), 0, 0.29, 0.25), 0xe8483a));
     }
     this.head = new THREE.Mesh(merge(headParts), mat);
     this.head.position.set(0, 1.25, 0);
@@ -111,9 +117,14 @@ export class Humanoid {
       this.body.add(g);
     }
 
-    if (style.tool === 'axe' || style.tool === 'club') {
+    if (style.tool === 'axe' || style.tool === 'club' || style.tool === 'pick') {
       const parts =
-        style.tool === 'axe'
+        style.tool === 'pick'
+          ? [
+              paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
+              paint(T(new THREE.BoxGeometry(0.06, 0.08, 0.5), 0, 0.22, 0.04, 0.25, 0, 0), 0xb3bcc6, 0.05),
+            ]
+          : style.tool === 'axe'
           ? [
               paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
               paint(T(new THREE.BoxGeometry(0.06, 0.2, 0.26), 0, 0.2, 0.13), 0xdfe6ee, 0.05),

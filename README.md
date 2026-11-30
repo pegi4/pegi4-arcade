@@ -23,7 +23,14 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 3. Pick up planks and sell them at the **Market**. Customers line up and pay 3× the log price.
 4. Collect the **Gold** pile, then spend it at the **Upgrade** station on speed, chop power and reach, back capacity, helpers, and a mini tractor.
 5. Unlock **North Woods → Bridge & Quarry → West Grove → Pine Ridge**, plus arrow towers and catapults.
-6. A goblin wave arrives every 2½ minutes. Fight them yourself and refill your towers with logs (arrows) or stones (catapult rocks). Goblins that reach the campfire steal gold.
+6. A goblin wave arrives every 2½ minutes. Fight them yourself and refill your towers with logs (arrows) or stones (catapult rocks). Goblins that reach the campfire steal gold. Every 5th wave brings a **Goblin King** boss.
+
+## Late game
+
+- **Stonemason** (in the Quarry, after Pine Ridge) turns stones into **bricks**, which sell for 16 gold each. Hire **miners** to feed it. Carriers haul bricks to the market as well as planks.
+- **More upgrades:** Better Prices, Crew Training (faster, stronger helpers that carry more), Stonemason speed and capacity, and higher level caps on everything else.
+- **Goals:** a goal card under the top bar always shows the next goal and its gold reward. Once the story goals are done, endless goals keep scaling.
+- **Golden Statue and New Season:** build the statue in Pine Ridge, then stand on the star pad to start a New Season. The camp resets, but you keep **stars**. Each star gives +25% gold from sales, +4% move speed (up to +40%) and +60 starting gold. The more gold you earn in a season, the more stars it awards.
 
 Progress auto-saves to `localStorage`.
 
