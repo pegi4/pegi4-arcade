@@ -30,6 +30,8 @@ export interface SaveData {
   masonOut: number;
   /** Index into the goal chain. */
   goal: number;
+  /** Epoch ms of the last save, for offline earnings. */
+  lastSeen: number;
   /** Wall id -> current HP. */
   walls: Record<string, number>;
   /** Walls currently smashed (stay down until repaired to 30%). */
@@ -82,6 +84,7 @@ export function defaultSave(): SaveData {
     goal: 0,
     walls: {},
     wallsDown: {},
+    lastSeen: 0,
     meta: defaultMeta(),
   };
 }
@@ -109,7 +112,7 @@ export function loadSave(): SaveData {
     if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
     if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
     if (!merged.wallsDown || typeof merged.wallsDown !== 'object') merged.wallsDown = {};
-    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'goal'] as const) {
+    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'goal', 'lastSeen'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
     }
     // saves from before the goal chain: let the game fast-forward it
@@ -187,6 +190,11 @@ export interface HudState {
   stars: number;
   season: number;
   goal: HudGoal | null;
+  /** FRENZY: meter 0..1 while charging, seconds left while active. */
+  frenzy: number;
+  frenzyT: number;
+  /** "While you were away" payout to celebrate. */
+  offline: { gold: number; secs: number } | null;
   /** Set while the player stands on the New Season pad. */
   prestige: { gain: number; total: number; earned: number } | null;
 }
@@ -216,6 +224,9 @@ export class HudStore {
     season: 1,
     goal: null,
     prestige: null,
+    frenzy: 0,
+    frenzyT: 0,
+    offline: null,
   };
   private listeners = new Set<Listener>();
 

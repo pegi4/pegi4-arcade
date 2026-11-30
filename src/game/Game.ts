@@ -273,6 +273,7 @@ export class Game {
     }
     for (const z of ZONES) if (this.zoneOpen(z.id)) this.nodes.revealZone(z.id, false);
     this.focus.copy(this.player.pos);
+    if (s.lastSeen > 0) this.grantOffline((Date.now() - s.lastSeen) / 1000);
   }
 
   private applyUpgrades(): void {
@@ -305,7 +306,7 @@ export class Game {
 
   get speed(): number {
     const u = this.save.upgrades;
-    return (PLAYER.baseSpeed + speedBonus(u.speed)) * (u.tractor ? 1.22 : 1) * this.starSpeed;
+    return (PLAYER.baseSpeed + speedBonus(u.speed)) * (u.tractor ? 1.22 : 1) * this.starSpeed * (this.frenzyT > 0 ? 1.4 : 1);
   }
   get power(): number {
     return PLAYER.basePower + this.save.upgrades.power * PLAYER.powerPerLevel;
@@ -343,11 +344,14 @@ export class Game {
 
   private onVisibility = () => {
     if (document.hidden) {
+      this.hiddenAt = Date.now();
       this.persist();
       this.sfx.suspend();
       this.stop();
     } else {
       this.sfx.resume();
+      if (this.hiddenAt) this.grantOffline((Date.now() - this.hiddenAt) / 1000);
+      this.hiddenAt = 0;
       this.start();
     }
   };
@@ -411,6 +415,7 @@ export class Game {
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack, ...w.carrier.inFlight]),
       walls: Object.fromEntries(Object.entries(s.walls).map(([id, hp]) => [id, Math.min(this.walls.maxHp(), hp + (this.repairIncoming.get(id) ?? 0))])),
       dropped: dropped.slice(0, 300),
+      lastSeen: Date.now(),
       waveTimer: this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
     };
     writeSave(snap);
@@ -655,13 +660,28 @@ export class Game {
     const carrier = hitter instanceof Player ? hitter.carrier : (hitter as Worker | null)?.carrier;
     const type: CarryType = isTree ? 'log' : 'stone';
     const delay = isTree ? 0.45 : 0.1;
+    const byPlayer = carrier === this.player.carrier;
+    const golden = n.golden;
+    // felling something gives the FRENZY meter an extra kick
+    if (byPlayer) this.chargeFrenzy();
+    const yields = n.yields * (golden ? 4 : 1) * (byPlayer && this.frenzyT > 0 ? 2 : 1);
+    if (golden) {
+      n.golden = false;
+      n.dirty = true;
+      const gold = Math.round((30 + this.save.wave * 12) * this.valueMul);
+      for (let i = 0; i < 18; i++) this.pickups.spawn('coin', n.x, 1.2, n.z, gold / 18, 4.5);
+      this.overlay.text(this.tmp.set(n.x, 3.2, n.z), `GOLDEN! +${gold}`, 'big');
+      this.sfx.jackpot();
+      if (near) this.shake(0.55);
+      this.particles.burst(n.x, 1.6, n.z, { count: 60, color: [0xffc93c, 0xffe27a, 0xffffff, 0xff9f1c], speed: 7, up: 10, size: 0.17, life: 1.4, gravity: 10 });
+    }
     // reserve stack space right away so the chopper doesn't over-commit
-    const k = carrier ? Math.min(n.yields, Math.max(0, carrier.free)) : 0;
+    const k = carrier ? Math.min(yields, Math.max(0, carrier.free)) : 0;
     for (let i = 0; i < k; i++) this.reserve(type, carrier!);
-    for (let i = 0; i < n.yields; i++) {
-      const fromX = n.x + (isTree ? n.fallX * (0.6 + i * 0.6) : 0);
-      const fromZ = n.z + (isTree ? n.fallZ * (0.6 + i * 0.6) : 0);
-      setTimeoutGame(this, delay + i * 0.08, () => {
+    for (let i = 0; i < yields; i++) {
+      const fromX = n.x + (isTree ? n.fallX * (0.6 + (i % 4) * 0.6) : 0);
+      const fromZ = n.z + (isTree ? n.fallZ * (0.6 + (i % 4) * 0.6) : 0);
+      setTimeoutGame(this, delay + i * (yields > 6 ? 0.04 : 0.08), () => {
         const from = new THREE.Vector3(fromX, 0.4, fromZ);
         if (carrier && i < k) {
           this.launchReserved(type, from, carrier);
@@ -1062,6 +1082,8 @@ export class Game {
     this.updateOverlay(dt);
     this.updateGuide(dt);
     this.updateGoals(dt);
+    this.updateFrenzy(dt);
+    this.updateGolden(dt);
     this.sfx.ambient(dt);
 
     this.hudT -= dt;
@@ -1150,7 +1172,7 @@ export class Game {
       const tgt = this.swingTarget;
       const tp = tgt?.enemy ? tgt.enemy.pos : tgt?.node ? this.tmp.set(tgt.node.x, 0, tgt.node.z) : null;
       if (tp) faceYaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z);
-      p.swingT += dt / (PLAYER.swingTime * (p.hasTractor ? 0.85 : 1));
+      p.swingT += dt / (PLAYER.swingTime * (p.hasTractor ? 0.85 : 1) * (this.frenzyT > 0 ? 0.55 : 1));
       if (!p.swingHit && p.swingT >= 0.55) {
         p.swingHit = true;
         this.playerStrike(reach);
@@ -1179,14 +1201,122 @@ export class Game {
       .sort((a, b) => Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) - Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z))
       .slice(0, cleave + 1);
     if (enemies.length) {
-      for (const e of enemies) this.combat.damage(e, this.power * 1.0, p.pos.x, p.pos.z, true);
+      for (const e of enemies) this.combat.damage(e, this.power * this.critRoll(e.pos), p.pos.x, p.pos.z, true);
+      this.chargeFrenzy();
       return;
     }
     const nodes = this.nodes.list
       .filter((n) => n.state === 'alive' && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
       .sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))
       .slice(0, cleave);
-    for (const n of nodes) this.hitNode(n, this.power, p.pos, p);
+    for (const n of nodes) this.hitNode(n, this.power * this.critRoll(this.tmp2.set(n.x, 0.4, n.z)), p.pos, p);
+    if (nodes.length) this.chargeFrenzy();
+  }
+
+  /** 15% chance (30% in FRENZY) of a 3x critical strike, with fanfare. */
+  private critRoll(at: THREE.Vector3): number {
+    if (Math.random() >= (this.frenzyT > 0 ? 0.3 : 0.15)) return 1;
+    this.sfx.crit();
+    this.shake(0.28);
+    this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', 'big');
+    this.particles.burst(at.x, 1.2, at.z, { count: 14, color: [0xffffff, 0xffe14a, 0xff9f1c], speed: 6, up: 4, size: 0.12, life: 0.5 });
+    return 3;
+  }
+
+  private chargeFrenzy(): void {
+    this.lastStrikeT = this.time;
+    if (this.frenzyT > 0) return;
+    this.frenzyMeter = Math.min(1, this.frenzyMeter + 1 / 18);
+    if (this.frenzyMeter >= 1) {
+      this.frenzyMeter = 0;
+      this.frenzyT = 10;
+      this.sfx.frenzy();
+      this.shake(0.4);
+      const p = this.player.pos;
+      this.overlayText(p, 'FRENZY!', 'big', 3.4);
+      this.particles.burst(p.x, 1.2, p.z, { count: 50, color: [0xffd23f, 0xffffff, 0xff9f1c, 0xff6f61], speed: 7, up: 8, size: 0.15, life: 1.1, gravity: 8 });
+    }
+  }
+
+  private updateFrenzy(dt: number): void {
+    const p = this.player.pos;
+    if (this.frenzyT > 0) {
+      this.frenzyT = Math.max(0, this.frenzyT - dt);
+      if (Math.random() < dt * 40) {
+        const a = Math.random() * Math.PI * 2;
+        this.particles.burst(p.x + Math.cos(a) * 0.6, 0.3 + Math.random() * 1.4, p.z + Math.sin(a) * 0.6, { count: 1, color: [0xffd23f, 0xffffff, 0xff9f1c], speed: 0.8, up: 2.5, size: 0.11, life: 0.6, gravity: -1 });
+      }
+    } else if (this.time - this.lastStrikeT > 3) this.frenzyMeter = Math.max(0, this.frenzyMeter - dt * 0.06);
+  }
+
+  /** Every so often a tree or rock near you turns golden. */
+  private updateGolden(dt: number): void {
+    this.goldenT -= dt;
+    let anyGolden = false;
+    for (const n of this.nodes.list) {
+      if (!n.golden || n.state !== 'alive') continue;
+      anyGolden = true;
+      if (Math.random() < dt * 7) {
+        const h = n.kind === 'rock' ? 0.4 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4;
+        this.particles.burst(n.x + (Math.random() - 0.5) * 1.4, h, n.z + (Math.random() - 0.5) * 1.4, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.4, up: 1.4, size: 0.12, life: 0.9, gravity: -0.6 });
+      }
+    }
+    if (this.goldenT > 0) return;
+    this.goldenT = 45 + Math.random() * 40;
+    if (anyGolden) return;
+    const p = this.player.pos;
+    const cands = this.nodes.list.filter((n) => n.state === 'alive' && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
+    if (!cands.length) return;
+    const n = cands[(Math.random() * cands.length) | 0];
+    n.golden = true;
+    n.dirty = true;
+    this.particles.burst(n.x, 1.5, n.z, { count: 30, color: [0xffe14a, 0xffffff, 0xffc93c], speed: 4, up: 6, size: 0.14, life: 1 });
+    this.toast(n.kind === 'rock' ? '✨ A golden rock appeared! Smash it!' : '✨ A golden tree appeared! Chop it!');
+  }
+
+  /** Back-to-back sales build a combo that pays bonus gold on the spot. */
+  private saleCombo(t: CarryType): void {
+    this.comboN = this.time - this.lastSaleT < 0.9 ? this.comboN + 1 : 1;
+    this.lastSaleT = this.time;
+    const level = Math.floor(this.comboN / 8);
+    if (level <= 0) return;
+    const mult = Math.min(3, 1 + level * 0.25);
+    const bonus = ITEM_VALUE[t] * this.valueMul * (mult - 1);
+    this.addGold(bonus, null);
+    this.addTally('combo', bonus, 'gold');
+    if (this.comboN % 8 === 0) {
+      const p = this.player.pos;
+      this.overlayText(p, `COMBO x${mult}!`, 'big', 3.4 + this.player.carrier.totalHeight() * 0.4);
+      this.sfx.combo(level);
+      this.particles.burst(p.x, 1.6, p.z, { count: 16, color: [0xffd23f, 0xffffff, 0x7ae582], speed: 4, up: 5, size: 0.12, life: 0.7 });
+    }
+  }
+
+  /** Helpers keep working while you're away (at half pace, up to 8 hours). */
+  private grantOffline(awaySec: number): void {
+    const s = this.save;
+    if (awaySec < 90 || !s.workers.length) return;
+    const secs = Math.min(awaySec, 8 * 3600);
+    const perSec = s.workers.reduce((a, k) => a + (k === 'miner' ? 0.9 : k === 'carrier' ? 0.5 : 0.6), 0);
+    const rate = perSec * this.valueMul * (1 + s.upgrades.market * 0.05) * this.crewSpeed;
+    const gold = Math.round(rate * secs * 0.4);
+    if (gold <= 0) return;
+    this.addGold(gold, null);
+    this.hud.set({ offline: { gold, secs: Math.round(secs) } });
+  }
+
+  collectOffline(): void {
+    const o = this.hud.state.offline;
+    this.hud.set({ offline: null });
+    if (!o) return;
+    const p = this.player.pos;
+    this.sfx.unlock();
+    this.sfx.jackpot();
+    this.shake(0.5);
+    this.overlayText(p, `+${Math.round(o.gold).toLocaleString('en-US')}`, 'big', 3.2);
+    for (let i = 0; i < 4; i++) {
+      this.addTimer(i * 0.15, () => this.particles.burst(p.x, 2, p.z, { count: 30, color: [0xffc93c, 0xffe27a, 0xffffff], speed: 6, up: 10, size: 0.16, life: 1.4, gravity: 12 }));
+    }
   }
 
   private updatePads(dt: number): void {
@@ -1247,6 +1377,14 @@ export class Game {
 
   private labelT = 0;
   private quickSellTold = false;
+  // --- dopamine systems
+  private frenzyMeter = 0;
+  frenzyT = 0;
+  private lastStrikeT = -9;
+  private goldenT = 25;
+  private comboN = 0;
+  private lastSaleT = -9;
+  private hiddenAt = 0;
   private refreshPadLabels(): void {
     const s = this.save;
     this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
@@ -1339,6 +1477,7 @@ export class Game {
             this.addTally('quick', v, 'gold');
             this.sfx.coin();
           }, 0.32, 1.3);
+          this.saleCombo(t);
           if (!this.quickSellTold) {
             this.quickSellTold = true;
             this.toast('Market full: a trader buys the rest now at 70% price');
@@ -1349,6 +1488,7 @@ export class Game {
         const t = c.take(['brick', 'plank', 'meat', 'log'], from) ?? c.take(['stone'], from);
         if (!t) return false;
         this.depositToMarket(t, from.clone());
+        this.saleCombo(t);
         return true;
       }
       case 'coins': {
@@ -1505,6 +1645,13 @@ export class Game {
     const s = this.save;
     const c = this.player.carrier;
     if (!this.moved && s.stats.felled === 0) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'Drag anywhere to move' };
+    const tg = this.combat.enemies.find((e) => e.kind === 'treasure' && e.state !== 'dying');
+    if (tg) return { x: tg.pos.x, z: tg.pos.z, hint: '💰 Catch the Treasure Goblin!' };
+    if (c.free > 0) {
+      for (const n of this.nodes.list) {
+        if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: n.kind === 'rock' ? '✨ Smash the golden rock!' : '✨ Chop the golden tree!' };
+      }
+    }
     // standing on a build pad you can't pay into: say exactly what's missing
     for (const u of UNLOCKS) {
       const pad = this.padById.get(u.id);
@@ -1610,6 +1757,8 @@ export class Game {
       fps: this.showFps ? this.fps : 0,
       stars: s.meta.stars,
       season: s.meta.seasons + 1,
+      frenzy: Math.round(this.frenzyMeter * 40) / 40,
+      frenzyT: Math.ceil(this.frenzyT),
     };
     if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
       this.hud.set({ ...patch, upgrades: this.upgradeList() });
@@ -1667,6 +1816,13 @@ export class Game {
       this.syncHud(true);
     },
     earn: (n: number) => (this.save.stats.earned += n),
+    frenzy: () => {
+      this.frenzyMeter = 0.99;
+      this.chargeFrenzy();
+    },
+    golden: () => (this.goldenT = 0),
+    treasure: () => this.combat.spawnTreasure(),
+    offline: (sec: number) => this.grantOffline(sec),
     hurtWalls: (n: number) => {
       for (const w of this.walls.list) this.walls.damage(w, n, new THREE.Vector3(w.cx, 1, w.cz));
     },

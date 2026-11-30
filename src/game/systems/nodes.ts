@@ -32,6 +32,8 @@ export interface ResNode {
   lastHitter: unknown;
   dirty: boolean;
   delay: number;
+  /** Rare jackpot node: tinted gold, sparkles, pays out big. */
+  golden: boolean;
 }
 
 const KINDS: NodeKind[] = ['round', 'roundBig', 'pine', 'pineBig', 'rock'];
@@ -125,7 +127,7 @@ export class Nodes {
       claimedBy: -1,
       radius: isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0,
+      lastHitter: null, dirty: true, delay: 0, golden: false,
     };
   }
 
@@ -228,6 +230,7 @@ export class Nodes {
           n.t += dt;
           if (n.t >= (this.isTree(n) ? TREE.respawn : ROCK.respawn)) {
             n.state = 'growing';
+            n.golden = Math.random() < 0.025;
             n.t = 0;
             n.delay = 0;
             n.hp = n.maxHp;
@@ -302,7 +305,8 @@ export class Nodes {
       im.setMatrixAt(n.index, this.m);
       im.instanceMatrix.needsUpdate = true;
       const f = 1 + n.flash * 1.6;
-      this.c.setRGB(f, f, f);
+      if (n.golden) this.c.setRGB(2.9 * f, 1.15 * f, 0.18 * f);
+      else this.c.setRGB(f, f, f);
       im.setColorAt(n.index, this.c);
       im.instanceColor!.needsUpdate = true;
     }

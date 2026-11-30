@@ -848,3 +848,104 @@ body,
     transform: rotate(12deg) scale(1.08);
   }
 }
+
+/* ---- FRENZY ------------------------------------------------------------------ */
+.frenzy {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 18px);
+  transform: translateX(-50%);
+  width: 170px;
+  height: 22px;
+  border-radius: 11px;
+  overflow: hidden;
+  background: rgba(40, 30, 10, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 19px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.frenzy span {
+  position: relative;
+}
+.frenzy-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: linear-gradient(90deg, #ffd23f, #ff9f1c);
+  transition: transform 0.15s ease-out;
+}
+.frenzy.hot {
+  animation: pulse 0.35s ease-in-out infinite alternate;
+}
+.frenzy.active {
+  width: auto;
+  height: auto;
+  padding: 6px 18px 3px;
+  border-radius: 18px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  background: linear-gradient(#ffe27a, #ff9f1c);
+  border: 3px solid #fff;
+  box-shadow: 0 4px 0 #c46a00, 0 0 30px rgba(255, 190, 40, 0.8);
+  color: #6b3a00;
+  text-shadow: none;
+  white-space: nowrap;
+  font-size: 22px;
+  line-height: 1;
+  animation: frenzyIn 0.4s cubic-bezier(0.3, 1.8, 0.5, 1), frenzyBeat 0.5s 0.4s ease-in-out infinite alternate;
+}
+.frenzy.active b {
+  font-size: 16px;
+}
+.frenzy-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 60px 18px rgba(255, 196, 40, 0.55);
+  animation: glowPulse 0.5s ease-in-out infinite alternate;
+}
+@keyframes frenzyIn {
+  from {
+    transform: translateX(-50%) scale(0.3);
+  }
+}
+@keyframes frenzyBeat {
+  to {
+    transform: translateX(-50%) scale(1.08);
+  }
+}
+@keyframes glowPulse {
+  from {
+    opacity: 0.55;
+  }
+}
+.offline-gold {
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 40px;
+  font-weight: 800;
+  color: #b37400;
+  animation: frenzyBeat2 0.6s ease-in-out infinite alternate;
+}
+.offline-gold img {
+  width: 44px;
+  height: 44px;
+  margin-top: -4px;
+}
+@keyframes frenzyBeat2 {
+  to {
+    transform: scale(1.06);
+  }
+}
+.btn.big {
+  font-size: 22px;
+  padding: 13px 14px 9px;
+}

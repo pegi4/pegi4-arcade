@@ -7,22 +7,56 @@ function useHud(store: HudStore): HudState {
   return useSyncExternalStore(store.subscribe, store.getState);
 }
 
+function fmtAway(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${Math.max(1, m)} min`;
+}
+
 function fmt(n: number): string {
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
   if (n >= 1e4) return (n / 1e3).toFixed(1) + 'k';
   return String(n);
 }
 
-/** Number that bumps when its value changes. */
-function Chip({ icon, value, accent }: { icon: IconKind; value: number; accent?: string }) {
-  const [bump, setBump] = useState(0);
-  const prev = useRef(value);
+/** Animates a displayed number towards its target (fast for big jumps). */
+function useCountUp(value: number): number {
+  const [shown, setShown] = useState(value);
+  const cur = useRef(value);
   useEffect(() => {
-    if (value !== prev.current) {
-      setBump((b) => b + 1);
-      prev.current = value;
-    }
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const diff = value - cur.current;
+      if (Math.abs(diff) < 1) {
+        cur.current = value;
+        setShown(value);
+        return;
+      }
+      cur.current += diff * Math.min(1, dt * 9) + Math.sign(diff) * Math.min(Math.abs(diff), dt * 30);
+      setShown(Math.round(cur.current));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
   }, [value]);
+  return shown;
+}
+
+/** Number that bumps when its value changes. */
+function Chip({ icon, value: target, accent, count }: { icon: IconKind; value: number; accent?: string; count?: boolean }) {
+  const counted = useCountUp(target);
+  const value = count ? counted : target;
+  const [bump, setBump] = useState(0);
+  const prev = useRef(target);
+  useEffect(() => {
+    if (target !== prev.current) {
+      setBump((b) => b + 1);
+      prev.current = target;
+    }
+  }, [target]);
   return (
     <div className="chip" style={accent ? { ['--accent' as string]: accent } : undefined}>
       <img src={iconUrl(icon)} alt="" draggable={false} />
@@ -147,10 +181,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const [showFps] = useState(() => new URLSearchParams(location.search).has('fps'));
 
   const prestige = s.prestige;
+  const offline = s.offline;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige);
-  }, [game, splash, menu, prestige]);
+    game.setPaused(splash || menu || !!prestige || !!offline);
+  }, [game, splash, menu, prestige, offline]);
 
   useEffect(() => {
     if (!s.toast) return;
@@ -173,7 +208,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         <div className="chips">
           <Chip icon="log" value={s.wood} />
           <Chip icon="stone" value={s.stone} />
-          <Chip icon="gold" value={s.gold} accent="#ffc93c" />
+          <Chip icon="gold" value={s.gold} accent="#ffc93c" count />
         </div>
         <div className="top-right">
           <WavePill s={s} interval={game.waveInterval} />
@@ -198,6 +233,23 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         )}
       </div>
       {s.hint && !splash && <div className="hint">{s.hint}</div>}
+      {s.frenzyT > 0 ? (
+        <>
+          <div className="frenzy-glow" />
+          <div className="frenzy active" key="on">
+            <span>⚡ FRENZY!</span>
+            <b>{s.frenzyT}s</b>
+          </div>
+        </>
+      ) : (
+        s.frenzy > 0.04 &&
+        !splash && (
+          <div className={`frenzy ${s.frenzy > 0.75 ? 'hot' : ''}`}>
+            <div className="frenzy-fill" style={{ transform: `scaleX(${s.frenzy})` }} />
+            <span>⚡ FRENZY</span>
+          </div>
+        )
+      )}
       {toast && (
         <div className="toast" key={toast.id}>
           {toast.text}
@@ -281,6 +333,25 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             </button>
             <button className="btn" onClick={() => game.dismissPrestige()}>
               Not yet
+            </button>
+          </div>
+        </div>
+      )}
+
+      {offline && !splash && !menu && (
+        <div className="modal-bg" data-ui onClick={() => game.collectOffline()}>
+          <div className="modal prestige offline" onClick={(e) => e.stopPropagation()}>
+            <img className="prestige-star" src={iconUrl('gold', 128)} alt="" />
+            <h3>Welcome back!</h3>
+            <p className="prestige-txt">
+              While you were away for <b>{fmtAway(offline.secs)}</b>, your crew earned
+            </p>
+            <p className="offline-gold">
+              <img src={iconUrl('gold', 64)} alt="" />
+              {offline.gold.toLocaleString('en-US')}
+            </p>
+            <button className="btn primary big" onClick={() => game.collectOffline()}>
+              Collect!
             </button>
           </div>
         </div>

@@ -71,15 +71,18 @@ const RAID_SPOT: Record<RaidKind, { x: number; z: number }> = {
   fire: { x: BUILDINGS.campfire.x, z: BUILDINGS.campfire.z },
 };
 
-const LOOT_CAP = { goblin: 3, bandit: 6, boss: 20 } as const;
-const WALL_DMG = { goblin: 2, bandit: 5, boss: 14 } as const;
+const LOOT_CAP = { goblin: 3, bandit: 6, boss: 20, treasure: 0 } as const;
+const WALL_DMG = { goblin: 2, bandit: 5, boss: 14, treasure: 0 } as const;
+/** Seconds a Treasure Goblin sticks around before vanishing. */
+const TREASURE_LIFE = 30;
 
-export type EnemyKind = 'goblin' | 'bandit' | 'boss';
+export type EnemyKind = 'goblin' | 'bandit' | 'boss' | 'treasure';
 
 const ENEMY_STYLE = {
   goblin: { skin: 0x7bc043, shirt: 0x8a5a2e, pants: 0x5b4636, ears: true, tool: 'club', scale: 0.82, hat: 0x6b4226, hatKind: 'none' },
   bandit: { skin: 0x6aa83a, shirt: 0x4a4a5a, pants: 0x2b2b35, ears: true, tool: 'club', scale: 1.12, hat: 0x8b1e1e, hatKind: 'hood', belly: true },
   boss: { skin: 0x5f9a2e, shirt: 0x6b2a8a, pants: 0x2b2b35, ears: true, tool: 'club', scale: BOSS.scale, hat: 0xffc93c, hatKind: 'crown', belly: true },
+  treasure: { skin: 0x9ad04a, shirt: 0xffc93c, pants: 0x8a5a00, ears: true, tool: 'sack', scale: 0.9, hat: 0xffe27a, hatKind: 'cap', backpack: true },
 } as const;
 
 export interface Tower {
@@ -117,7 +120,8 @@ export class Combat {
   private spawnT = 0;
   waveActive = false;
   private nextId = 1;
-  private pool: Record<EnemyKind, Humanoid[]> = { goblin: [], bandit: [], boss: [] };
+  private pool: Record<EnemyKind, Humanoid[]> = { goblin: [], bandit: [], boss: [], treasure: [] };
+  private treasureT = 75;
   private tmp = new THREE.Vector3();
   private ctrl = new THREE.Vector3();
   private m = new THREE.Matrix4();
@@ -136,7 +140,45 @@ export class Combat {
   constructor(private g: Game) {}
 
   get enemiesLeft(): number {
-    return this.enemies.filter((e) => e.state !== 'dying').length + this.spawnQueue.length;
+    return this.enemies.filter((e) => e.state !== 'dying' && e.kind !== 'treasure').length + this.spawnQueue.length;
+  }
+
+  /** A shiny goblin with a sack of gold that runs from you. Catch it for a jackpot. */
+  spawnTreasure(): void {
+    if (this.enemies.some((e) => e.kind === 'treasure')) return;
+    this.spawn('treasure');
+    // pop it up somewhere close enough to chase
+    const e = this.enemies[this.enemies.length - 1];
+    const p = this.g.player.pos;
+    for (let k = 0; k < 24; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 10 + Math.random() * 5;
+      const x = p.x + Math.cos(a) * r;
+      const z = p.z + Math.sin(a) * r;
+      if (!this.g.walkable(x, z, 0.6)) continue;
+      e.pos.set(x, 0, z);
+      e.home = { x, z };
+      e.lastX = x;
+      e.lastZ = z;
+      e.path = [];
+      break;
+    }
+    this.g.particles.burst(e.pos.x, 0.8, e.pos.z, { count: 30, color: [0xffe14a, 0xffffff, 0x9ad04a], speed: 4, up: 6, size: 0.14 });
+    this.g.toast('💰 A Treasure Goblin appeared! Catch it before it escapes!');
+    this.g.sfx.combo(6);
+  }
+
+  /** Remove a treasure goblin without counting anything (timed out / wave start). */
+  private vanish(e: Enemy, i: number, msg: string): void {
+    const g = this.g;
+    g.particles.burst(e.pos.x, 0.8, e.pos.z, { count: 24, color: [0xffe14a, 0xffffff, 0x9ad04a], speed: 4, up: 5, size: 0.13 });
+    g.overlayText(e.pos, msg, 'info', 2);
+    e.gone = true;
+    e.state = 'dying';
+    for (const p of this.projectiles) if (p.target === e) p.target = null;
+    g.scene.remove(e.rig.root);
+    this.pool[e.kind].push(e.rig);
+    this.enemies.splice(i, 1);
   }
 
   addTower(slot: number, kind: TowerKind, x: number, z: number, animate: boolean): Tower {
@@ -161,6 +203,7 @@ export class Combat {
     const goblins = Math.min(26, 2 + n * 2);
     const bandits = n >= 3 ? Math.min(10, Math.floor((n - 1) / 2)) : 0;
     this.spawnQueue = [];
+    for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].kind === 'treasure' && this.enemies[i].state !== 'dying') this.vanish(this.enemies[i], i, 'Poof!');
     for (let i = 0; i < goblins; i++) this.spawnQueue.push('goblin');
     for (let i = 0; i < bandits; i++) this.spawnQueue.splice(Math.floor(Math.random() * this.spawnQueue.length), 0, 'bandit');
     const boss = n % BOSS.every === 0;
@@ -229,7 +272,7 @@ export class Combat {
     rig.root.visible = true;
     rig.root.scale.setScalar(style.scale);
     this.g.scene.add(rig.root);
-    const hp = kind === 'goblin' ? 3 + n * 1.3 : kind === 'bandit' ? 10 + n * 3 : BOSS.baseHp + n * BOSS.hpPerWave;
+    const hp = kind === 'goblin' ? 3 + n * 1.3 : kind === 'bandit' ? 10 + n * 3 : kind === 'treasure' ? 8 + n * 2.5 : BOSS.baseHp + n * BOSS.hpPerWave;
     if (kind === 'boss') {
       this.g.sfx.horn();
       this.g.shake(0.4);
@@ -251,7 +294,7 @@ export class Combat {
       yaw: Math.atan2(-sp.x, -sp.z),
       hp,
       maxHp: hp,
-      speed: kind === 'goblin' ? 2.5 + Math.random() * 0.5 : kind === 'bandit' ? 1.8 : BOSS.speed,
+      speed: kind === 'goblin' ? 2.5 + Math.random() * 0.5 : kind === 'bandit' ? 1.8 : kind === 'treasure' ? 3.4 : BOSS.speed,
       dmg: kind === 'goblin' ? 1 : kind === 'bandit' ? 3 : BOSS.dmg,
       state: 'march',
       path: findPath(sp.x, sp.z, target.x, target.z),
@@ -391,6 +434,15 @@ export class Combat {
     const g = this.g;
     g.sfx.enemyDie();
     g.save.stats.kills++;
+    if (e.kind === 'treasure') {
+      const gold = Math.round((80 + g.save.wave * 25) * g.valueMul);
+      for (let i = 0; i < 26; i++) g.pickups.spawn('coin', e.pos.x, 1, e.pos.z, gold / 26, 5);
+      g.sfx.jackpot();
+      g.shake(0.6);
+      g.toast(`💰 JACKPOT! Treasure Goblin dropped ${gold.toLocaleString('en-US')} gold`);
+      g.particles.burst(e.pos.x, 1.4, e.pos.z, { count: 70, color: [0xffc93c, 0xffe27a, 0xffffff, 0x9ad04a], speed: 8, up: 10, size: 0.17, life: 1.5, gravity: 10 });
+      return;
+    }
     this.waveKills++;
     g.particles.burst(e.pos.x, 0.7, e.pos.z, { count: 26, color: [0x7bc043, 0xffffff, 0x5a8a3a, 0xffe14a], speed: 5, up: 6, size: 0.15 });
     const n = g.save.wave + 1;
@@ -446,6 +498,12 @@ export class Combat {
       }
       if (s.waveTimer <= 5 && s.waveTimer > 0) g.sfx.tick();
       if (s.waveTimer <= 0) this.startWave();
+      // between waves, now and then, a Treasure Goblin
+      this.treasureT -= dt;
+      if (this.treasureT <= 0) {
+        this.treasureT = 70 + Math.random() * 70;
+        if (s.unlocks.north?.done && s.waveTimer > 35) this.spawnTreasure();
+      }
     } else {
       if (this.spawnQueue.length) {
         this.spawnT -= dt;
@@ -453,7 +511,7 @@ export class Combat {
           this.spawnT = 0.55;
           this.spawn(this.spawnQueue.shift()!);
         }
-      } else if (this.enemies.length === 0) {
+      } else if (!this.enemies.some((e) => e.kind !== 'treasure')) {
         this.waveActive = false;
         s.wave++;
         s.waveTimer = WAVES.interval;
@@ -511,6 +569,36 @@ export class Combat {
       const pdz = pl.pos.z - e.pos.z;
       const pd = Math.hypot(pdx, pdz);
       const playerOk = pl.dead <= 0;
+      if (e.kind === 'treasure') {
+        if (e.spawnT > TREASURE_LIFE) {
+          this.vanish(e, i, 'It got away!');
+          continue;
+        }
+        // scamper around near the player, bolt away when they get close
+        if (playerOk && pd < 6) {
+          if (e.repath <= 0 || !e.path.length) {
+            e.repath = 0.5;
+            const l = pd || 1;
+            const a = Math.atan2(-pdz / l, -pdx / l) + (Math.random() - 0.5) * 1.2;
+            e.path = [{ x: e.pos.x + Math.cos(a) * 6, z: e.pos.z + Math.sin(a) * 6 }];
+          }
+          e.repath -= dt;
+        } else if (!e.path.length) {
+          const a = Math.random() * Math.PI * 2;
+          const r = 7 + Math.random() * 6;
+          const tx = pl.pos.x + Math.cos(a) * r;
+          const tz = pl.pos.z + Math.sin(a) * r;
+          e.path = g.walkable(tx, tz) ? findPath(e.pos.x, e.pos.z, tx, tz) : [];
+        }
+        if (e.path.length) this.walk(e, dt);
+        // hopping gait + sparkles so it reads as special
+        if (Math.random() < dt * 10) g.particles.burst(e.pos.x, 0.9, e.pos.z, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.6, up: 1.5, size: 0.1, life: 0.5 });
+        e.rig.root.position.set(e.pos.x, Math.abs(Math.sin(e.spawnT * 9)) * 0.25, e.pos.z);
+        e.rig.root.rotation.y = e.yaw;
+        e.rig.swing = -1;
+        e.rig.animate(dt, 1, time);
+        continue;
+      }
       if (e.state !== 'flee' && e.state !== 'bash') {
         if (playerOk && pd < 6.5) e.state = 'chase';
         else if (e.state === 'chase' && (pd > 9 || !playerOk)) {
@@ -649,7 +737,7 @@ export class Combat {
     }
     for (let k = 0; k < E.length; k++) {
       const e = E[k];
-      if (e.state === 'dying') continue;
+      if (e.state === 'dying' || e.kind === 'treasure') continue;
       const w = g.walls.block(e.pos, pre[k * 2], pre[k * 2 + 1]);
       if (w && e.state !== 'bash') {
         e.state = 'bash';

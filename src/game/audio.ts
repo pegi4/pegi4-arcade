@@ -143,6 +143,43 @@ export class Sfx {
     this.noise(0.2, 0.25, 'lowpass', 600, 1, 0.18);
   }
 
+  /** Rising arpeggio + shimmer: FRENZY start. */
+  frenzy(): void {
+    if (!this.ok('frenzy', 0.5)) return;
+    const notes = [523, 659, 784, 1047, 1319, 1568];
+    notes.forEach((f, i) => this.tone(f, 0.18, 'square', 0.07, f * 1.01, i * 0.05));
+    this.tone(196, 0.6, 'sawtooth', 0.08, 392, 0.05);
+    this.noise(0.6, 0.12, 'highpass', 6000, 0.7, 0.1);
+  }
+
+  /** Punchy high hit for critical strikes. */
+  crit(): void {
+    if (!this.ok('crit', 0.06)) return;
+    this.tone(1600, 0.09, 'square', 0.08, 2400);
+    this.tone(880, 0.16, 'triangle', 0.16, 1760, 0.02);
+    this.noise(0.08, 0.3, 'highpass', 5000, 0.8);
+  }
+
+  /** Big win: fanfare + coin shower. */
+  jackpot(): void {
+    if (!this.ok('jackpot', 0.4)) return;
+    const notes = [784, 988, 1175, 1568];
+    notes.forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.14, undefined, i * 0.08));
+    this.tone(2093, 0.5, 'sine', 0.1, undefined, 0.34);
+    for (let i = 0; i < 10; i++) {
+      const f = 1300 + Math.random() * 900;
+      this.tone(f, 0.12, 'sine', 0.06, undefined, 0.15 + i * 0.06);
+    }
+  }
+
+  /** Combo tick, pitch climbs with the combo level. */
+  combo(level: number): void {
+    if (!this.ok('combo', 0.08)) return;
+    const f = 660 * Math.pow(2, Math.min(level, 12) / 6);
+    this.tone(f, 0.14, 'square', 0.07, f * 1.5);
+    this.tone(f * 1.5, 0.2, 'sine', 0.08, undefined, 0.05);
+  }
+
   coin(): void {
     if (!this.ok('coin', 0.03)) return;
     const d = 1 + (Math.random() - 0.5) * 0.04;
