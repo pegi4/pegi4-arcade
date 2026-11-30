@@ -45,6 +45,8 @@ export interface Enemy {
   /** Wall currently being bashed. */
   wall: string | null;
   fleeing: boolean;
+  /** Seconds spent bashing the current wall (they give up eventually). */
+  bashT: number;
 }
 
 type RaidKind = 'sawOut' | 'sawIn' | 'market' | 'coins' | 'masonOut' | 'fire';
@@ -123,8 +125,10 @@ export class Combat {
   private warned = false;
   private waveKills = 0;
   private waveEscaped = 0;
+  private waveRepelled = 0;
   private waveStolen = 0;
   private waveLootLost = 0;
+  private sepBuf: number[] = [];
   private raidWarned = false;
   private static UNIT_Z = new THREE.Vector3(0, 0, 1);
   private static ONE = new THREE.Vector3(1, 1, 1);
@@ -169,6 +173,7 @@ export class Combat {
     this.waveEscaped = 0;
     this.waveStolen = 0;
     this.waveLootLost = 0;
+    this.waveRepelled = 0;
     this.raidWarned = false;
     this.g.sfx.horn();
     this.g.toast(boss ? `Wave ${n}: the Goblin King is coming!` : `Wave ${n}! Goblins incoming!`);
@@ -236,6 +241,7 @@ export class Combat {
       loot: [],
       wall: null,
       fleeing: false,
+      bashT: 0,
       id: this.nextId++,
       kind,
       rig,
@@ -451,13 +457,15 @@ export class Combat {
         this.waveActive = false;
         s.wave++;
         s.waveTimer = WAVES.interval;
-        const total = this.waveKills + this.waveEscaped;
+        // repelled goblins count like kills: the walls did their job
+        const held = this.waveKills + this.waveRepelled;
+        const total = held + this.waveEscaped;
         const clean = this.waveEscaped === 0;
-        const bonus = Math.round((14 + s.wave * 10) * (total ? this.waveKills / total : 1) * (clean ? 1.5 : 1));
+        const bonus = Math.round((14 + s.wave * 10) * (total ? held / total : 1) * (clean ? 1.5 : 1));
         if (bonus > 0) this.chest(bonus);
         if (!clean) {
           const lost = [this.waveLootLost ? `${this.waveLootLost} items` : '', this.waveStolen ? `${Math.round(this.waveStolen)} gold` : ''].filter(Boolean).join(' and ');
-          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : `Wave ${s.wave} over: chest +${bonus} gold at the campfire`);
+          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : bonus > 0 ? `Wave ${s.wave} over: chest +${bonus} gold at the campfire` : `Wave ${s.wave} over`);
           g.sfx.deny();
         } else {
           g.toast(`Wave ${s.wave} cleared! Bonus chest +${bonus} gold at the campfire`);
@@ -472,7 +480,7 @@ export class Combat {
       e.spawnT += dt;
       // backstop: nobody lingers forever (prevents a wave from hanging)
       if (e.state !== 'dying' && e.spawnT > 110) {
-        this.despawn(e, i);
+        this.despawn(e, i, true);
         continue;
       }
       if (e.state === 'dying') {
@@ -556,7 +564,16 @@ export class Combat {
         }
       } else if (e.state === 'bash') {
         const w = g.walls.get(e.wall);
-        if (!w || w.down) {
+        e.bashT += dt;
+        if (w && !w.down && e.bashT > 40 && !e.fleeing) {
+          // the wall held: give up and slink off empty-handed
+          e.wall = null;
+          e.swingT = -1;
+          e.state = 'flee';
+          e.fleeing = true;
+          e.path = findPath(e.pos.x, e.pos.z, e.home.x, e.home.z);
+          g.overlayText(e.pos, 'Gave up!', 'info', 2 * e.scale);
+        } else if (!w || w.down) {
           e.wall = null;
           e.swingT = -1;
           e.state = e.fleeing ? 'flee' : 'march';
@@ -595,6 +612,7 @@ export class Combat {
         const w = g.walls.block(e.pos, px, pz);
         if (w) {
           e.state = 'bash';
+          e.bashT = 0;
           e.wall = w.def.id;
           e.swingT = -1;
           e.attackT = 0.35;
@@ -607,8 +625,11 @@ export class Combat {
       e.rig.animate(dt, speed01, time);
     }
 
-    // separation
+    // separation (then re-apply the walls so crowds can't shove anyone through a gate)
     const E = this.enemies;
+    const pre = this.sepBuf;
+    pre.length = 0;
+    for (const e of E) pre.push(e.pos.x, e.pos.z);
     for (let a = 0; a < E.length; a++) {
       for (let b = a + 1; b < E.length; b++) {
         const A = E[a].pos;
@@ -624,6 +645,19 @@ export class Combat {
           B.x += (dx / d) * push;
           B.z += (dz / d) * push;
         }
+      }
+    }
+    for (let k = 0; k < E.length; k++) {
+      const e = E[k];
+      if (e.state === 'dying') continue;
+      const w = g.walls.block(e.pos, pre[k * 2], pre[k * 2 + 1]);
+      if (w && e.state !== 'bash') {
+        e.state = 'bash';
+        e.bashT = 0;
+        e.wall = w.def.id;
+        e.swingT = -1;
+        e.attackT = 0.35;
+        e.path = [];
       }
     }
 
@@ -685,13 +719,25 @@ export class Combat {
     g.shake(0.2);
   }
 
-  /** Enemy leaves the map alive (escaped with loot, or timed out). */
-  private despawn(e: Enemy, i: number): void {
+  /**
+   * Enemy leaves the map alive. Only thieves that got away with something
+   * count as escaped; ones that left empty-handed (or timed out, dropping
+   * whatever they held) count as repelled.
+   */
+  private despawn(e: Enemy, i: number, timedOut = false): void {
     const g = this.g;
     g.particles.burst(e.pos.x, 0.6, e.pos.z, { count: 10, color: [0x5a8a3a, 0x3d6b2a], speed: 2, up: 3, size: 0.12 });
-    this.waveEscaped++;
-    this.waveStolen += e.stolen;
-    this.waveLootLost += e.loot.length;
+    if (timedOut) {
+      for (const t of e.loot) g.pickups.spawn(t, e.pos.x, 1, e.pos.z, 1, 3);
+      if (e.stolen > 0) {
+        const chunks = Math.min(10, Math.ceil(e.stolen));
+        for (let k = 0; k < chunks; k++) g.pickups.spawn('coin', e.pos.x, 0.8, e.pos.z, e.stolen / chunks, 3);
+      }
+    } else if (e.loot.length || e.stolen > 0) {
+      this.waveEscaped++;
+      this.waveStolen += e.stolen;
+      this.waveLootLost += e.loot.length;
+    } else this.waveRepelled++;
     e.loot = [];
     e.stolen = 0;
     e.gone = true;

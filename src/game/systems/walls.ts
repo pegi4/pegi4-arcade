@@ -70,13 +70,14 @@ export class Walls {
     const saved = this.g.save.walls[id];
     const hp = typeof saved === 'number' && Number.isFinite(saved) ? clamp(saved, 0, this.maxHp()) : this.maxHp();
     const [cx, cz] = this.at(def, (def.gaps[0][0] + def.gaps[0][1]) / 2);
+    const wasDown = hp <= 0 || !!this.g.save.wallsDown[id];
     const w: Wall = { def, hp, down: false, group: new THREE.Group(), doors: [], stone: false, fall: 0, shake: 0, colliders: [], cx, cz };
     this.list.push(w);
     this.byId.set(id, w);
     this.g.save.walls[id] = hp;
     this.g.scene.add(w.group);
     this.rebuild(w);
-    if (hp <= 0) {
+    if (wasDown) {
       w.down = true;
       w.fall = 1;
       w.group.visible = false;
@@ -211,8 +212,9 @@ export class Walls {
       const before = ((d.axis === 'z' ? pz : px) - d.line) * d.out;
       const now = ((d.axis === 'z' ? pos.z : pos.x) - d.line) * d.out;
       let fix: number | null = null;
-      if (before >= HOLD - 1e-3 && now < HOLD) fix = d.line + d.out * HOLD; // coming in
-      else if (before <= -HOLD + 1e-3 && now > -HOLD) fix = d.line - d.out * HOLD; // breaking out
+      // decide by the side it started on, so anything nudged into the band is still pushed back
+      if (before > 0 && now < HOLD) fix = d.line + d.out * HOLD; // coming in
+      else if (before < 0 && now > -HOLD) fix = d.line - d.out * HOLD; // breaking out
       if (fix === null) continue;
       if (d.axis === 'z') pos.z = fix;
       else pos.x = fix;
@@ -247,6 +249,7 @@ export class Walls {
 
   private collapse(w: Wall): void {
     w.down = true;
+    this.g.save.wallsDown[w.def.id] = true;
     w.fall = 0.001;
     this.setColliders(w, false);
     const g = this.g;
@@ -268,6 +271,7 @@ export class Walls {
     w.shake = 0.4;
     if (w.down && w.hp >= max * 0.3) {
       w.down = false;
+      delete this.g.save.wallsDown[w.def.id];
       w.fall = -1;
       w.group.visible = true;
       w.group.position.y = 0;

@@ -32,6 +32,8 @@ export interface SaveData {
   goal: number;
   /** Wall id -> current HP. */
   walls: Record<string, number>;
+  /** Walls currently smashed (stay down until repaired to 30%). */
+  wallsDown: Record<string, boolean>;
   /** Survives "New Season" (prestige); wiped only by Reset progress. */
   meta: Meta;
 }
@@ -79,6 +81,7 @@ export function defaultSave(): SaveData {
     masonOut: 0,
     goal: 0,
     walls: {},
+    wallsDown: {},
     meta: defaultMeta(),
   };
 }
@@ -105,6 +108,7 @@ export function loadSave(): SaveData {
     if (!merged.towers || typeof merged.towers !== 'object') merged.towers = {};
     if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
     if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
+    if (!merged.wallsDown || typeof merged.wallsDown !== 'object') merged.wallsDown = {};
     for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'goal'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
     }

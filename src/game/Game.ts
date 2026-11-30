@@ -68,6 +68,8 @@ export class Game {
   walls: Walls;
   pads: Pad[] = [];
   private repairPads = new Map<string, Pad>();
+  /** Repair HP still flying towards each wall. */
+  private repairIncoming = new Map<string, number>();
   private friendlies: Array<{ x: number; z: number }> = [];
   private padById = new Map<string, Pad>();
   private ammoPads = new Map<number, Pad>();
@@ -406,7 +408,8 @@ export class Game {
       marketStock: [...s.marketStock, ...this.pend.market],
       towers,
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack, ...w.carrier.inFlight]),
-      dropped: dropped.slice(0, 120),
+      walls: Object.fromEntries(Object.entries(s.walls).map(([id, hp]) => [id, Math.min(this.walls.maxHp(), hp + (this.repairIncoming.get(id) ?? 0))])),
+      dropped: dropped.slice(0, 300),
       waveTimer: this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
     };
     writeSave(snap);
@@ -1208,7 +1211,8 @@ export class Game {
         onPrestige = pad.stay > 0.35;
         continue;
       }
-      if (pad.stay < 0.18) continue;
+      // repair pads need a deliberate stop, so just walking through a gate doesn't spend items
+      if (pad.stay < (pad.kind === 'repair' ? 0.5 : 0.18)) continue;
       pad.acc += dt;
       const interval = Math.max(0.03, 0.11 - pad.stay * 0.025);
       let n = 0;
@@ -1289,14 +1293,18 @@ export class Game {
         return true;
       }
       case 'repair': {
-        const w = this.walls.get(pad.id.slice(7));
-        if (!w || w.hp >= this.walls.maxHp()) return false;
-        // cheapest material first; bricks patch the most
-        const t = c.take(['plank', 'log', 'brick'], from);
+        const id = pad.id.slice(7);
+        const w = this.walls.get(id);
+        const inc = this.repairIncoming.get(id) ?? 0;
+        if (!w || w.hp + inc >= this.walls.maxHp()) return false;
+        // cheapest material first (by priority, not stack position); bricks patch the most
+        const t = c.take(['plank'], from) ?? c.take(['log'], from) ?? c.take(['brick'], from);
         if (!t) return false;
         const amount = WALL_REPAIR[t] ?? 5;
+        this.repairIncoming.set(id, inc + amount);
         const dest = this.walls.nearestPoint(w, from.x, from.z, new THREE.Vector3());
         this.flyers.launch(t, from.clone(), () => dest, () => {
+          this.repairIncoming.set(id, (this.repairIncoming.get(id) ?? amount) - amount);
           this.walls.repair(w, amount);
           this.sfx.drop();
           pad.punch = 1;

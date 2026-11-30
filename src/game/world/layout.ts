@@ -62,10 +62,10 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'tower2', label: 'Catapult', x: -9.4, z: 3.2, cost: { plank: 24, stone: 20 }, kind: 'tower', tower: 'catapult', towerSlot: 2, requires: 'west' },
   { id: 'south', label: 'Pine Ridge', x: 0, z: 10.2, cost: { gold: 450 }, kind: 'zone', requires: 'west' },
   { id: 'tower3', label: 'Catapult', x: 3.1, z: 9.3, cost: { plank: 36, stone: 30 }, kind: 'tower', tower: 'catapult', towerSlot: 3, requires: 'south' },
-  { id: 'wallN', label: 'North Wall', x: 3.4, z: -10.2, cost: { plank: 20, log: 15 }, kind: 'wall', requires: 'north' },
+  { id: 'wallN', label: 'North Wall', x: 2.6, z: -8.6, cost: { plank: 20, log: 15 }, kind: 'wall', requires: 'north' },
   { id: 'wallE', label: 'Bridge Gate', x: 8.9, z: -0.3, cost: { plank: 16, log: 10 }, kind: 'wall', requires: 'quarry' },
-  { id: 'wallW', label: 'West Wall', x: -10.0, z: -6.6, cost: { plank: 24, log: 15 }, kind: 'wall', requires: 'west' },
-  { id: 'wallS', label: 'South Wall', x: -3.4, z: 10.2, cost: { plank: 28, log: 20 }, kind: 'wall', requires: 'south' },
+  { id: 'wallW', label: 'West Wall', x: -9.6, z: -6.6, cost: { plank: 24, log: 15 }, kind: 'wall', requires: 'west' },
+  { id: 'wallS', label: 'South Wall', x: -3.4, z: 9.7, cost: { plank: 28, log: 20 }, kind: 'wall', requires: 'south' },
   { id: 'mason', label: 'Stonemason', x: 29.5, z: -4.7, cost: { gold: 500, plank: 30, stone: 20 }, kind: 'building', requires: 'south' },
   { id: 'monument', label: 'Golden Statue', x: 0, z: 21.6, cost: { gold: 5000, brick: 60, plank: 80 }, kind: 'monument', requires: 'mason' },
 ];
