@@ -194,7 +194,9 @@ export class Dragon {
     this.wave = Math.max(10, wave);
     this.biteT = 0;
     this.burnT = 0;
-    this.maxHp = Math.round((DRAGON.baseHp + this.wave * DRAGON.hpPerWave) * (1 + g.save.upgrades.power * 0.08) * ELDER.hpMul);
+    // tough but beatable in ~2 landings: scaled to the player's own damage (plus tower help)
+    // ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers
+    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20));
     this.hp = this.maxHp;
     this.state = 'arrive';
     this.t = 0;

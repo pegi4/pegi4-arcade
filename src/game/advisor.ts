@@ -115,7 +115,7 @@ Answer the player's question using their game state. Give 3-5 concrete, prioriti
  * from the browser (dangerouslyAllowBrowser is required for that, and the key
  * never leaves this device except to go to Anthropic).
  */
-export async function askClaude(g: Game, question: string, onText: (t: string) => void): Promise<void> {
+export async function askClaude(g: Game, question: string, onText: (t: string) => void, signal?: AbortSignal): Promise<void> {
   const key = getClaudeKey();
   if (!key) throw new Error('Add your Anthropic API key first.');
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
@@ -130,13 +130,14 @@ export async function askClaude(g: Game, question: string, onText: (t: string) =
       fallbacks: 'default',
       system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: `My game state:\n\`\`\`json\n${JSON.stringify(snapshot(g))}\n\`\`\`\n\n${q}` }],
-    });
+    }, { signal });
     for await (const event of stream) {
       if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') onText(event.delta.text);
     }
     const final = await stream.finalMessage();
     if (final.stop_reason === 'refusal') onText('\n\n(Claude declined to answer that one. Try asking differently.)');
   } catch (e) {
+    if (e instanceof Anthropic.APIUserAbortError || signal?.aborted) throw new DOMException('aborted', 'AbortError');
     if (e instanceof Anthropic.AuthenticationError) throw new Error('That API key was rejected. Check it at console.anthropic.com.');
     if (e instanceof Anthropic.RateLimitError) throw new Error('Rate limited: try again in a moment.');
     if (e instanceof Anthropic.APIConnectionError) throw new Error('Could not reach Claude (check your connection).');

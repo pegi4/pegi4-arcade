@@ -63,6 +63,9 @@ export interface Meta {
   achievements: Record<string, number>;
   /** Elder Dragons slain at season's end. */
   elders: number;
+  /** New Season finale: 0 none, 1 running, 2 decided (finaleBonus stars). A reload finishes it. */
+  finaleState: number;
+  finaleBonus: number;
 }
 
 export function defaultPerks(): Record<PerkId, number> {
@@ -70,7 +73,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0 };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0 };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {

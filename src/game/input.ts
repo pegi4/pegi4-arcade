@@ -104,6 +104,9 @@ export class Joystick {
   };
 
   private keydown = (e: KeyboardEvent) => {
+    // typing into a text field (Ask Claude, API key) must never steer the player
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       this.onFirstInput?.();

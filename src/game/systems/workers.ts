@@ -1,11 +1,11 @@
 // Autonomous helpers: lumberjacks chop & deliver logs to the sawmill, miners
 // break rocks for the stonemason, carriers haul planks/bricks to the market.
 import * as THREE from 'three';
-import { WORKER, type WorkerKind } from '../config';
+import { CARRY_TYPES, WORKER, type WorkerKind } from '../config';
 import { Humanoid } from '../entities/humanoid';
 import { BUILDINGS, findPath } from '../world/layout';
 import type { Game } from '../Game';
-import type { ResNode } from './nodes';
+import { isMineral, type NodeKind, type ResNode } from './nodes';
 import { Carrier } from './stack';
 import { FACTORIES, type FactoryDef, type FactoryId } from './factories';
 import { angleLerp, damp } from '../util';
@@ -190,7 +190,7 @@ export class Workers {
           const wantRock = w.kind === 'miner';
           const wantCrystal = w.kind === 'prospector';
           const fac = w.kind === 'digger' ? this.digFactory(w) : null;
-          const wantKind = (k: string) => (fac ? k === fac.node : wantCrystal ? k === 'crystal' : wantRock ? k === 'rock' : k !== 'rock' && k !== 'crystal' && k !== 'ore' && k !== 'obsidian');
+          const wantKind = (k: string) => (fac ? k === fac.node : wantCrystal ? k === 'crystal' : wantRock ? k === 'rock' : !isMineral(k as NodeKind));
           const home = wantRock ? MASON_IN_PILE : wantCrystal ? JEWEL_IN_PILE : fac ? { x: fac.inPad.x, z: fac.inPad.z } : null;
           let best: ResNode | null = null;
           let bd = Infinity;
@@ -291,7 +291,7 @@ export class Workers {
             const it = w.carrier.take([dig.input], this.tmp);
             if (it) g.factories.deposit(dig.id, this.tmp.clone());
             else {
-              const other = w.carrier.take(['plank', 'stone', 'meat', 'brick', 'log', 'crystal', 'gem', 'ore', 'obsidian'], this.tmp);
+              const other = w.carrier.take(CARRY_TYPES, this.tmp);
               if (other) g.pickups.spawn(other, this.tmp.x, this.tmp.y, this.tmp.z);
             }
             break;
@@ -300,7 +300,7 @@ export class Workers {
           const item = w.carrier.take([pros ? 'crystal' : miner ? 'stone' : 'log'], this.tmp);
           if (!item) {
             // anything else: just drop it on the ground
-            const other = w.carrier.take(['plank', 'stone', 'meat', 'brick', 'log', 'crystal', 'gem'], this.tmp);
+            const other = w.carrier.take(CARRY_TYPES, this.tmp);
             if (other) g.pickups.spawn(other, this.tmp.x, this.tmp.y, this.tmp.z);
             break;
           }

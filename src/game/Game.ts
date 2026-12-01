@@ -321,6 +321,7 @@ export class Game {
     this.player.setTractor(s.upgrades.tractor > 0);
     if (s.upgrades.truck > 0) this.player.setTruck(true);
     if (s.upgrades.pet > 0) this.spawnPet(false);
+    if (s.meta.finaleState === 1 || s.meta.finaleState === 2) this.pendingFinale = s.meta.finaleState === 2 ? s.meta.finaleBonus : 0;
     this.hud.set({ achCount: Object.keys(s.meta.achievements).length });
     // a spin that was still turning when the page closed: replay it and pay out
     if (s.meta.wheelPending >= 0) this.wheelPrize = s.meta.wheelPending;
@@ -391,7 +392,16 @@ export class Game {
   // ---------------------------------------------------------------------------
   // lifecycle
 
+  /** Finale interrupted by a reload: finish the season as soon as the game starts. */
+  private pendingFinale: number | null = null;
+
   start(): void {
+    if (this.pendingFinale !== null) {
+      const b = this.pendingFinale;
+      this.pendingFinale = null;
+      this.finishSeason(b);
+      return;
+    }
     if (this.running) return;
     this.running = true;
     this.last = performance.now();
@@ -528,8 +538,15 @@ export class Game {
     this.finale = true;
     this.prestigeDismissed = true;
     this.hud.set({ prestige: null });
+    // committed: a reload from here on finishes the season (no retrying for the bonus)
+    s.meta.finaleState = 1;
+    s.meta.finaleBonus = 0;
+    this.persist();
     this.dragon.spawnElder(s.wave, (slain) => {
       const bonus = slain ? Math.max(1, Math.round(this.prestigeGain() * ELDER.bonusStarFrac)) : 0;
+      s.meta.finaleState = 2;
+      s.meta.finaleBonus = bonus;
+      this.persist();
       if (slain) this.toast(`🌋 +${bonus} bonus stars for slaying the Elder Dragon!`);
       this.celebrate(slain ? 4 : 2);
       // let the moment land, then roll over into the new season
@@ -540,6 +557,17 @@ export class Game {
   /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
   private finishSeason(bonus: number): void {
     const s = this.save;
+    // settle achievements still waiting in the celebration queue (or crossed this very second)
+    for (const a of ACHIEVEMENTS) {
+      if (s.meta.achievements[a.id]) continue;
+      if (this.achQueue.includes(a.id) || a.metric(s) >= a.goal) {
+        s.meta.achievements[a.id] = Date.now();
+        if (a.reward.stars) s.meta.stars += a.reward.stars;
+      }
+    }
+    this.achQueue.length = 0;
+    s.meta.finaleState = 0;
+    s.meta.finaleBonus = 0;
     const gain = this.prestigeGain() + bonus;
     const next = defaultSave();
     next.meta = {
@@ -642,6 +670,9 @@ export class Game {
   }
 
   walkable(x: number, z: number, m = 0.35): boolean {
+    // the lagoon's water is never ground (landings, hoards, pets, treasure goblins)
+    const L = BUILDINGS.lagoon;
+    if ((x - L.x) ** 2 + (z - L.z) ** 2 < (L.r + m) ** 2) return false;
     return this.inOpen(x + m, z) && this.inOpen(x - m, z) && this.inOpen(x, z + m) && this.inOpen(x, z - m);
   }
 
@@ -1512,7 +1543,14 @@ export class Game {
   // ---------------------------------------------------------------------------
   // advisor
 
+  private advisorReq = 0;
+  private advisorAbort: AbortController | null = null;
+
   openAdvisor(open: boolean): void {
+    // closing (or reopening) cancels any answer still streaming: no hidden, billed requests
+    this.advisorAbort?.abort();
+    this.advisorAbort = null;
+    this.advisorReq++;
     if (!open) {
       this.hud.set({ advisor: null });
       return;
@@ -1530,18 +1568,29 @@ export class Game {
     const a = this.hud.state.advisor;
     if (!a || a.busy) return;
     let text = '';
+    const id = ++this.advisorReq;
+    const ac = (this.advisorAbort = new AbortController());
     this.hud.set({ advisor: { ...a, answer: '', busy: true, error: null } });
     try {
-      await askClaude(this, question, (t) => {
-        text += t;
-        const cur = this.hud.state.advisor;
-        if (cur) this.hud.set({ advisor: { ...cur, answer: text } });
-      });
+      await askClaude(
+        this,
+        question,
+        (t) => {
+          if (id !== this.advisorReq) return;
+          text += t;
+          const cur = this.hud.state.advisor;
+          if (cur) this.hud.set({ advisor: { ...cur, answer: text } });
+        },
+        ac.signal,
+      );
       const cur = this.hud.state.advisor;
-      if (cur) this.hud.set({ advisor: { ...cur, busy: false } });
+      if (id === this.advisorReq && cur) this.hud.set({ advisor: { ...cur, busy: false } });
     } catch (e) {
+      if (id !== this.advisorReq || (e instanceof DOMException && e.name === 'AbortError')) return;
       const cur = this.hud.state.advisor;
       if (cur) this.hud.set({ advisor: { ...cur, busy: false, error: e instanceof Error ? e.message : String(e) } });
+    } finally {
+      if (this.advisorAbort === ac) this.advisorAbort = null;
     }
   }
 
