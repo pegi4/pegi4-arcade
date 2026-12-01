@@ -16,7 +16,7 @@ Built with **React + TypeScript + Vite + Three.js**: physically based glossy mat
 
 - **Local dev:** `npm install && npm run dev -- --host`, then open the printed URL on your phone.
 - **Deploy to the tailnet:** `./deploy/deploy-local.sh` (nginx container on port 8091).
-- **Deploy to GitHub Pages:** run `../deploy/deploy-pages.sh` from the repo root (builds every game and the hub, then pushes to `gh-pages`). Live at https://pegi4.github.io/swarm-surge/.
+- **Deploy to GitHub Pages:** run `../deploy/deploy-pages.sh` from the repo root (builds every game and the hub, then pushes to `gh-pages`). Live at https://pegi4.github.io/pegi4-arcade/swarm-surge/.
 
 ## How it plays
 

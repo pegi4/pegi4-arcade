@@ -1,11 +1,11 @@
 # pegi4 Arcade
 
-All of my games in one repo, published together at **https://pegi4.github.io/**: open the page, pick a game, play. No install; it works on phones and desktops.
+All of my games in one repo, published together at **https://pegi4.github.io/pegi4-arcade/**: open the page, pick a game, play. No install; it works on phones and desktops.
 
 | Game | Play | What it is |
 | --- | --- | --- |
-| [Back Stack](back-stack/) | https://pegi4.github.io/back-stack/ | Cozy 3D isometric idle stacker: chop, mine, stack loot on your back, grow a kingdom, fight goblins and dragons. Also on Android ([APK](https://github.com/pegi4/pegi4.github.io/releases/tag/back-stack-apk)). |
-| [Swarm Surge](swarm-surge/) | https://pegi4.github.io/swarm-surge/ | 3D crowd-runner: multiply your robot army through math gates, crush hordes, beat the boss. |
+| [Back Stack](back-stack/) | https://pegi4.github.io/pegi4-arcade/back-stack/ | Cozy 3D isometric idle stacker: chop, mine, stack loot on your back, grow a kingdom, fight goblins and dragons. Also on Android ([APK](https://github.com/pegi4/pegi4-arcade/releases/tag/back-stack-apk)). |
+| [Swarm Surge](swarm-surge/) | https://pegi4.github.io/pegi4-arcade/swarm-surge/ | 3D crowd-runner: multiply your robot army through math gates, crush hordes, beat the boss. |
 
 ## Layout
 

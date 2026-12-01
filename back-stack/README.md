@@ -6,9 +6,9 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 
 ## Play
 
-- **Online:** **https://pegi4.github.io/back-stack/** (all games: https://pegi4.github.io/). Works on any phone or desktop, no install. Publish with `../deploy/deploy-pages.sh` from the repo root, which builds every game and the hub page.
+- **Online:** **https://pegi4.github.io/pegi4-arcade/back-stack/** (all games: https://pegi4.github.io/pegi4-arcade/). Works on any phone or desktop, no install. Publish with `../deploy/deploy-pages.sh` from the repo root, which builds every game and the hub page.
 - **Local dev:** `npm install && npm run dev -- --host`, then open the printed URL on your phone.
-- **Android APK:** grab `back-stack.apk` from the [back-stack-apk release](https://github.com/pegi4/pegi4.github.io/releases/tag/back-stack-apk). To build it yourself, run `npm run sync`, then `cd android && ./gradlew assembleDebug` (needs JDK 21 and the Android SDK).
+- **Android APK:** grab `back-stack.apk` from the [back-stack-apk release](https://github.com/pegi4/pegi4-arcade/releases/tag/back-stack-apk). To build it yourself, run `npm run sync`, then `cd android && ./gradlew assembleDebug` (needs JDK 21 and the Android SDK).
 - **CI:** `ci/android-apk.yml` is a ready-made GitHub Actions workflow that builds the APK on every push. Move it to `.github/workflows/` to turn it on. Pushing workflow files needs a token with the `workflow` scope.
 
 ## Controls
