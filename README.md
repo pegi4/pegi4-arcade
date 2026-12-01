@@ -32,6 +32,7 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 - **More upgrades:** Better Prices, Crew Training (faster, stronger helpers that carry more), Stonemason speed and capacity, and higher level caps on everything else.
 - **Goals:** a goal card under the top bar always shows the next goal and its gold reward. Once the story goals are done, endless goals keep scaling.
 - **Golden Statue and New Season:** build the statue in Pine Ridge, then stand on the star pad to start a New Season. The camp resets, but you keep **stars**. Each star gives +25% gold from sales, +4% move speed (up to +40%) and +60 starting gold. The more gold you earn in a season, the more stars it awards.
+- **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 
 Progress auto-saves to `localStorage`.
 

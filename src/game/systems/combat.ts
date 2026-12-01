@@ -440,6 +440,7 @@ export class Combat {
       g.sfx.jackpot();
       g.shake(0.6);
       g.toast(`💰 JACKPOT! Treasure Goblin dropped ${gold.toLocaleString('en-US')} gold`);
+      g.celebrate(2);
       g.particles.burst(e.pos.x, 1.4, e.pos.z, { count: 70, color: [0xffc93c, 0xffe27a, 0xffffff, 0x9ad04a], speed: 8, up: 10, size: 0.17, life: 1.5, gravity: 10 });
       return;
     }
@@ -454,6 +455,7 @@ export class Combat {
       g.shake(0.7);
       g.sfx.unlock2();
       g.toast(`The Goblin King is defeated! +${coins * each} gold dropped`);
+      g.celebrate(3);
       g.particles.burst(e.pos.x, 1.5, e.pos.z, { count: 60, color: [0xffc93c, 0xffe27a, 0xffffff, 0x6b2a8a], speed: 7, up: 9, size: 0.17, life: 1.4, gravity: 10 });
       for (let i = 0; i < 3; i++) g.pickups.spawn('meat', e.pos.x, 0.8, e.pos.z, 1, 2.5);
     }
@@ -530,6 +532,7 @@ export class Combat {
         } else {
           g.toast(`Wave ${s.wave} cleared! Bonus chest +${bonus} gold at the campfire`);
           g.sfx.unlock2();
+          g.celebrate(s.wave % 10 === 0 ? 3 : 1);
         }
       }
     }

@@ -172,6 +172,28 @@ export class Sfx {
     }
   }
 
+  /** Firework rocket: rising whistle + hiss. */
+  fwLaunch(): void {
+    if (!this.ok('fwl', 0.06)) return;
+    const f = 500 + Math.random() * 300;
+    this.tone(f, 0.95, 'sine', 0.035, f * 3.2, 0, 0.05);
+    this.noise(0.5, 0.06, 'highpass', 3000, 0.7, 0, 7000);
+  }
+
+  /** Firework burst: deep thump + rolling noise (+ crackle tail). */
+  fwBoom(crackle: boolean): void {
+    if (!this.ok('fwb', 0.05)) return;
+    this.tone(70 + Math.random() * 30, 0.7, 'sine', 0.45, 32);
+    this.noise(1.1, 0.42, 'lowpass', 1800, 0.8, 0, 160);
+    this.noise(0.25, 0.18, 'highpass', 2500, 0.7);
+    if (crackle) for (let i = 0; i < 14; i++) this.noise(0.03, 0.12, 'highpass', 4000 + Math.random() * 3000, 1, 0.55 + Math.random() * 0.8);
+  }
+
+  fwCrackle(): void {
+    if (!this.ok('fwc', 0.025)) return;
+    this.noise(0.035, 0.1, 'highpass', 4500 + Math.random() * 3000, 1);
+  }
+
   /** Combo tick, pitch climbs with the combo level. */
   combo(level: number): void {
     if (!this.ok('combo', 0.08)) return;

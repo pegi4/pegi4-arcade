@@ -28,6 +28,7 @@ import { Sfx } from './audio';
 import { Joystick } from './input';
 import { ItemRenderer } from './fx/items';
 import { Particles } from './fx/particles';
+import { Fireworks } from './fx/fireworks';
 import { Overlay } from './fx/overlay';
 import { World } from './world/World';
 import { Nodes, type ResNode } from './systems/nodes';
@@ -47,11 +48,21 @@ import type { IconKind } from './fx/icons';
 
 const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', gold: 'gold' };
 
+const DUSK_SKY = new THREE.Color(0x1b1745);
+const DUSK_FOG = new THREE.Color(0x2b2558);
+const HEMI_DAY = new THREE.Color(0xdff4ff);
+const HEMI_DUSK = new THREE.Color(0x8f86ff);
+
 export class Game {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
   sun: THREE.DirectionalLight;
+  hemi: THREE.HemisphereLight;
+  fireworks: Fireworks;
+  private skyCol = new THREE.Color(COLORS.sky);
+  private fogCol = new THREE.Color(COLORS.fog);
+  private duskApplied = -1;
   save: SaveData;
   sfx = new Sfx();
   joystick: Joystick;
@@ -138,8 +149,8 @@ export class Game {
     this.scene.fog = new THREE.Fog(COLORS.fog, 34, 80);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 200);
 
-    const hemi = new THREE.HemisphereLight(0xdff4ff, 0x7fb24f, 1.35);
-    this.scene.add(hemi);
+    this.hemi = new THREE.HemisphereLight(0xdff4ff, 0x7fb24f, 1.35);
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d0, 2.7);
     this.sun.castShadow = true;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
@@ -161,6 +172,7 @@ export class Game {
 
     this.items = new ItemRenderer(this.scene);
     this.particles = new Particles(this.scene);
+    this.fireworks = new Fireworks(this.scene, this.sfx);
     this.overlay = new Overlay(container);
     this.world = new World(this.scene);
     this.nodes = new Nodes(this.scene);
@@ -189,6 +201,17 @@ export class Game {
 
     this.buildPads();
     this.applySave();
+    try {
+      if (sessionStorage.getItem('bs-new-season')) {
+        sessionStorage.removeItem('bs-new-season');
+        this.addTimer(1.2, () => {
+          this.toast(`Season ${this.save.meta.seasons + 1} begins! ⭐ x${this.save.meta.stars}`);
+          this.celebrate(4);
+        });
+      }
+    } catch {
+      /* ignore */
+    }
 
     this.joystick = new Joystick(container);
     this.joystick.onFirstInput = () => this.sfx.unlock();
@@ -375,6 +398,7 @@ export class Game {
       this.baseDist = 23;
     }
     this.camera.updateProjectionMatrix();
+    this.fireworks.setViewport(h * this.renderer.getPixelRatio(), this.camera.fov);
     this.overlay.resize(w, h);
   };
 
@@ -459,6 +483,11 @@ export class Game {
     this.leaving = true;
     this.stop();
     writeSave(next);
+    try {
+      sessionStorage.setItem('bs-new-season', '1');
+    } catch {
+      /* ignore */
+    }
     window.removeEventListener('pagehide', this.persist);
     document.removeEventListener('visibilitychange', this.onVisibility);
     location.reload();
@@ -675,6 +704,7 @@ export class Game {
       this.overlay.text(this.tmp.set(n.x, 3.2, n.z), `GOLDEN! +${gold}`, 'big');
       this.sfx.jackpot();
       if (near) this.shake(0.55);
+      if (near) this.celebrate(1);
       this.particles.burst(n.x, 1.6, n.z, { count: 60, color: [0xffc93c, 0xffe27a, 0xffffff, 0xff9f1c], speed: 7, up: 10, size: 0.17, life: 1.4, gravity: 10 });
     }
     // reserve stack space right away so the chopper doesn't over-commit
@@ -911,6 +941,7 @@ export class Game {
       this.shake(0.45);
       this.particles.burst(u.x, 1, u.z, { count: 60, color: [0xff6f61, 0xffe14a, 0x7ae582, 0x6ec6ff, 0xffffff, 0xb18cff], speed: 7, up: 9, size: 0.16, life: 1.4, gravity: 10 });
       this.toast(`${u.label} unlocked!`);
+      this.celebrate(u.kind === 'monument' ? 4 : u.kind === 'zone' || u.kind === 'building' ? 2 : 1);
       this.refreshUnlockPads(true);
       this.persist();
     }
@@ -1025,6 +1056,10 @@ export class Game {
     this.applyUpgrades();
     if (id === 'walls') this.walls.onUpgrade(prevWallHp);
     this.sfx.upgrade();
+    if (u[id] >= UPGRADE_MAX[id]) {
+      this.toast(`MAXED OUT! ${id[0].toUpperCase() + id.slice(1)} is fully upgraded`);
+      this.celebrate(2);
+    }
     const p = this.player.pos;
     this.particles.burst(p.x, 1.2, p.z, { count: 30, color: [0x6ec6ff, 0xffffff, 0xffe14a], speed: 4, up: 7, size: 0.13 });
     this.player.rig.squash = 1;
@@ -1077,6 +1112,8 @@ export class Game {
     this.pickups.update(dt, this.items, this.time);
     this.items.end();
     this.particles.update(dt);
+    this.fireworks.update(dt);
+    this.applyDusk();
     this.updateTimers(dt);
     this.flushTally(dt);
 
@@ -1225,6 +1262,27 @@ export class Game {
     return 3;
   }
 
+  /** Fireworks over the camp. power 1 = a few pops … 4 = grand finale. */
+  celebrate(power: number): void {
+    const f = this.focus;
+    this.fireworks.show(f.x, f.z, CAMERA_YAW, power);
+  }
+
+  /** Big shows dim the sky so the fireworks glow; each burst flashes the scene. */
+  private applyDusk(): void {
+    const d = this.fireworks.dusk;
+    const fl = this.fireworks.flash;
+    const key = d * 1000 + fl;
+    if (key === this.duskApplied) return;
+    this.duskApplied = key;
+    this.hemi.intensity = 1.35 * (1 - 0.62 * d) + fl * 0.7 * d;
+    this.hemi.color.copy(HEMI_DAY).lerp(HEMI_DUSK, d);
+    this.sun.intensity = 2.7 * (1 - 0.88 * d);
+    this.renderer.toneMappingExposure = 1.05 * (1 - 0.3 * d);
+    (this.scene.background as THREE.Color).copy(this.skyCol).lerp(DUSK_SKY, d);
+    (this.scene.fog as THREE.Fog).color.copy(this.fogCol).lerp(DUSK_FOG, d);
+  }
+
   private chargeFrenzy(): void {
     this.lastStrikeT = this.time;
     if (this.frenzyT > 0) return;
@@ -1237,6 +1295,7 @@ export class Game {
       const p = this.player.pos;
       this.overlayText(p, 'FRENZY!', 'big', 3.4);
       this.particles.burst(p.x, 1.2, p.z, { count: 50, color: [0xffd23f, 0xffffff, 0xff9f1c, 0xff6f61], speed: 7, up: 8, size: 0.15, life: 1.1, gravity: 8 });
+      this.celebrate(1);
     }
   }
 
@@ -1298,6 +1357,7 @@ export class Game {
       const p = this.player.pos;
       this.overlayText(p, `COMBO x${mult}!`, 'big', 3.4 + this.player.carrier.totalHeight() * 0.4);
       this.sfx.combo(level);
+      if (mult >= 3 && this.comboN % 24 === 0) this.celebrate(1);
       this.particles.burst(p.x, 1.6, p.z, { count: 16, color: [0xffd23f, 0xffffff, 0x7ae582], speed: 4, up: 5, size: 0.12, life: 0.7 });
     }
   }
@@ -1325,6 +1385,7 @@ export class Game {
     this.sfx.jackpot();
     this.shake(0.5);
     this.overlayText(p, `+${Math.round(o.gold).toLocaleString('en-US')}`, 'big', 3.2);
+    this.celebrate(o.gold >= 1000 ? 3 : 2);
     for (let i = 0; i < 4; i++) {
       this.addTimer(i * 0.15, () => this.particles.burst(p.x, 2, p.z, { count: 30, color: [0xffc93c, 0xffe27a, 0xffffff], speed: 6, up: 10, size: 0.16, life: 1.4, gravity: 12 }));
     }
@@ -1790,6 +1851,7 @@ export class Game {
       this.addGold(goal.reward, this.player.pos, true);
       this.sfx.unlock2();
       this.toast(`Goal complete: ${goal.text}! +${goal.reward} gold`);
+      this.celebrate(1);
       this.particles.burst(this.player.pos.x, 1.5, this.player.pos.z, { count: 40, color: [0xffd23f, 0xffffff, 0x7ae582, 0x6ec6ff], speed: 6, up: 8, size: 0.14, life: 1.2, gravity: 10 });
     }
     const next = goalAt(s.goal);
@@ -1834,6 +1896,7 @@ export class Game {
     golden: () => (this.goldenT = 0),
     treasure: () => this.combat.spawnTreasure(),
     offline: (sec: number) => this.grantOffline(sec),
+    fireworks: (power = 3) => this.celebrate(power),
     hurtWalls: (n: number) => {
       for (const w of this.walls.list) this.walls.damage(w, n, new THREE.Vector3(w.cx, 1, w.cz));
     },
