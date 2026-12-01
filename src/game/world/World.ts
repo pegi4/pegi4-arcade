@@ -37,6 +37,10 @@ interface Anim {
   done?: () => void;
 }
 
+/** Depth and centre of the ground / river planes (z −112 … 88). */
+const GROUND_D = 200;
+const GROUND_Z = -12;
+
 export class World {
   group = new THREE.Group();
   platforms = new Map<ZoneId, THREE.Group>();
@@ -63,22 +67,23 @@ export class World {
     const rnd = mulberry32(99);
 
     // --- wild ground (both banks) -------------------------------------------
-    const west = new THREE.Mesh(grassPlane(RIVER.x0 + 80, 150, 60, COLORS.wild, 0.12, 4), MAT.std);
-    west.position.set((RIVER.x0 - 80) / 2, -0.3, 0);
+    // ground reaches well past the farthest regions (Frostpeak z -62, Ember x 74)
+    const west = new THREE.Mesh(grassPlane(RIVER.x0 + 80, GROUND_D, 60, COLORS.wild, 0.12, 4), MAT.std);
+    west.position.set((RIVER.x0 - 80) / 2, -0.3, GROUND_Z);
     west.receiveShadow = true;
-    const eastW = 90 - RIVER.x1;
-    const east = new THREE.Mesh(grassPlane(eastW, 150, 40, COLORS.wild, 0.12, 5), MAT.std);
-    east.position.set(RIVER.x1 + eastW / 2, -0.3, 0);
+    const eastW = 112 - RIVER.x1;
+    const east = new THREE.Mesh(grassPlane(eastW, GROUND_D, 48, COLORS.wild, 0.12, 5), MAT.std);
+    east.position.set(RIVER.x1 + eastW / 2, -0.3, GROUND_Z);
     east.receiveShadow = true;
     this.group.add(west, east);
 
     // --- river ------------------------------------------------------------------
-    const bed = new THREE.Mesh(grassPlane(RIVER.x1 - RIVER.x0 + 0.4, 150, 4, 0x3d8f86, 0.1, 6), MAT.std);
-    bed.position.set((RIVER.x0 + RIVER.x1) / 2, -1.0, 0);
+    const bed = new THREE.Mesh(grassPlane(RIVER.x1 - RIVER.x0 + 0.4, GROUND_D, 4, 0x3d8f86, 0.1, 6), MAT.std);
+    bed.position.set((RIVER.x0 + RIVER.x1) / 2, -1.0, GROUND_Z);
     this.group.add(bed);
     for (const [x, side] of [[RIVER.x0, 1], [RIVER.x1, -1]] as const) {
-      const bank = new THREE.Mesh(paint(new THREE.BoxGeometry(0.6, 0.8, 150, 1, 1, 30), COLORS.dirt, 0.15, 7), MAT.std);
-      bank.position.set(x - side * 0.3 + side * 0.3, -0.7, 0);
+      const bank = new THREE.Mesh(paint(new THREE.BoxGeometry(0.6, 0.8, GROUND_D, 1, 1, 40), COLORS.dirt, 0.15, 7), MAT.std);
+      bank.position.set(x - side * 0.3 + side * 0.3, -0.7, GROUND_Z);
       bank.receiveShadow = true;
       this.group.add(bank);
     }
@@ -102,10 +107,10 @@ export class World {
           #include <fog_fragment>`,
         );
     };
-    const wg = new THREE.PlaneGeometry(RIVER.x1 - RIVER.x0, 150, 12, 120);
+    const wg = new THREE.PlaneGeometry(RIVER.x1 - RIVER.x0, GROUND_D, 12, 160);
     wg.rotateX(-Math.PI / 2);
     this.water = new THREE.Mesh(wg, this.waterMat);
-    this.water.position.set((RIVER.x0 + RIVER.x1) / 2, -0.55, 0);
+    this.water.position.set((RIVER.x0 + RIVER.x1) / 2, -0.55, GROUND_Z);
     this.water.receiveShadow = true;
     this.group.add(this.water);
 
@@ -298,8 +303,8 @@ export class World {
       b.push(p);
     };
     const step = 2.7;
-    for (let x = -66; x <= 76; x += step) {
-      for (let z = -64; z <= 64; z += step) {
+    for (let x = -66; x <= 98; x += step) {
+      for (let z = -88; z <= 64; z += step) {
         const px = x + (rnd() - 0.5) * step * 0.9;
         const pz = z + (rnd() - 0.5) * step * 0.9;
         if (px > RIVER.x0 - 0.8 && px < RIVER.x1 + 0.8) continue;

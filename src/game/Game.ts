@@ -309,8 +309,12 @@ export class Game {
     s.dropped = [];
     // player
     if (this.walkable(s.px, s.pz)) this.player.pos.set(s.px, 0, s.pz);
-    this.player.carrier.setStack(s.stack.filter((t) => t in ITEM_HEIGHT).slice(0, 200));
+    // capacity first (truck + tractor + levels), then the stack; anything beyond it drops nearby, never vanishes
     this.applyUpgrades();
+    const stk = s.stack.filter((t) => t in ITEM_HEIGHT);
+    const cap = this.player.carrier.capacity;
+    this.player.carrier.setStack(stk.slice(0, cap));
+    for (const t of stk.slice(cap)) this.pickups.spawn(t, this.player.pos.x + (Math.random() - 0.5) * 2, 0.6, this.player.pos.z + (Math.random() - 0.5) * 2, 1, 2);
     this.player.setTractor(s.upgrades.tractor > 0);
     if (s.upgrades.truck > 0) this.player.setTruck(true);
     if (s.upgrades.pet > 0) this.spawnPet(false);
@@ -2171,7 +2175,9 @@ export class Game {
       if (c.countOf(f.input) > 0) return { x: f.inPad.x, z: f.inPad.z, hint: `Bring ${f.input} to the ${f.label}` };
       if (this.factories.slot(f.id).out >= 6 && c.free > 0) return { x: f.outPad.x, z: f.outPad.z, hint: `${f.output === 'goldbar' ? 'Gold bars' : 'Runes'} are ready: grab them` };
     }
-    if (c.countOf('goldbar') + c.countOf('rune') > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💰 Sell them at the market!' };
+    // gold bars still pay for the next unlocks: only suggest selling them when nothing needs them
+    const needBar = UNLOCKS.some((u) => !s.unlocks[u.id]?.done && (!u.requires || s.unlocks[u.requires]?.done) && (this.unlockRemaining(u).goldbar ?? 0) > 0);
+    if (c.countOf('rune') + (needBar ? 0 : c.countOf('goldbar')) > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💰 Sell them at the market!' };
     for (const id of ['mason', 'monument', 'caverns', 'jeweler', 'meadow', 'frost', 'smelter', 'ember', 'runeforge']) {
       const u = UNLOCK_BY_ID[id];
       if (s.unlocks[id]?.done || !(u.requires && s.unlocks[u.requires]?.done)) continue;

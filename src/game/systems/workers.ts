@@ -103,13 +103,22 @@ export class Workers {
   /** The factory a digger works for (split evenly between built ones). */
   private digFactory(w: Worker): FactoryDef | null {
     const built = FACTORIES.filter((f) => this.g.factories.built.has(f.id));
-    return built.length ? built[w.id % built.length] : null;
+    if (!built.length) return null;
+    // split by position among diggers (hire order), not the global worker id
+    const idx = this.list.filter((o) => o.kind === 'digger').indexOf(w);
+    return built[Math.max(0, idx) % built.length];
+  }
+
+  /** Factory that accepts what this digger is already carrying (after a reassignment). */
+  private carriedFactory(w: Worker): FactoryDef | null {
+    for (const f of FACTORIES) if (this.g.factories.built.has(f.id) && w.carrier.countOf(f.input) > 0) return f;
+    return null;
   }
 
   /** Where a harvester drops its haul: sawmill for logs, stonemason for stones. */
   private dropSpot(w: Worker): { x: number; z: number } {
     if (w.kind === 'digger') {
-      const f = this.digFactory(w);
+      const f = this.carriedFactory(w) ?? this.digFactory(w);
       if (f) return { x: f.inPad.x - 0.2, z: f.inPad.z + 1.6 };
     }
     if (w.kind === 'prospector') return { x: JEWEL_IN_PILE.x + 0.2, z: JEWEL_IN_PILE.z + 2.6 };
@@ -168,7 +177,10 @@ export class Workers {
             w.timer = 2;
             break;
           }
-          if (w.carrier.free < 2 && w.carrier.count > 0) {
+          // reassigned digger still holding the other factory's input: drop it off there first
+          const held = w.kind === 'digger' ? this.carriedFactory(w) : null;
+          const mismatch = !!held && held !== this.digFactory(w);
+          if ((w.carrier.free < 2 || mismatch) && w.carrier.count > 0) {
             if (w.carrier.incoming > 0) break; // let in-flight logs land first
             w.state = 'deliver';
             const d = this.dropSpot(w);
@@ -264,7 +276,7 @@ export class Workers {
         case 'unload': {
           const miner = w.kind === 'miner';
           const pros = w.kind === 'prospector';
-          const dig = w.kind === 'digger' ? this.digFactory(w) : null;
+          const dig = w.kind === 'digger' ? (this.carriedFactory(w) ?? this.digFactory(w)) : null;
           const pile = dig ? { x: dig.inPad.x, z: dig.b.z + 2.4 } : pros ? JEWEL_IN_PILE : miner ? MASON_IN_PILE : SAW_IN_PILE;
           w.yaw = angleLerp(w.yaw, Math.atan2(pile.x - w.pos.x, pile.z - w.pos.z), damp(10, dt));
           w.timer -= dt;
@@ -358,7 +370,7 @@ export class Workers {
         }
       }
       // harvesters vacuum up loose logs / stones nearby
-      if (w.harvester && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, w.kind === 'digger' ? ['ore', 'obsidian'] : [w.kind === 'prospector' ? 'crystal' : w.kind === 'miner' ? 'stone' : 'log']);
+      if (w.harvester && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, w.kind === 'digger' ? [this.digFactory(w)?.input ?? 'ore'] : [w.kind === 'prospector' ? 'crystal' : w.kind === 'miner' ? 'stone' : 'log']);
 
       // stuck detection while walking: re-path
       if (w.speed01 > 0) {
