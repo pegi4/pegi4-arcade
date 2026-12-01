@@ -7,6 +7,7 @@ import {
   COLORS,
   HIRE_ORDER,
   MASTERY,
+  ELDER,
   PERKS,
   PET,
   WHEEL,
@@ -51,11 +52,13 @@ import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId }
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { HudStore, type HudUpgrade, type HudWall, type SaveData, clearSave, defaultSave, defaultUpgrades, loadSave, writeSave } from './state';
 import { goalAt } from './goals';
+import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID } from './achievements';
+import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
 import { occludeUniforms, windUniform } from './world/meshes';
 import { angleLerp, clamp, damp } from './util';
 import type { IconKind } from './fx/icons';
 
-const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', crystal: 'crystal', gem: 'gem', ore: 'ore', goldbar: 'goldbar', obsidian: 'obsidian', rune: 'rune', gold: 'gold' };
+const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', crystal: 'crystal', gem: 'gem', ore: 'ore', goldbar: 'goldbar', obsidian: 'obsidian', rune: 'rune', pearl: 'pearl', fish: 'fish', gold: 'gold' };
 
 const DUSK_SKY = new THREE.Color(0x1b1745);
 const DUSK_FOG = new THREE.Color(0x2b2558);
@@ -318,6 +321,7 @@ export class Game {
     this.player.setTractor(s.upgrades.tractor > 0);
     if (s.upgrades.truck > 0) this.player.setTruck(true);
     if (s.upgrades.pet > 0) this.spawnPet(false);
+    this.hud.set({ achCount: Object.keys(s.meta.achievements).length });
     // a spin that was still turning when the page closed: replay it and pay out
     if (s.meta.wheelPending >= 0) this.wheelPrize = s.meta.wheelPending;
     if (s.goal < 0) {
@@ -514,11 +518,29 @@ export class Game {
     return starsForSeason(this.save.stats.earned);
   }
 
-  /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
+  /** The Elder Dragon finale is raging (the season ends when it's over). */
+  finale = false;
+
+  /** "Start New Season": first the Elder Dragon attacks the town, then the reset. */
   prestige(): void {
     const s = this.save;
-    if (!s.unlocks.monument?.done) return;
-    const gain = this.prestigeGain();
+    if (!s.unlocks.monument?.done || this.finale) return;
+    this.finale = true;
+    this.prestigeDismissed = true;
+    this.hud.set({ prestige: null });
+    this.dragon.spawnElder(s.wave, (slain) => {
+      const bonus = slain ? Math.max(1, Math.round(this.prestigeGain() * ELDER.bonusStarFrac)) : 0;
+      if (slain) this.toast(`🌋 +${bonus} bonus stars for slaying the Elder Dragon!`);
+      this.celebrate(slain ? 4 : 2);
+      // let the moment land, then roll over into the new season
+      this.addTimer(slain ? 4.5 : 3, () => this.finishSeason(bonus));
+    });
+  }
+
+  /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
+  private finishSeason(bonus: number): void {
+    const s = this.save;
+    const gain = this.prestigeGain() + bonus;
     const next = defaultSave();
     next.meta = {
       ...s.meta,
@@ -752,7 +774,10 @@ export class Game {
     // felling something gives the FRENZY meter an extra kick
     if (byPlayer) this.chargeFrenzy();
     const yields = n.yields * (golden ? 4 : 1) * (byPlayer && this.frenzyT > 0 ? 2 : 1);
+    if (type === 'pearl') this.save.stats.pearls += yields;
+    else if (type === 'fish') this.save.stats.fish += yields;
     if (golden) {
+      this.save.stats.golden++;
       n.golden = false;
       n.dirty = true;
       const gold = Math.round((30 + this.save.wave * 12) * this.valueMul * (1 + this.perk('golden') * 0.35));
@@ -926,7 +951,7 @@ export class Game {
   // ---------------------------------------------------------------------------
   // unlocks
 
-  private unlockRemaining(u: UnlockDef): Record<string, number> {
+  unlockRemaining(u: UnlockDef): Record<string, number> {
     const paid = this.save.unlocks[u.id]?.paid ?? {};
     const out: Record<string, number> = {};
     for (const [k, v] of Object.entries(u.cost)) out[k] = Math.max(0, (v ?? 0) - (paid[k] ?? 0));
@@ -1240,6 +1265,7 @@ export class Game {
     this.workers.update(dt, this.time);
     this.combat.update(dt, this.time);
     this.dragon.update(dt, this.time);
+    this.updateAchievements(dt);
     this.pet?.update(dt, this.time);
     const fr = this.friendlies;
     fr.length = 0;
@@ -1417,11 +1443,111 @@ export class Game {
   /** 15% chance (30% in FRENZY) of a 3x critical strike, with fanfare. */
   private critRoll(at: THREE.Vector3): number {
     if (Math.random() >= (this.frenzyT > 0 ? 0.3 : 0.15)) return 1;
+    this.save.stats.crits++;
     this.sfx.crit();
     this.shake(0.28);
     this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', 'big');
     this.particles.burst(at.x, 1.2, at.z, { count: 14, color: [0xffffff, 0xffe14a, 0xff9f1c], speed: 6, up: 4, size: 0.12, life: 0.5 });
     return 3;
+  }
+
+  // ---------------------------------------------------------------------------
+  // achievements
+
+  private achT = 2;
+  private achQueue: string[] = [];
+  private achGap = 0;
+  achOpen = false;
+
+  private updateAchievements(dt: number): void {
+    const s = this.save;
+    this.achT -= dt;
+    if (this.achT <= 0) {
+      this.achT = 1;
+      for (const a of ACHIEVEMENTS) {
+        if (s.meta.achievements[a.id] || this.achQueue.includes(a.id)) continue;
+        if (a.metric(s) >= a.goal) this.achQueue.push(a.id);
+      }
+      if (this.achOpen) this.hud.set({ achievements: this.achievementState() });
+    }
+    // one celebration at a time so a flood of unlocks still reads well
+    this.achGap -= dt;
+    if (this.achGap <= 0 && this.achQueue.length) {
+      this.achGap = 1.6;
+      this.grantAchievement(this.achQueue.shift()!);
+    }
+  }
+
+  private grantAchievement(id: string): void {
+    const a = ACHIEVEMENT_BY_ID[id];
+    const m = this.save.meta;
+    if (!a || m.achievements[id]) return;
+    m.achievements[id] = Date.now();
+    const parts: string[] = [];
+    if (a.reward.gold) {
+      const g = Math.round(a.reward.gold * (1 + m.seasons * 0.25));
+      this.addGold(g, this.player.pos, true);
+      parts.push(`+${g.toLocaleString('en-US')} gold`);
+    }
+    if (a.reward.stars) {
+      m.stars += a.reward.stars;
+      parts.push(`+${a.reward.stars} ⭐`);
+    }
+    this.toast(`🏆 ${a.icon} ${a.name}! ${parts.join(' ')}`);
+    this.sfx.jackpot();
+    this.sfx.unlock2();
+    this.celebrate(a.reward.stars ? 3 : 2);
+    this.hud.set({ achCount: Object.keys(m.achievements).length });
+    this.persist();
+  }
+
+  achievementState() {
+    const s = this.save;
+    return ACHIEVEMENTS.map((a) => {
+      const doneAt = s.meta.achievements[a.id];
+      return { id: a.id, name: a.name, desc: a.desc, icon: a.icon, have: Math.min(a.goal, Math.floor(a.metric(s))), goal: a.goal, done: !!doneAt, gold: a.reward.gold ? Math.round(a.reward.gold * (1 + s.meta.seasons * 0.25)) : 0, stars: a.reward.stars ?? 0 };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // advisor
+
+  openAdvisor(open: boolean): void {
+    if (!open) {
+      this.hud.set({ advisor: null });
+      return;
+    }
+    this.hud.set({ advisor: { tips: localTips(this), hasKey: !!getClaudeKey(), answer: '', busy: false, error: null } });
+  }
+
+  saveClaudeKey(k: string): void {
+    setClaudeKey(k);
+    const a = this.hud.state.advisor;
+    if (a) this.hud.set({ advisor: { ...a, hasKey: !!getClaudeKey(), error: null } });
+  }
+
+  async askAdvisor(question: string): Promise<void> {
+    const a = this.hud.state.advisor;
+    if (!a || a.busy) return;
+    let text = '';
+    this.hud.set({ advisor: { ...a, answer: '', busy: true, error: null } });
+    try {
+      await askClaude(this, question, (t) => {
+        text += t;
+        const cur = this.hud.state.advisor;
+        if (cur) this.hud.set({ advisor: { ...cur, answer: text } });
+      });
+      const cur = this.hud.state.advisor;
+      if (cur) this.hud.set({ advisor: { ...cur, busy: false } });
+    } catch (e) {
+      const cur = this.hud.state.advisor;
+      if (cur) this.hud.set({ advisor: { ...cur, busy: false, error: e instanceof Error ? e.message : String(e) } });
+    }
+  }
+
+  openAchievements(open: boolean): void {
+    this.achOpen = open;
+    this.hud.set({ achievements: open ? this.achievementState() : null });
   }
 
   /** Fireworks over the camp. power 1 = a few pops … 4 = grand finale. */
@@ -1452,6 +1578,7 @@ export class Game {
     if (this.frenzyMeter >= 1) {
       this.frenzyMeter = 0;
       this.frenzyT = 10 + this.perk('frenzy') * 2;
+      this.save.stats.frenzies++;
       this.sfx.frenzy();
       this.shake(0.4);
       const p = this.player.pos;
@@ -1607,7 +1734,7 @@ export class Game {
       this.refreshPadLabels();
     }
     if (!onPrestige) this.prestigeDismissed = false;
-    const offer = onPrestige && !this.prestigeDismissed;
+    const offer = onPrestige && !this.prestigeDismissed && !this.finale;
     if (offer && !this.hud.state.prestige) {
       this.sfx.pop();
       this.hud.set({ prestige: { gain: this.prestigeGain(), total: s.meta.stars + this.prestigeGain(), earned: Math.floor(s.stats.earned) } });
@@ -1753,6 +1880,7 @@ export class Game {
       case 'gold':
       case 'bigGold':
       case 'jackpot': {
+        if (sl.kind === 'jackpot') this.save.stats.jackpots++;
         const g = sl.kind === 'jackpot' ? this.wheelGold(true) * 4 : this.wheelGold(sl.kind === 'bigGold');
         const n = sl.kind === 'gold' ? 14 : 30;
         for (let k = 0; k < n; k++) this.pickups.spawn('coin', p.x, 1.4, p.z, g / n, 4.5);
@@ -1819,7 +1947,7 @@ export class Game {
     const s = this.save;
     this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
     this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
-    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.factories.built.size ? ['rune', 'goldbar', 'gem', 'obsidian', 'ore'] : this.world.jeweler ? ['gem', 'brick', 'plank', 'crystal', 'log'] : this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
+    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.factories.built.size ? ['rune', 'goldbar', 'pearl', 'gem', 'fish'] : this.world.jeweler ? ['gem', 'brick', 'plank', 'crystal', 'log'] : this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
     this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: `${Math.floor(s.coinPile)}` }]);
     for (const f of FACTORIES) {
       if (!this.factories.built.has(f.id)) continue;
@@ -1936,7 +2064,7 @@ export class Game {
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
           // stock is full: a trader buys the rest on the spot at 70%
-          const t = c.take(['meat', 'stone', 'log', 'plank', 'crystal', 'ore', 'brick', 'obsidian', 'gem', 'goldbar', 'rune'], from);
+          const t = c.take(['meat', 'stone', 'log', 'fish', 'plank', 'crystal', 'ore', 'brick', 'obsidian', 'gem', 'pearl', 'goldbar', 'rune'], from);
           if (!t) return false;
           const v = ITEM_VALUE[t] * this.valueMul * 0.7;
           this.pend.gold += v;
@@ -1955,7 +2083,7 @@ export class Game {
           return true;
         }
         // most valuable first, stones last; the market always buys everything
-        const t = c.take(['rune', 'goldbar', 'gem', 'obsidian', 'brick', 'ore', 'plank', 'crystal', 'meat', 'log'], from) ?? c.take(['stone'], from);
+        const t = c.take(['rune', 'goldbar', 'pearl', 'gem', 'obsidian', 'brick', 'fish', 'ore', 'plank', 'crystal', 'meat', 'log'], from) ?? c.take(['stone'], from);
         if (!t) return false;
         this.depositToMarket(t, from.clone());
         this.saleCombo(t);

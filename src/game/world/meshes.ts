@@ -199,6 +199,28 @@ export function crystalGeometry(seed = 7): THREE.BufferGeometry {
   return merge(parts);
 }
 
+/** Open oyster on a little sand mound with a glowing pearl (Coral Lagoon). */
+export function clamGeometry(seed = 19): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(paint(T(new THREE.SphereGeometry(0.62, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0, 0, 0, 0, 0, [1.1, 0.35, 1]), 0xf2dca6, 0.06, seed));
+  parts.push(paint(T(new THREE.SphereGeometry(0.42, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.16, 0, Math.PI, 0, 0, [1, 0.4, 0.9]), 0x8a7a9a, 0.1, seed + 1));
+  parts.push(paint(T(new THREE.SphereGeometry(0.42, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.2, -0.12, -0.9, 0, 0, [1, 0.4, 0.9]), 0xb8a8c8, 0.1, seed + 2));
+  parts.push(paint(T(new THREE.SphereGeometry(0.36, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.17, 0, 0, 0, 0, [1, 0.2, 0.85]), 0xffe1ec, 0.05, seed + 3));
+  parts.push(paint(T(new THREE.SphereGeometry(0.13, 10, 8), 0, 0.26, 0.04), 0xfffaf4, 0.02, seed + 4));
+  return merge(parts);
+}
+
+/** Fishing spot: ripple rings on the water with a fish leaping out. */
+export function fishspotGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const [r, y] of [[0.55, 0.03], [0.32, 0.05]] as const) parts.push(paint(T(new THREE.TorusGeometry(r, 0.035, 4, 18), 0, y, 0, Math.PI / 2, 0, 0), 0xe6fbff, 0.02));
+  parts.push(paint(T(new THREE.SphereGeometry(0.16, 8, 6), 0, 0.55, 0, 0, 0, 0.9, [1.6, 0.8, 0.7]), 0xff8a3c, 0.05, 3));
+  parts.push(paint(T(new THREE.ConeGeometry(0.12, 0.22, 4), -0.22, 0.4, 0, 0, 0, -0.5), 0xff6a1a, 0.04, 4));
+  parts.push(paint(T(new THREE.SphereGeometry(0.06, 6, 4), 0.12, 0.82, 0), 0xbfefff, 0.02));
+  parts.push(paint(T(new THREE.SphereGeometry(0.04, 6, 4), 0.2, 0.95, 0.05), 0xbfefff, 0.02));
+  return merge(parts);
+}
+
 /** Grey boulder laced with gold veins (Frostpeak). */
 export function oreGeometry(seed = 13): THREE.BufferGeometry {
   const rnd = mulberry32(seed);
@@ -320,6 +342,14 @@ export function itemGeometry(type: string): THREE.BufferGeometry {
         paint(T(new THREE.BoxGeometry(0.4, 0.09, 0.3), 0, 0, 0), 0x2b2140, 0.06, 35),
         paint(T(new THREE.BoxGeometry(0.28, 0.1, 0.05), 0, 0.01, 0), 0x6ef0ff, 0.03),
         paint(T(new THREE.BoxGeometry(0.05, 0.1, 0.2), 0, 0.01, 0), 0x6ef0ff, 0.03),
+      ]);
+    case 'pearl':
+      return merge([paint(new THREE.SphereGeometry(0.12, 12, 10), 0xfffaf4, 0.02, 41), paint(T(new THREE.SphereGeometry(0.05, 6, 4), 0.05, 0.06, 0.06), 0xffffff, 0.01)]);
+    case 'fish':
+      return merge([
+        paint(T(new THREE.SphereGeometry(0.15, 8, 6), 0, 0, 0, 0, 0, 0, [1.8, 0.75, 0.6]), 0x6ec6ff, 0.06, 42),
+        paint(T(new THREE.ConeGeometry(0.12, 0.2, 4), -0.32, 0, 0, 0, 0, Math.PI / 2), 0x3a8ad0, 0.05, 43),
+        paint(T(new THREE.SphereGeometry(0.03, 5, 4), 0.18, 0.04, 0.07), 0x111111, 0.01),
       ]);
     case 'coin':
       return merge([

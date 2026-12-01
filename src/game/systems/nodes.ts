@@ -1,19 +1,19 @@
 // Harvestable trees & rocks rendered through InstancedMeshes, with hit-flash,
 // felling animation, stumps and pop-up regrowth.
 import * as THREE from 'three';
-import { CRYSTAL, OBSIDIAN, ORE, ROCK, TREE, type CarryType } from '../config';
-import { MAT, crystalGeometry, obsidianGeometry, oreGeometry, rockGeometry, stumpGeometry, treeGeometry, type TreeKind } from '../world/meshes';
-import { ZONES, exclusionCircles, inRect, type ZoneId } from '../world/layout';
+import { CLAM, CRYSTAL, FISH, OBSIDIAN, ORE, ROCK, TREE, type CarryType } from '../config';
+import { MAT, clamGeometry, crystalGeometry, fishspotGeometry, obsidianGeometry, oreGeometry, rockGeometry, stumpGeometry, treeGeometry, type TreeKind } from '../world/meshes';
+import { BUILDINGS, ZONES, exclusionCircles, inRect, type ZoneId } from '../world/layout';
 import { clamp, easeIn, easeOutBack, easeOutElastic, mulberry32 } from '../util';
 
-export type NodeKind = TreeKind | 'rock' | 'crystal' | 'ore' | 'obsidian';
+export type NodeKind = TreeKind | 'rock' | 'crystal' | 'ore' | 'obsidian' | 'clam' | 'fishspot';
 
 /** Rocks, crystals, gold veins and obsidian are mined; everything else is a tree. */
-export const isMineral = (k: NodeKind) => k === 'rock' || k === 'crystal' || k === 'ore' || k === 'obsidian';
+export const isMineral = (k: NodeKind) => k === 'rock' || k === 'crystal' || k === 'ore' || k === 'obsidian' || k === 'clam' || k === 'fishspot';
 
 /** What a felled node drops. */
 export function nodeItem(k: NodeKind): CarryType {
-  return k === 'rock' ? 'stone' : k === 'crystal' ? 'crystal' : k === 'ore' ? 'ore' : k === 'obsidian' ? 'obsidian' : 'log';
+  return k === 'rock' ? 'stone' : k === 'crystal' ? 'crystal' : k === 'ore' ? 'ore' : k === 'obsidian' ? 'obsidian' : k === 'clam' ? 'pearl' : k === 'fishspot' ? 'fish' : 'log';
 }
 export type NodeState = 'hidden' | 'alive' | 'falling' | 'stump' | 'growing';
 
@@ -46,7 +46,7 @@ export interface ResNode {
   goldenAge: number;
 }
 
-const KINDS: NodeKind[] = ['round', 'roundBig', 'pine', 'pineBig', 'rock', 'crystal', 'ore', 'obsidian'];
+const KINDS: NodeKind[] = ['round', 'roundBig', 'pine', 'pineBig', 'rock', 'crystal', 'ore', 'obsidian', 'clam', 'fishspot'];
 
 const CRYSTAL_MAT = (() => {
   const m = MAT.std.clone() as THREE.MeshLambertMaterial;
@@ -56,6 +56,11 @@ const CRYSTAL_MAT = (() => {
 const ORE_MAT = (() => {
   const m = MAT.std.clone() as THREE.MeshLambertMaterial;
   m.emissive = new THREE.Color(0x2a1c00);
+  return m;
+})();
+const SHINE_MAT = (() => {
+  const m = MAT.std.clone() as THREE.MeshLambertMaterial;
+  m.emissive = new THREE.Color(0x1a2a3a);
   return m;
 })();
 const OBSIDIAN_MAT = (() => {
@@ -119,7 +124,14 @@ export class Nodes {
         placed.push(p);
         this.list.push(this.make(id++, 'crystal', p[0], p[1], z.id, rnd));
       }
-      for (const [kind, count] of [['ore', z.ores ?? 0], ['obsidian', z.obsidian ?? 0]] as Array<[NodeKind, number]>) {
+      // fishing spots ring the lagoon, just inside the water's edge
+      for (let i = 0; i < (z.fishspots ?? 0); i++) {
+        const L = BUILDINGS.lagoon;
+        const a = (i / (z.fishspots ?? 1)) * Math.PI * 2 + rnd() * 0.3;
+        const r = L.r - 0.35;
+        this.list.push(this.make(id++, 'fishspot', L.x + Math.cos(a) * r, L.z + Math.sin(a) * r, z.id, rnd));
+      }
+      for (const [kind, count] of [['ore', z.ores ?? 0], ['obsidian', z.obsidian ?? 0], ['clam', z.clams ?? 0]] as Array<[NodeKind, number]>) {
         for (let i = 0; i < count; i++) {
           const p = tryPlace(2.6);
           if (!p) continue;
@@ -133,8 +145,8 @@ export class Nodes {
       counts.set(n.kind, n.index + 1);
     }
     for (const k of KINDS) {
-      const geo = k === 'rock' ? rockGeometry(7) : k === 'crystal' ? crystalGeometry(11) : k === 'ore' ? oreGeometry(13) : k === 'obsidian' ? obsidianGeometry(17) : treeGeometry(k, k.length * 3);
-      const mat = k === 'rock' ? MAT.std : k === 'crystal' ? CRYSTAL_MAT : k === 'ore' ? ORE_MAT : k === 'obsidian' ? OBSIDIAN_MAT : MAT.canopy;
+      const geo = k === 'rock' ? rockGeometry(7) : k === 'crystal' ? crystalGeometry(11) : k === 'ore' ? oreGeometry(13) : k === 'obsidian' ? obsidianGeometry(17) : k === 'clam' ? clamGeometry(19) : k === 'fishspot' ? fishspotGeometry() : treeGeometry(k, k.length * 3);
+      const mat = k === 'rock' ? MAT.std : k === 'crystal' ? CRYSTAL_MAT : k === 'ore' ? ORE_MAT : k === 'obsidian' ? OBSIDIAN_MAT : k === 'clam' || k === 'fishspot' ? SHINE_MAT : MAT.canopy;
       const im = new THREE.InstancedMesh(geo, mat, Math.max(1, counts.get(k) ?? 0));
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(im.count * 3).fill(1), 3);
@@ -158,7 +170,7 @@ export class Nodes {
     const isRock = isMineral(kind);
     const crystal = kind === 'crystal';
     const big = kind === 'roundBig' || kind === 'pineBig';
-    const hp = crystal ? CRYSTAL.hp : kind === 'ore' ? ORE.hp : kind === 'obsidian' ? OBSIDIAN.hp : isRock ? ROCK.hp : big ? TREE.bigHp : TREE.smallHp;
+    const hp = crystal ? CRYSTAL.hp : kind === 'clam' ? CLAM.hp : kind === 'fishspot' ? FISH.hp : kind === 'ore' ? ORE.hp : kind === 'obsidian' ? OBSIDIAN.hp : isRock ? ROCK.hp : big ? TREE.bigHp : TREE.smallHp;
     return {
       id, kind, x, z, zone, hp, maxHp: hp,
       state: 'hidden', t: 0,
@@ -166,8 +178,8 @@ export class Nodes {
       size: isRock ? 0.85 + rnd() * 0.3 : 0.85 + rnd() * 0.3,
       fallX: 0, fallZ: 1, flash: 0, shake: 0, index: 0,
       claimedBy: -1,
-      radius: crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
-      yields: crystal ? 2 : isRock ? 2 : big ? 3 : 2,
+      radius: kind === 'fishspot' ? 0.5 : kind === 'clam' ? 0.6 : crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
+      yields: kind === 'clam' ? 1 : crystal ? 2 : isRock ? 2 : big ? 3 : 2,
       lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0,
     };
   }
@@ -269,7 +281,7 @@ export class Nodes {
           break;
         case 'stump':
           n.t += dt;
-          if (n.t >= (this.isTree(n) ? TREE.respawn : n.kind === 'crystal' ? CRYSTAL.respawn : n.kind === 'ore' ? ORE.respawn : n.kind === 'obsidian' ? OBSIDIAN.respawn : ROCK.respawn)) {
+          if (n.t >= (this.isTree(n) ? TREE.respawn : n.kind === 'crystal' ? CRYSTAL.respawn : n.kind === 'ore' ? ORE.respawn : n.kind === 'obsidian' ? OBSIDIAN.respawn : n.kind === 'clam' ? CLAM.respawn : n.kind === 'fishspot' ? FISH.respawn : ROCK.respawn)) {
             n.state = 'growing';
             n.golden = Math.random() < 0.025;
             n.goldenAge = 0;

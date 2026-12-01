@@ -9,7 +9,7 @@ export interface Rect {
   z1: number;
 }
 
-export type ZoneId = 'camp' | 'north' | 'quarry' | 'bridge' | 'west' | 'south' | 'caverns' | 'meadow' | 'frost' | 'ember';
+export type ZoneId = 'camp' | 'north' | 'quarry' | 'bridge' | 'west' | 'south' | 'caverns' | 'meadow' | 'frost' | 'ember' | 'lagoon';
 
 export interface ZoneDef {
   id: ZoneId;
@@ -24,6 +24,8 @@ export interface ZoneDef {
   /** Gold veins (Frostpeak) and obsidian spires (Ember Wastes). */
   ores?: number;
   obsidian?: number;
+  clams?: number;
+  fishspots?: number;
   bigTreeChance: number;
   pine: boolean;
   /** Where enemies may emerge from (outer edges only). */
@@ -45,6 +47,8 @@ export const ZONES: ZoneDef[] = [
   { id: 'meadow', name: 'Grand Meadow', rect: { x0: -38, z0: 12, x1: -12, z1: 40 }, unlock: 'meadow', trees: 72, rocks: 12, bigTreeChance: 0.8, pine: false, spawnEdges: ['s', 'w'] },
   { id: 'frost', name: 'Frostpeak', rect: { x0: -12, z0: -62, x1: 12, z1: -36 }, unlock: 'frost', trees: 24, rocks: 6, ores: 16, bigTreeChance: 0.5, pine: true, spawnEdges: ['n'] },
   { id: 'ember', name: 'Ember Wastes', rect: { x0: 46, z0: -14, x1: 74, z1: 14 }, unlock: 'ember', trees: 0, rocks: 8, obsidian: 16, bigTreeChance: 0, pine: false, spawnEdges: ['e'] },
+  // Water update (last again, so older regions keep their layout)
+  { id: 'lagoon', name: 'Coral Lagoon', rect: { x0: 22.5, z0: 14, x1: 46, z1: 42 }, unlock: 'lagoon', trees: 10, rocks: 4, clams: 14, fishspots: 9, bigTreeChance: 0.6, pine: false, spawnEdges: ['s', 'e'] },
 ];
 
 export const ZONE_BY_ID = Object.fromEntries(ZONES.map((z) => [z.id, z])) as Record<ZoneId, ZoneDef>;
@@ -83,6 +87,7 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'meadow', label: 'Grand Meadow', x: -25, z: 10.2, cost: { gold: 15000, plank: 120 }, kind: 'zone', requires: 'south' },
   { id: 'frost', label: 'Frostpeak', x: 0, z: -34.2, cost: { gold: 25000, gem: 25 }, kind: 'zone', requires: 'jeweler' },
   { id: 'smelter', label: 'Smelter', x: 0, z: -51, cost: { gold: 40000, ore: 30, brick: 80 }, kind: 'factory', requires: 'frost' },
+  { id: 'lagoon', label: 'Coral Lagoon', x: 34, z: 12.2, cost: { gold: 30000, gem: 15, plank: 60 }, kind: 'zone', requires: 'jeweler' },
   { id: 'ember', label: 'Ember Wastes', x: 44, z: 0, cost: { gold: 80000, goldbar: 30 }, kind: 'zone', requires: 'smelter' },
   { id: 'runeforge', label: 'Runeforge', x: 60, z: 2.5, cost: { gold: 120000, obsidian: 30, goldbar: 30 }, kind: 'factory', requires: 'ember' },
   { id: 'jeweler', label: 'Jeweler', x: 36, z: -31, cost: { gold: 8000, crystal: 24, brick: 40 }, kind: 'jeweler', requires: 'caverns' },
@@ -142,6 +147,8 @@ export const BUILDINGS = {
   runeforge: { x: 60, z: -1.5 },
   runeforgeIn: { x: 56.4, z: 2.5 },
   runeforgeOut: { x: 63.6, z: 2.5 },
+  /** The lagoon's water (not walkable) and its pier. */
+  lagoon: { x: 34, z: 29, r: 6.2 },
   /** Fun corner by the campfire. */
   wheel: { x: 3.9, z: 2.7 },
   starShop: { x: -3.9, z: 2.7 },
@@ -178,6 +185,8 @@ export const STATIC_COLLIDERS: Array<[number, number, number]> = [
   [BUILDINGS.upgrade.x, BUILDINGS.upgrade.z, 1.6],
   [BUILDINGS.hut.x, BUILDINGS.hut.z, 1.9],
   [BUILDINGS.campfire.x, BUILDINGS.campfire.z, 0.9],
+  // the lagoon itself (only reachable once the zone is open)
+  [BUILDINGS.lagoon.x, BUILDINGS.lagoon.z, BUILDINGS.lagoon.r],
 ];
 
 /** Points where trees / rocks must never spawn (x, z, r). */
@@ -215,6 +224,8 @@ export function exclusionCircles(): Array<[number, number, number]> {
     [46, 0, 3.2],
     [-25, 12, 3],
     [-12, 25, 3],
+    [34, 14, 3],
+    [BUILDINGS.lagoon.x, BUILDINGS.lagoon.z, BUILDINGS.lagoon.r + 0.6],
     [BUILDINGS.smelter.x, BUILDINGS.smelter.z + 2, 6],
     [BUILDINGS.runeforge.x, BUILDINGS.runeforge.z + 2, 6],
     [BUILDINGS.starShop.x, BUILDINGS.starShop.z, 1.8],
@@ -243,6 +254,7 @@ const PORTALS: Portal[] = [
   { a: 'quarry', b: 'ember', x: 46, z: 0 },
   { a: 'west', b: 'meadow', x: -25, z: 12 },
   { a: 'south', b: 'meadow', x: -12, z: 25 },
+  { a: 'quarry', b: 'lagoon', x: 34, z: 14 },
 ];
 
 export function inRect(r: Rect, x: number, z: number, margin = 0): boolean {

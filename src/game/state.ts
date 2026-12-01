@@ -25,7 +25,7 @@ export interface SaveData {
   px: number;
   pz: number;
   muted: boolean;
-  stats: { felled: number; kills: number; earned: number; bricks: number; bosses: number; gems: number; dragons: number; spins: number };
+  stats: { felled: number; kills: number; earned: number; bricks: number; bosses: number; gems: number; dragons: number; spins: number; crits: number; frenzies: number; golden: number; treasures: number; bars: number; runes: number; pearls: number; fish: number; jackpots: number };
   tutorial: number;
   /** Stonemason piles (stones waiting / bricks ready). */
   masonIn: number;
@@ -59,6 +59,10 @@ export interface Meta {
   /** Slice won by a spin that hasn't been paid yet (-1 = none). */
   wheelPending: number;
   perks: Record<PerkId, number>;
+  /** Achievement id -> epoch ms unlocked (kept forever). */
+  achievements: Record<string, number>;
+  /** Elder Dragons slain at season's end. */
+  elders: number;
 }
 
 export function defaultPerks(): Record<PerkId, number> {
@@ -66,7 +70,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0 };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -96,7 +100,7 @@ export function defaultSave(): SaveData {
     px: 0,
     pz: 2.5,
     muted: false,
-    stats: { felled: 0, kills: 0, earned: 0, bricks: 0, bosses: 0, gems: 0, dragons: 0, spins: 0 },
+    stats: { felled: 0, kills: 0, earned: 0, bricks: 0, bosses: 0, gems: 0, dragons: 0, spins: 0, crits: 0, frenzies: 0, golden: 0, treasures: 0, bars: 0, runes: 0, pearls: 0, fish: 0, jackpots: 0 },
     tutorial: 0,
     masonIn: 0,
     masonOut: 0,
@@ -122,7 +126,7 @@ export function loadSave(): SaveData {
       ...parsed,
       upgrades: { ...d.upgrades, ...(parsed.upgrades ?? {}) },
       stats: { ...d.stats, ...(parsed.stats ?? {}) },
-      meta: { ...d.meta, ...(parsed.meta ?? {}), perks: { ...d.meta.perks, ...(parsed.meta?.perks ?? {}) } },
+      meta: { ...d.meta, ...(parsed.meta ?? {}), perks: { ...d.meta.perks, ...(parsed.meta?.perks ?? {}) }, achievements: { ...(parsed.meta?.achievements ?? {}) } },
     };
     // Sanitize anything that could break the simulation.
     if (!Array.isArray(merged.stack)) merged.stack = [];
@@ -154,7 +158,7 @@ export function loadSave(): SaveData {
       else merged.upgrades[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(UPGRADE_MAX[k], Math.floor(v))) : 0;
     }
     for (const k of Object.keys(d.meta) as Array<keyof Meta>) {
-      if (k === 'perks') continue;
+      if (k === 'perks' || k === 'achievements') continue;
       const v = merged.meta[k];
       if (typeof v !== 'number' || !Number.isFinite(v)) (merged.meta as unknown as Record<string, number>)[k] = d.meta[k] as number;
     }
@@ -164,6 +168,7 @@ export function loadSave(): SaveData {
       if (!def) delete merged.meta.perks[k];
       else merged.meta.perks[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(def.max, Math.floor(v))) : 0;
     }
+    for (const [k, v] of Object.entries(merged.meta.achievements)) if (typeof v !== 'number' || !Number.isFinite(v)) delete merged.meta.achievements[k];
     merged.meta.starsSpent = Math.max(0, Math.min(merged.meta.stars, merged.meta.starsSpent));
     const wp = Math.floor(merged.meta.wheelPending);
     merged.meta.wheelPending = wp >= 0 && wp < 8 ? wp : -1;
@@ -281,8 +286,34 @@ export interface HudState {
   shop: { avail: number; perks: HudPerk[] } | null;
   /** Lucky Wheel modal. */
   wheel: HudWheel | null;
-  /** Dragon HP while one is in the sky. */
-  dragon: { hp: number; max: number } | null;
+  /** Dragon HP while one is in the sky (elder = the New Season finale). */
+  dragon: { hp: number; max: number; elder?: boolean; secs?: number } | null;
+  /** Achievements list while the trophy room is open. */
+  achievements: HudAchievement[] | null;
+  achCount: number;
+  /** Advisor panel: local tips + Claude chat. */
+  advisor: HudAdvisor | null;
+}
+
+export interface HudAchievement {
+  id: string;
+  name: string;
+  desc: string;
+  icon: string;
+  have: number;
+  goal: number;
+  done: boolean;
+  gold: number;
+  stars: number;
+}
+
+export interface HudAdvisor {
+  tips: Array<{ icon: string; text: string }>;
+  hasKey: boolean;
+  /** Claude's answer so far (streams in). */
+  answer: string;
+  busy: boolean;
+  error: string | null;
 }
 
 type Listener = (s: HudState) => void;
@@ -317,6 +348,9 @@ export class HudStore {
     shop: null,
     wheel: null,
     dragon: null,
+    achievements: null,
+    achCount: 0,
+    advisor: null,
   };
   private listeners = new Set<Listener>();
 

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ItemType } from '../config';
 import { MAT, itemGeometry } from '../world/meshes';
 
-const TYPES: Array<ItemType | 'arrow'> = ['log', 'plank', 'stone', 'meat', 'brick', 'crystal', 'gem', 'ore', 'goldbar', 'obsidian', 'rune', 'coin', 'arrow'];
+const TYPES: Array<ItemType | 'arrow'> = ['log', 'plank', 'stone', 'meat', 'brick', 'crystal', 'gem', 'ore', 'goldbar', 'obsidian', 'rune', 'pearl', 'fish', 'coin', 'arrow'];
 
 export class ItemRenderer {
   meshes = new Map<string, THREE.InstancedMesh>();
@@ -18,9 +18,9 @@ export class ItemRenderer {
 
   constructor(scene: THREE.Scene, capacity = 2048) {
     for (const t of TYPES) {
-      const glow = t === 'coin' || t === 'crystal' || t === 'gem' || t === 'goldbar' || t === 'rune' || t === 'obsidian';
+      const glow = t === 'coin' || t === 'crystal' || t === 'gem' || t === 'goldbar' || t === 'rune' || t === 'obsidian' || t === 'pearl';
       const mat = glow ? (MAT.std.clone() as THREE.MeshLambertMaterial) : MAT.std;
-      if (glow) (mat as THREE.MeshLambertMaterial).emissive = new THREE.Color(t === 'coin' || t === 'goldbar' ? 0x6a4a00 : t === 'gem' ? 0x5a1a6a : t === 'rune' ? 0x0a4a66 : t === 'obsidian' ? 0x3a0c00 : 0x3a1a70);
+      if (glow) (mat as THREE.MeshLambertMaterial).emissive = new THREE.Color(t === 'coin' || t === 'goldbar' ? 0x6a4a00 : t === 'gem' ? 0x5a1a6a : t === 'rune' ? 0x0a4a66 : t === 'pearl' ? 0x3a3a44 : t === 'obsidian' ? 0x3a0c00 : 0x3a1a70);
       const im = new THREE.InstancedMesh(itemGeometry(t), mat, capacity);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.castShadow = true;

@@ -195,6 +195,8 @@ export class Factories {
           this.g.flyers.launch(b.def.output, this.benchWorld(b, new THREE.Vector3()), () => dest, () => {
             b.pendOut--;
             s.out++;
+            if (b.def.output === 'goldbar') this.g.save.stats.bars++;
+            else if (b.def.output === 'rune') this.g.save.stats.runes++;
             this.g.sfx.drop();
           }, 0.45, 0.9);
         }

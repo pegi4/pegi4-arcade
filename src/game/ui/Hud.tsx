@@ -206,6 +206,96 @@ const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrad
   );
 });
 
+function Trophies({ list, game }: { list: NonNullable<HudState['achievements']>; game: Game }) {
+  const done = list.filter((a) => a.done).length;
+  const sorted = [...list].sort((a, b) => Number(a.done) - Number(b.done) || b.have / b.goal - a.have / a.goal);
+  return (
+    <div className="modal-bg" data-ui onClick={() => game.openAchievements(false)}>
+      <div className="modal trophies" onClick={(e) => e.stopPropagation()}>
+        <h3>🏆 Achievements</h3>
+        <p className="shop-avail">
+          {done} / {list.length}
+        </p>
+        <div className="ach-list">
+          {sorted.map((a) => (
+            <div key={a.id} className={`ach ${a.done ? 'done' : ''}`}>
+              <span className="ach-ico">{a.icon}</span>
+              <span className="ach-body">
+                <b>{a.name}</b>
+                <small>{a.desc}</small>
+                {!a.done && (
+                  <span className="ach-bar">
+                    <span style={{ transform: `scaleX(${Math.min(1, a.have / a.goal)})` }} />
+                  </span>
+                )}
+              </span>
+              <span className="ach-rew">
+                {a.done ? '✅' : a.stars ? `+${a.stars}⭐` : `+${fmt(a.gold)}`}
+              </span>
+            </div>
+          ))}
+        </div>
+        <button className="btn" onClick={() => game.openAchievements(false)}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Advisor({ adv, game }: { adv: NonNullable<HudState['advisor']>; game: Game }) {
+  const [q, setQ] = useState('');
+  const [key, setKey] = useState('');
+  return (
+    <div className="modal-bg" data-ui onClick={() => game.openAdvisor(false)}>
+      <div className="modal advisor" onClick={(e) => e.stopPropagation()}>
+        <h3>💡 Advisor</h3>
+        <ul className="tips">
+          {adv.tips.map((t, i) => (
+            <li key={i}>
+              <span>{t.icon}</span> {t.text}
+            </li>
+          ))}
+          {!adv.tips.length && <li>You're doing great: keep stacking!</li>}
+        </ul>
+        <div className="ask">
+          <b className="ask-title">✨ Ask Claude</b>
+          {adv.hasKey ? (
+            <>
+              <div className="ask-row">
+                <input value={q} placeholder="What should I do next?" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && game.askAdvisor(q)} />
+                <button className="btn primary" disabled={adv.busy} onClick={() => game.askAdvisor(q)}>
+                  {adv.busy ? '…' : 'Ask'}
+                </button>
+              </div>
+              {(adv.answer || adv.busy) && <div className="answer">{adv.answer || 'Thinking…'}</div>}
+              {adv.error && <div className="ask-err">{adv.error}</div>}
+              <button className="link" onClick={() => game.saveClaudeKey('')}>
+                Remove API key
+              </button>
+            </>
+          ) : (
+            <>
+              <small>
+                Claude reads your game and gives personal advice. Paste your Anthropic API key (from console.anthropic.com). It stays on this device and is sent only to Anthropic.
+              </small>
+              <div className="ask-row">
+                <input type="password" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
+                <button className="btn primary" onClick={() => game.saveClaudeKey(key)}>
+                  Save
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+        <button className="btn" onClick={() => game.openAdvisor(false)}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function StarShop({ shop, game }: { shop: NonNullable<HudState['shop']>; game: Game }) {
   return (
     <div className="modal-bg" data-ui onClick={() => game.closeShop()}>
@@ -334,10 +424,12 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const offline = s.offline;
   const shop = s.shop;
   const wheel = s.wheel;
+  const trophies = s.achievements;
+  const advisor = s.advisor;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel);
-  }, [game, splash, menu, prestige, offline, shop, wheel]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor]);
 
   useEffect(() => {
     if (!s.toast) return;
@@ -480,7 +572,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
               <li>+4% move speed (up to +40%)</li>
               <li>+60 starting gold</li>
             </ul>
-            <p className="modal-foot">Earn more gold before you start a new season to get more stars.</p>
+            <p className="modal-foot">🌋 Starting a season unleashes the ELDER DRAGON on your town. Slay it for bonus stars!</p>
             <button className="btn primary" onClick={() => game.prestige()}>
               Start New Season
             </button>
@@ -491,9 +583,22 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         </div>
       )}
 
+      {!splash && (
+        <div className="side-btns">
+          <button className="icon-btn" data-ui onClick={() => game.openAchievements(true)} aria-label="Achievements">
+            🏆<small>{s.achCount}</small>
+          </button>
+          <button className="icon-btn" data-ui onClick={() => game.openAdvisor(true)} aria-label="Advisor">
+            💡
+          </button>
+        </div>
+      )}
+      {trophies && !splash && !menu && <Trophies list={trophies} game={game} />}
+      {advisor && !splash && !menu && <Advisor adv={advisor} game={game} />}
+
       {s.dragon && (
-        <div className="dragon-bar">
-          <span>🐉 DRAGON</span>
+        <div className={`dragon-bar ${s.dragon.elder ? 'elder' : ''}`}>
+          <span>{s.dragon.elder ? `🌋 ELDER DRAGON ${s.dragon.secs ?? ''}s` : '🐉 DRAGON'}</span>
           <div className="dragon-track">
             <div className="dragon-fill" style={{ transform: `scaleX(${Math.max(0, s.dragon.hp / s.dragon.max)})` }} />
           </div>

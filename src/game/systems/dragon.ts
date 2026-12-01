@@ -4,7 +4,8 @@
 // once it's on the ground. Kill it for a huge hoard; ignore it and it
 // eventually flies off with its treasure.
 import * as THREE from 'three';
-import { DRAGON } from '../config';
+import { BUILDINGS } from '../world/layout';
+import { DRAGON, ELDER } from '../config';
 import type { Game } from '../Game';
 
 type DState = 'off' | 'arrive' | 'circle' | 'dive' | 'landed' | 'takeoff' | 'leave' | 'dying';
@@ -40,6 +41,11 @@ export class Dragon {
   private jaw: THREE.Object3D;
   private tail: THREE.Object3D[] = [];
   private mats: THREE.MeshLambertMaterial[] = [];
+  /** Season-finale Elder Dragon: bigger, golden-black, burns the town. */
+  elder = false;
+  private onEnd: ((slain: boolean) => void) | null = null;
+  private burnT = 0;
+  private baseCols: number[] = [];
   private mouth = new THREE.Vector3();
   private tmp = new THREE.Vector3();
 
@@ -179,6 +185,36 @@ export class Dragon {
     g.hud.set({ dragon: { hp: this.hp, max: this.maxHp } });
   }
 
+  /** The New Season finale: an Elder Dragon attacks the town. */
+  spawnElder(wave: number, onEnd: (slain: boolean) => void): void {
+    if (this.active) this.reset();
+    const g = this.g;
+    this.elder = true;
+    this.onEnd = onEnd;
+    this.wave = Math.max(10, wave);
+    this.biteT = 0;
+    this.burnT = 0;
+    this.maxHp = Math.round((DRAGON.baseHp + this.wave * DRAGON.hpPerWave) * (1 + g.save.upgrades.power * 0.08) * ELDER.hpMul);
+    this.hp = this.maxHp;
+    this.state = 'arrive';
+    this.t = 0;
+    this.life = 0;
+    this.angle = Math.PI * 1.5;
+    this.pos.set(0, 0, -70);
+    this.alt = 18;
+    // golden-black elder colours
+    this.baseCols = this.mats.map((mt) => mt.color.getHex());
+    const elderCols = [0x1c1620, 0xffc21a, 0x3a2a12];
+    this.mats.forEach((mt, i) => mt.color.setHex(elderCols[i] ?? 0x5a3a12));
+    this.group.scale.setScalar(2.0);
+    this.group.visible = true;
+    g.sfx.horn();
+    this.roar();
+    g.toast('🌋 The ELDER DRAGON attacks the town! Slay it for bonus stars!');
+    g.shake(0.9);
+    g.hud.set({ dragon: { hp: this.hp, max: this.maxHp, elder: true, secs: ELDER.life } });
+  }
+
   private roar(): void {
     this.g.sfx.boom();
     this.g.sfx.horn();
@@ -193,14 +229,15 @@ export class Dragon {
     this.aim(this.tmp);
     g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 8, color: [0xffe14a, 0xffffff, 0xc0202f], speed: 4, up: 3, size: 0.12, life: 0.5 });
     if (this.hp <= 0) this.die();
-    else g.hud.set({ dragon: { hp: Math.ceil(this.hp), max: this.maxHp } });
+    else g.hud.set({ dragon: { hp: Math.ceil(this.hp), max: this.maxHp, elder: this.elder, secs: this.elder ? Math.max(0, Math.ceil(ELDER.life - this.life)) : undefined } });
   }
 
   private die(): void {
     const g = this.g;
     this.state = 'dying';
     this.t = 0;
-    g.save.stats.dragons++;
+    if (this.elder) g.save.meta.elders++;
+    else g.save.stats.dragons++;
     // drop the hoard somewhere the player can actually reach
     let x = this.pos.x;
     let z = this.pos.z;
@@ -219,7 +256,7 @@ export class Dragon {
     g.sfx.jackpot();
     g.sfx.unlock2();
     g.shake(0.9);
-    g.toast('🐉 DRAGON SLAIN! Grab its hoard!');
+    g.toast(this.elder ? '🌋 ELDER DRAGON SLAIN! Bonus stars for the New Season!' : '🐉 DRAGON SLAIN! Grab its hoard!');
     g.celebrate(4);
   }
 
@@ -261,10 +298,24 @@ export class Dragon {
     let talt = DRAGON.flyAlt;
     let speed = DRAGON.speed;
     let breathing = false;
-    // the camp centre it circles (follows the player a little)
-    const cx = p.x * 0.5;
-    const cz = p.z * 0.5;
-    if (this.life > LIFE && this.state !== 'dying' && this.state !== 'leave') {
+    // the camp centre it circles (follows the player a little; the elder goes for the town)
+    const cx = this.elder ? 0 : p.x * 0.5;
+    const cz = this.elder ? 0 : p.z * 0.5;
+    if (this.elder) {
+      this.updateBurning(dt);
+      if (this.state !== 'dying' && Math.floor(this.life) !== Math.floor(this.life - dt)) g.hud.set({ dragon: { hp: Math.ceil(this.hp), max: this.maxHp, elder: true, secs: Math.max(0, Math.ceil(ELDER.life - this.life)) } });
+      if (this.life > ELDER.life && this.state !== 'dying' && this.state !== 'leave') {
+        // the town burns: the season ends without the bonus
+        this.state = 'leave';
+        this.t = 0;
+        g.toast('🔥 The Elder Dragon burned the town down…');
+        g.shake(1);
+        g.hud.set({ dragon: null });
+        const cb = this.onEnd;
+        this.onEnd = null;
+        cb?.(false);
+      }
+    } else if (this.life > LIFE && this.state !== 'dying' && this.state !== 'leave') {
       this.state = 'leave';
       this.t = 0;
       g.toast('The dragon flew off with its hoard…');
@@ -349,9 +400,15 @@ export class Dragon {
         talt = 0;
         speed = 10;
         this.group.rotation.z = Math.min(1.4, this.t * 1.2);
-        if (this.t > 1.6 && this.t - dt <= 1.6) this.hoard();
+        if (this.t > 1.6 && this.t - dt <= 1.6) {
+          if (this.elder) {
+            const cb = this.onEnd;
+            this.onEnd = null;
+            cb?.(true);
+          } else this.hoard();
+        }
         if (this.t > 3.2) {
-          const s = Math.max(0.01, 1.25 * (1 - (this.t - 3.2) / 0.8));
+          const s = Math.max(0.01, (this.elder ? 2 : 1.25) * (1 - (this.t - 3.2) / 0.8));
           this.group.scale.setScalar(s);
         }
         if (this.t > 4) this.reset();
@@ -417,6 +474,27 @@ export class Dragon {
     this.group.visible = false;
     this.group.rotation.set(0, 0, 0);
     this.group.scale.setScalar(1.25);
+    if (this.elder && this.baseCols.length) this.mats.forEach((mt, i) => mt.color.setHex(this.baseCols[i]));
+    this.elder = false;
+    this.onEnd = null;
     this.g.hud.set({ dragon: null });
+  }
+
+  /** While the elder rages, the camp's buildings catch fire (more and more). */
+  private updateBurning(dt: number): void {
+    const g = this.g;
+    this.burnT -= dt;
+    if (this.burnT > 0) return;
+    const heat = Math.min(1, this.life / ELDER.life);
+    this.burnT = 0.35 - heat * 0.2;
+    const spots = [BUILDINGS.sawmill, BUILDINGS.market, BUILDINGS.hut, BUILDINGS.upgrade, BUILDINGS.campfire];
+    const n = 1 + Math.floor(heat * 3);
+    for (let i = 0; i < n; i++) {
+      const b = spots[Math.floor(Math.random() * spots.length)];
+      const x = b.x + (Math.random() - 0.5) * 3;
+      const z = b.z + (Math.random() - 0.5) * 3;
+      g.particles.burst(x, 1.2 + Math.random() * 1.5, z, { count: 6, color: [0xff6a00, 0xffc93c, 0xff2a00, 0x4a4040], speed: 1.5, up: 4, size: 0.2, life: 0.9, gravity: -2, drag: 1.5 });
+    }
+    if (Math.random() < 0.15) g.shake(0.15 + heat * 0.2);
   }
 }

@@ -143,6 +143,8 @@ export class World {
               ? platformGeometry(w, d, 91, 0xeef4fb, 0x8a9bb0, 0xcfdbe8)
               : z.id === 'ember'
                 ? platformGeometry(w, d, 93, 0x4a3b3f, 0x2a2024, 0x5a3a32)
+                : z.id === 'lagoon'
+                  ? platformGeometry(w, d, 97, 0xf2dca6, 0xc8a46a, 0xe8cf94)
                 : z.id === 'meadow'
                   ? platformGeometry(w, d, 95, 0x8ee05a, COLORS.dirt, 0x6cc548)
                   : platformGeometry(w, d, z.id.length * 17);
@@ -238,6 +240,7 @@ export class World {
     if (id === 'caverns') return this.decorateCaverns(g, w, d, rnd);
     if (id === 'frost') return this.decorateFrost(g, w, d, rnd);
     if (id === 'ember') return this.decorateEmber(g, w, d, rnd);
+    if (id === 'lagoon') return this.decorateLagoon(g, w, d, rnd);
     const flowerCols = [0xffffff, 0xffe14a, 0xff7eb6, 0xb18cff, 0xff6f61];
     const tufts = new THREE.InstancedMesh(tuftGeometry(), MAT.std, Math.round((w * d) / 6));
     const m = new THREE.Matrix4();
@@ -468,6 +471,82 @@ export class World {
     this.scatter(g, tree, dead, Math.round((w * d) / 45), w, d, rnd, 0.8, 1.4, 0.7);
   }
 
+  /** Lagoon water material: shimmers in update(). */
+  private lagoonMat: THREE.MeshLambertMaterial | null = null;
+
+  /** Coral Lagoon: turquoise water with coral, palms on the beach, a little pier. */
+  private decorateLagoon(g: THREE.Group, w: number, d: number, rnd: () => number): void {
+    const L = BUILDINGS.lagoon;
+    const cx = L.x - g.position.x;
+    const cz = L.z - g.position.z;
+    // shallow rim + deep water
+    const rim = new THREE.Mesh(new THREE.CircleGeometry(L.r + 0.6, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x9fe8e0 }));
+    rim.position.set(cx, 0.015, cz);
+    rim.receiveShadow = true;
+    g.add(rim);
+    this.lagoonMat = new THREE.MeshLambertMaterial({ color: 0x2fc6d6, emissive: 0x0a4a60, transparent: true, opacity: 0.92 });
+    const water = new THREE.Mesh(new THREE.CircleGeometry(L.r - 0.2, 40).rotateX(-Math.PI / 2), this.lagoonMat);
+    water.position.set(cx, 0.03, cz);
+    g.add(water);
+    // coral and lily pads in the water
+    const coralCols = [0xff6f91, 0xffb86b, 0xb18cff, 0x6ef0c8];
+    for (let i = 0; i < 16; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = rnd() * (L.r - 1.4);
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.12 + rnd() * 0.1, 0.5 + rnd() * 0.5, 5), new THREE.MeshLambertMaterial({ color: coralCols[i % 4], flatShading: true }));
+      c.position.set(cx + Math.cos(a) * r, 0.15, cz + Math.sin(a) * r);
+      g.add(c);
+    }
+    // palms on the beach
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0xa8743e, flatShading: true });
+    const leafMat = new THREE.MeshLambertMaterial({ color: 0x3fb54a, flatShading: true, side: THREE.DoubleSide });
+    for (let i = 0; i < 12; i++) {
+      let x = 0;
+      let z = 0;
+      for (let k = 0; k < 10; k++) {
+        x = (rnd() - 0.5) * (w - 2);
+        z = (rnd() - 0.5) * (d - 2);
+        if (Math.hypot(x - cx, z - cz) > L.r + 2.2 && Math.hypot(x + g.position.x - 34, z + g.position.z - 14) > 4) break;
+      }
+      const palm = new THREE.Group();
+      const lean = (rnd() - 0.5) * 0.5;
+      for (let s = 0; s < 5; s++) {
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.62, 6), trunkMat);
+        seg.position.set(lean * s * 0.35, 0.3 + s * 0.58, 0);
+        seg.rotation.z = -lean * 0.4;
+        seg.castShadow = true;
+        palm.add(seg);
+      }
+      for (let k = 0; k < 6; k++) {
+        const leaf = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.45), leafMat);
+        leaf.position.set(lean * 1.75, 3.05, 0);
+        leaf.rotation.set(0.5, (k / 6) * Math.PI * 2, 0.35);
+        leaf.translateX(0.7);
+        leaf.castShadow = true;
+        palm.add(leaf);
+      }
+      palm.position.set(x, 0, z);
+      palm.scale.setScalar(0.85 + rnd() * 0.35);
+      g.add(palm);
+    }
+    // a little pier into the water (south shore)
+    const plank = new THREE.MeshLambertMaterial({ color: 0xc58a4e, flatShading: true });
+    for (let i = 0; i < 7; i++) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.42), plank);
+      p.position.set(cx, 0.22, cz + L.r + 0.9 - i * 0.48);
+      p.castShadow = true;
+      g.add(p);
+    }
+    for (const sx of [-0.65, 0.65]) for (let i = 0; i < 3; i++) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.7, 5), plank);
+      post.position.set(cx + sx, 0.05, cz + L.r + 0.8 - i * 1.3);
+      g.add(post);
+    }
+    // shells and starfish on the sand
+    const shellMat = new THREE.MeshLambertMaterial({ color: 0xffd1dc, flatShading: true });
+    this.scatter(g, new THREE.ConeGeometry(0.12, 0.08, 5).translate(0, 0.04, 0), shellMat, Math.round((w * d) / 25), w, d, rnd, 0.7, 1.4, 0, false);
+  }
+
   /** Build the Jeweler deep in the Crystal Caverns. */
   addJeweler(animate: boolean): void {
     if (this.jeweler) return;
@@ -505,6 +584,7 @@ export class World {
       const gm = this.mason.glow.material as THREE.MeshBasicMaterial;
       gm.color.setRGB(1, 0.45 + Math.sin(time * 7) * 0.08 + w * 0.2, 0.1);
     }
+    if (this.lagoonMat) this.lagoonMat.emissive.setRGB(0.02, 0.24 + Math.sin(time * 1.3) * 0.05, 0.32 + Math.sin(time * 0.9) * 0.05);
     if (this.jeweler) {
       const w = this.jewelWork;
       this.jeweler.gem.rotation.y = time * (0.8 + w * 5);

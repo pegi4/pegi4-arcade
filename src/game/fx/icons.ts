@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'wheel' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -223,6 +223,40 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.moveTo(0, s * 0.06);
       ctx.lineTo(-s * 0.16, -s * 0.08);
       ctx.stroke();
+      break;
+    }
+    case 'pearl': {
+      const g = ctx.createRadialGradient(-s * 0.12, -s * 0.12, s * 0.04, 0, 0, s * 0.36);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.6, '#f3e8ff');
+      g.addColorStop(1, '#c9b8e8');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = 'rgba(70,50,100,0.9)';
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'fish': {
+      ctx.strokeStyle = 'rgba(10,50,90,0.95)';
+      ctx.fillStyle = '#6ec6ff';
+      ctx.beginPath();
+      ctx.ellipse(s * 0.06, 0, s * 0.3, s * 0.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3a8ad0';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.22, 0);
+      ctx.lineTo(-s * 0.42, -s * 0.18);
+      ctx.lineTo(-s * 0.42, s * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.arc(s * 0.22, -s * 0.04, s * 0.04, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
     case 'wheel': {

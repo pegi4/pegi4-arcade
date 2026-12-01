@@ -46,6 +46,10 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Diggers** mine ore and obsidian, and carriers haul bars and runes to the market first.
   - The **Monster Truck** gives +40 capacity and +15% speed.
   - Higher caps on the classic upgrades, with a steeper "tier 2" price past the old caps.
+- **Achievements (🏆):** 55 trophies across chopping, fighting, earning, crafting, exploring, seasons and more. They're kept forever; most pay gold, and the hardest pay permanent stars.
+- **Advisor (💡):** instant tips from your current game state. **Ask Claude** sends a compact summary of your save to Claude (`claude-opus-5-5`, low effort, streamed) and returns personal advice in your language. It uses your own Anthropic API key, which stays in this browser's localStorage and is sent only to api.anthropic.com. Server-side refusal fallbacks are enabled.
+- **Elder Dragon finale:** starting a New Season unleashes a giant golden-black Elder Dragon that sets the camp on fire for 50 seconds. Slay it for +50% bonus stars, or watch the town burn.
+- **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold).
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 
 Progress auto-saves to `localStorage`.

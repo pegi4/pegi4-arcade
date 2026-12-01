@@ -4,7 +4,7 @@
 /** Camera orbit angle around Y (isometric 45°). */
 export const CAMERA_YAW = Math.PI / 4;
 
-export type ItemType = 'log' | 'plank' | 'stone' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'coin';
+export type ItemType = 'log' | 'plank' | 'stone' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'coin';
 export type CarryType = Exclude<ItemType, 'coin'>;
 
 export const ITEM_HEIGHT: Record<ItemType, number> = {
@@ -19,6 +19,8 @@ export const ITEM_HEIGHT: Record<ItemType, number> = {
   goldbar: 0.14,
   obsidian: 0.24,
   rune: 0.12,
+  pearl: 0.14,
+  fish: 0.16,
   coin: 0.05,
 };
 
@@ -35,10 +37,12 @@ export const ITEM_VALUE: Record<CarryType, number> = {
   goldbar: 150,
   obsidian: 30,
   rune: 400,
+  pearl: 120,
+  fish: 20,
 };
 
 /** Every carryable type, most valuable first (used for selling / dropping). */
-export const CARRY_TYPES: CarryType[] = ['rune', 'goldbar', 'gem', 'obsidian', 'brick', 'ore', 'plank', 'crystal', 'meat', 'log', 'stone'];
+export const CARRY_TYPES: CarryType[] = ['rune', 'goldbar', 'pearl', 'gem', 'obsidian', 'fish', 'brick', 'ore', 'plank', 'crystal', 'meat', 'log', 'stone'];
 
 export const PLAYER = {
   baseSpeed: 4.6,
@@ -79,6 +83,12 @@ export const CRYSTAL = { hp: 12, respawn: 45 };
 /** Gold veins (Frostpeak) and obsidian spires (Ember Wastes). */
 export const ORE = { hp: 18, respawn: 50 };
 export const OBSIDIAN = { hp: 26, respawn: 60 };
+/** Coral Lagoon: pearl oysters on the shore, fishing spots at the water's edge. */
+export const CLAM = { hp: 14, respawn: 55 };
+export const FISH = { hp: 6, respawn: 20 };
+
+/** New Season finale: an Elder Dragon attacks the town before the reset. */
+export const ELDER = { life: 50, hpMul: 3.2, bonusStarFrac: 0.5 };
 
 export const SAWMILL = {
   processTime: 0.9,
