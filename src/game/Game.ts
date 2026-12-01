@@ -302,6 +302,8 @@ export class Game {
     this.applyUpgrades();
     this.player.setTractor(s.upgrades.tractor > 0);
     if (s.upgrades.pet > 0) this.spawnPet(false);
+    // a spin that was still turning when the page closed: replay it and pay out
+    if (s.meta.wheelPending >= 0) this.wheelPrize = s.meta.wheelPending;
     if (s.goal < 0) {
       // save from before goals existed: skip the ones already achieved, pay them out once
       s.goal = 0;
@@ -888,7 +890,7 @@ export class Game {
     const dz = p.pos.z - from.z;
     const l = Math.hypot(dx, dz) || 1;
     this.moveAgent(p.pos, p.pos.x + (dx / l) * 0.35, p.pos.z + (dz / l) * 0.35, PLAYER.radius, null);
-    this.overlayText(p.pos, `-${dmg}`, 'bad', 2.2);
+    this.overlayText(p.pos, `-${Math.round(dmg)}`, 'bad', 2.2);
     if (p.hp <= 0) {
       p.hp = 0;
       p.dead = 2.2;
@@ -1166,7 +1168,7 @@ export class Game {
   private spawnPet(animate: boolean): void {
     if (this.pet) return;
     this.pet = new Pet(this, this.save.upgrades.pet);
-    this.pet.pos.set(this.player.pos.x - 1, 0, this.player.pos.z + 1);
+    this.pet.placeNear();
     this.scene.add(this.pet.group);
     if (animate) {
       this.pet.group.scale.setScalar(0.01);
@@ -1578,7 +1580,7 @@ export class Game {
     const wheel = (onWheel && !this.wheelDismissed) || this.wheelPrize !== null;
     if (wheel && !this.hud.state.wheel) {
       this.sfx.pop();
-      this.hud.set({ wheel: this.wheelState(null) });
+      this.hud.set({ wheel: this.wheelState(this.wheelPrize) });
     } else if (!wheel && this.hud.state.wheel) this.hud.set({ wheel: null });
     if (onUpgrade !== this.drawerWasOpen) {
       this.drawerWasOpen = onUpgrade;
@@ -1685,6 +1687,7 @@ export class Game {
     let i = 0;
     while (i < weights.length - 1 && (r -= weights[i]) > 0) i++;
     this.wheelPrize = i;
+    this.save.meta.wheelPending = i;
     this.save.meta.wheelAt = Date.now() + this.wheelCooldown();
     this.save.stats.spins++;
     this.persist();
@@ -1696,9 +1699,11 @@ export class Game {
     const i = this.wheelPrize;
     if (i === null) return;
     this.wheelPrize = null;
+    this.save.meta.wheelPending = -1;
     this.wheelDismissed = true;
     this.hud.set({ wheel: null });
     const sl = WHEEL.slices[i];
+    let text = this.wheelPrizeText(i);
     const p = this.player.pos;
     switch (sl.kind) {
       case 'gold':
@@ -1732,13 +1737,18 @@ export class Game {
         for (let k = 0; k < 6 + this.perk('luck') * 2; k++) this.pickups.spawn('gem', p.x, 1.2, p.z, 1, 3.5);
         break;
       case 'treasure':
-        this.combat.spawnTreasure();
+        // one's already running around (or a wave is about to wipe it): pay the hoard instead
+        if (this.combat.waveActive || this.save.waveTimer < 35 || !this.combat.spawnTreasure()) {
+          const g = this.wheelGold(true);
+          for (let k = 0; k < 24; k++) this.pickups.spawn('coin', p.x, 1.4, p.z, g / 24, 4.5);
+          text = `Treasure! +${g.toLocaleString('en-US')} gold`;
+        }
         break;
       case 'star':
         this.save.meta.stars++;
         break;
     }
-    this.toast(`🎡 ${this.wheelPrizeText(i)}`);
+    this.toast(`🎡 ${text}`);
     this.sfx.jackpot();
     this.shake(0.4);
     this.celebrate(sl.kind === 'jackpot' || sl.kind === 'star' ? 3 : 1);

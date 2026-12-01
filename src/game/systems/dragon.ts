@@ -29,6 +29,8 @@ export class Dragon {
   private flap = 0;
   private flash = 0;
   private fireT = 0;
+  private biteT = 0;
+  private drop = { x: 0, z: 0 };
   private wave = 0;
   private dive = { fx: 0, fz: 0, tx: 0, tz: 0 };
   private land = { x: 0, z: 0 };
@@ -140,9 +142,14 @@ export class Dragon {
     return this.state === 'landed';
   }
 
+  /** Landed and standing still (catapult rocks can actually connect). */
+  get settled(): boolean {
+    return this.state === 'landed' && this.alt < 1 && Math.hypot(this.pos.x - this.land.x, this.pos.z - this.land.z) < 0.6;
+  }
+
   /** Arrow towers can shoot it whenever it's alive and within range. */
   targetable(x: number, z: number, range: number): boolean {
-    return this.active && this.state !== 'dying' && this.state !== 'arrive' && Math.hypot(this.pos.x - x, this.pos.z - z) < range + 3;
+    return this.active && this.state !== 'dying' && this.state !== 'arrive' && this.state !== 'leave' && Math.hypot(this.pos.x - x, this.pos.z - z) < range + 3;
   }
 
   /** World point to aim at. */
@@ -154,6 +161,8 @@ export class Dragon {
     if (this.active) return;
     const g = this.g;
     this.wave = wave;
+    g.save.dragonWave = Math.max(g.save.dragonWave, wave);
+    this.biteT = 0;
     this.maxHp = Math.round((DRAGON.baseHp + wave * DRAGON.hpPerWave) * (1 + g.save.upgrades.power * 0.08));
     this.hp = this.maxHp;
     this.state = 'arrive';
@@ -176,7 +185,7 @@ export class Dragon {
   }
 
   damage(dmg: number, fromPlayer: boolean): void {
-    if (!this.active || this.state === 'dying') return;
+    if (!this.active || this.state === 'dying' || this.state === 'leave') return;
     const g = this.g;
     this.hp -= dmg;
     this.flash = 1;
@@ -192,6 +201,19 @@ export class Dragon {
     this.state = 'dying';
     this.t = 0;
     g.save.stats.dragons++;
+    // drop the hoard somewhere the player can actually reach
+    let x = this.pos.x;
+    let z = this.pos.z;
+    const p = g.player.pos;
+    for (let i = 1; i <= 10 && !g.walkable(x, z, 2); i++) {
+      x = this.pos.x + ((p.x - this.pos.x) * i) / 10;
+      z = this.pos.z + ((p.z - this.pos.z) * i) / 10;
+    }
+    if (!g.walkable(x, z, 2)) {
+      x = p.x;
+      z = p.z;
+    }
+    this.drop = { x, z };
     g.hud.set({ dragon: null });
     g.sfx.boom();
     g.sfx.jackpot();
@@ -205,9 +227,10 @@ export class Dragon {
   private hoard(): void {
     const g = this.g;
     const gold = Math.round((400 + this.wave * 80) * g.valueMul);
-    for (let i = 0; i < 40; i++) g.pickups.spawn('coin', this.pos.x, 1.5, this.pos.z, gold / 40, 6);
-    for (let i = 0; i < 4 + Math.floor(this.wave / 10); i++) g.pickups.spawn('gem', this.pos.x, 1.4, this.pos.z, 1, 4);
-    g.particles.burst(this.pos.x, 1.5, this.pos.z, { count: 90, color: [0xffc93c, 0xffe27a, 0xffffff, 0xff4fd8, 0xc0202f], speed: 9, up: 11, size: 0.2, life: 1.6, gravity: 10 });
+    const { x, z } = this.drop;
+    for (let i = 0; i < 40; i++) g.pickups.spawn('coin', x, 1.5, z, gold / 40, 4);
+    for (let i = 0; i < 4 + Math.floor(this.wave / 10); i++) g.pickups.spawn('gem', x, 1.4, z, 1, 3);
+    g.particles.burst(x, 1.5, z, { count: 90, color: [0xffc93c, 0xffe27a, 0xffffff, 0xff4fd8, 0xc0202f], speed: 9, up: 11, size: 0.2, life: 1.6, gravity: 10 });
   }
 
   /** A walkable landing spot near the player (inside open zones). */
@@ -292,7 +315,11 @@ export class Dragon {
         talt = 0;
         speed = 9;
         // snap at the player when close
-        if (this.alt < 0.3 && Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 3 && Math.sin(time * 3) > 0.96) g.hurtPlayer(DRAGON.dmg, this.pos);
+        this.biteT = Math.max(0, this.biteT - dt);
+        if (this.biteT <= 0 && this.alt < 0.3 && Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 3 && Math.sin(time * 3) > 0.96) {
+          g.hurtPlayer(DRAGON.dmg, this.pos);
+          this.biteT = 1.2;
+        }
         if (this.t > 6.5) {
           this.state = 'takeoff';
           this.t = 0;
@@ -316,8 +343,11 @@ export class Dragon {
         if (this.t > 6) this.reset();
         break;
       case 'dying':
+        // crash down onto the drop spot
+        tx = this.drop.x;
+        tz = this.drop.z;
         talt = 0;
-        speed = 0;
+        speed = 10;
         this.group.rotation.z = Math.min(1.4, this.t * 1.2);
         if (this.t > 1.6 && this.t - dt <= 1.6) this.hoard();
         if (this.t > 3.2) {

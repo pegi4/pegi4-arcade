@@ -19,6 +19,8 @@ export interface SaveData {
   /** Loose items lying on the ground (respawned near camp on load). */
   dropped: CarryType[];
   wave: number;
+  /** Last wave whose dragon already appeared (reloading can't bring it back). */
+  dragonWave: number;
   waveTimer: number;
   px: number;
   pz: number;
@@ -52,6 +54,8 @@ export interface Meta {
   bestWave: number;
   /** Epoch ms when the Lucky Wheel is free again (0 = ready). */
   wheelAt: number;
+  /** Slice won by a spin that hasn't been paid yet (-1 = none). */
+  wheelPending: number;
   perks: Record<PerkId, number>;
 }
 
@@ -60,7 +64,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, perks: defaultPerks() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -85,6 +89,7 @@ export function defaultSave(): SaveData {
     workerStacks: [],
     dropped: [],
     wave: 0,
+    dragonWave: 0,
     waveTimer: WAVES.firstDelay,
     px: 0,
     pz: 2.5,
@@ -126,11 +131,14 @@ export function loadSave(): SaveData {
     if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
     if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
     if (!merged.wallsDown || typeof merged.wallsDown !== 'object') merged.wallsDown = {};
-    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen'] as const) {
+    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
     }
     // saves from before the goal chain: let the game fast-forward it
     if (parsed.goal === undefined) merged.goal = -1;
+    // saves from before the Frontier update: 5 fixed goals were added after index 17,
+    // so keep players already in the endless chain on the same endless goal
+    else if (parsed.stats?.spins === undefined && merged.goal >= 17) merged.goal += 5;
     for (const k of Object.keys(merged.upgrades) as UpgradeId[]) {
       const v = merged.upgrades[k];
       if (!(k in UPGRADE_MAX)) delete merged.upgrades[k];
@@ -148,6 +156,8 @@ export function loadSave(): SaveData {
       else merged.meta.perks[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(def.max, Math.floor(v))) : 0;
     }
     merged.meta.starsSpent = Math.max(0, Math.min(merged.meta.stars, merged.meta.starsSpent));
+    const wp = Math.floor(merged.meta.wheelPending);
+    merged.meta.wheelPending = wp >= 0 && wp < 8 ? wp : -1;
     for (const k of Object.keys(d.stats) as Array<keyof SaveData['stats']>) {
       if (typeof merged.stats[k] !== 'number' || !Number.isFinite(merged.stats[k])) merged.stats[k] = d.stats[k];
     }

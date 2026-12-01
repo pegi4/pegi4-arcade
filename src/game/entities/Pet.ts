@@ -25,7 +25,10 @@ export class Pet {
   private legs: THREE.Object3D[] = [];
   private yaw = 0;
   private hop = 0;
-  private target: { x: number; z: number } | null = null;
+  private target: { x: number; z: number; pk: object } | null = null;
+  /** Pickups it couldn't reach (behind a tower, inside a regrown tree…). */
+  private ignore = new WeakSet<object>();
+  private chaseT = 0;
   private seekT = 0;
   private happy = 0;
   private level: number;
@@ -88,7 +91,17 @@ export class Pet {
     this.seekT -= dt;
     if (this.seekT <= 0) {
       this.seekT = 0.25;
-      this.target = this.findTarget();
+      const next = this.findTarget();
+      if (next?.pk !== this.target?.pk) this.chaseT = 0;
+      this.target = next;
+    }
+    if (this.target) {
+      this.chaseT += dt;
+      if (this.chaseT > 2.5) {
+        this.ignore.add(this.target.pk);
+        this.target = null;
+        this.chaseT = 0;
+      }
     }
     let tx: number;
     let tz: number;
@@ -112,9 +125,9 @@ export class Pet {
       moving = true;
     }
     // stuck far away (other side of a wall, locked zone…): pop back to the player
-    if (Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 28) this.pos.set(p.x - 1, 0, p.z + 1);
-    if (this.target && d < 0.8) {
-      g.collectPickups(this.pos, g.player.carrier, 1.1, this.types());
+    if (Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 28 || !g.walkable(this.pos.x, this.pos.z)) this.placeNear();
+    if (this.target && d < 1.0) {
+      g.collectPickups(this.pos, g.player.carrier, 1.2, this.types());
       this.happy = 1;
       this.target = null;
       this.seekT = 0.1;
@@ -134,27 +147,44 @@ export class Pet {
     this.body.rotation.x = moving ? Math.sin(this.hop * 2) * 0.05 : 0;
   }
 
+  /** Hop to a walkable spot right next to the player. */
+  placeNear(): void {
+    const p = this.g.player.pos;
+    for (const [dx, dz] of [
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+      [1, 1],
+    ]) {
+      if (this.g.walkable(p.x + dx, p.z + dz)) {
+        this.pos.set(p.x + dx, 0, p.z + dz);
+        return;
+      }
+    }
+    this.pos.set(p.x, 0, p.z);
+  }
+
   private types(): readonly ItemType[] {
     return this.g.player.carrier.free > 0 ? [...CARRY_TYPES, 'coin'] : ['coin'];
   }
 
   /** Nearest resting, unclaimed pickup within reach of the player. */
-  private findTarget(): { x: number; z: number } | null {
+  private findTarget(): { x: number; z: number; pk: object } | null {
     const g = this.g;
     const p = g.player.pos;
     const types = this.types();
     const r2 = this.radius * this.radius;
-    let best: { x: number; z: number } | null = null;
+    let best: { x: number; z: number; pk: object } | null = null;
     let bd = Infinity;
     for (const pk of g.pickups.list) {
-      if (pk.claimed || pk.vy !== 0 || !types.includes(pk.type)) continue;
+      if (pk.claimed || pk.vy !== 0 || !types.includes(pk.type) || this.ignore.has(pk)) continue;
       const dp = (pk.x - p.x) ** 2 + (pk.z - p.z) ** 2;
       if (dp > r2) continue;
       if (!g.walkable(pk.x, pk.z, 0.1)) continue;
       const d = (pk.x - this.pos.x) ** 2 + (pk.z - this.pos.z) ** 2;
       if (d < bd) {
         bd = d;
-        best = { x: pk.x, z: pk.z };
+        best = { x: pk.x, z: pk.z, pk };
       }
     }
     return best;

@@ -147,8 +147,8 @@ export class Combat {
   }
 
   /** A shiny goblin with a sack of gold that runs from you. Catch it for a jackpot. */
-  spawnTreasure(): void {
-    if (this.enemies.some((e) => e.kind === 'treasure')) return;
+  spawnTreasure(): boolean {
+    if (this.enemies.some((e) => e.kind === 'treasure')) return false;
     this.spawn('treasure');
     // pop it up somewhere close enough to chase
     const e = this.enemies[this.enemies.length - 1];
@@ -169,6 +169,7 @@ export class Combat {
     this.g.particles.burst(e.pos.x, 0.8, e.pos.z, { count: 30, color: [0xffe14a, 0xffffff, 0x9ad04a], speed: 4, up: 6, size: 0.14 });
     this.g.toast('💰 A Treasure Goblin appeared! Catch it before it escapes!');
     this.g.sfx.combo(6);
+    return true;
   }
 
   /** Remove a treasure goblin without counting anything (timed out / wave start). */
@@ -222,7 +223,8 @@ export class Combat {
     this.waveRepelled = 0;
     this.raidWarned = false;
     this.g.sfx.horn();
-    if (n % DRAGON.every === 0) this.g.addTimer(6, () => this.g.dragon.spawn(n));
+    // one dragon per 10th wave, ever (a reload mid-wave can't summon another hoard)
+    if (n % DRAGON.every === 0 && s.dragonWave < n) this.g.addTimer(6, () => this.g.dragon.spawn(n));
     else this.g.toast(boss ? `Wave ${n}: the Goblin King is coming!` : `Wave ${n}! Goblins incoming!`);
     this.g.shake(boss ? 0.5 : 0.25);
   }
@@ -767,7 +769,7 @@ export class Combat {
       const target = this.nearest(t.x, t.z, cfg.range, true);
       const dr = g.dragon;
       // no goblins in range: arrows shoot the dragon in the air, catapults only once it's landed
-      if (!target && st && st.ammo > 0 && dr.targetable(t.x, t.z, cfg.range) && (t.kind === 'arrow' || (dr.landed && dr.alt < 1))) {
+      if (!target && st && st.ammo > 0 && dr.targetable(t.x, t.z, cfg.range) && (t.kind === 'arrow' || dr.settled)) {
         const want = Math.atan2(dr.pos.x - t.x, dr.pos.z - t.z);
         t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y + (t.kind === 'arrow' ? 0 : Math.PI), damp(8, dt));
         if (t.cooldown <= 0) {
