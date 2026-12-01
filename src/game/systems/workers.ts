@@ -7,6 +7,7 @@ import { BUILDINGS, findPath } from '../world/layout';
 import type { Game } from '../Game';
 import type { ResNode } from './nodes';
 import { Carrier } from './stack';
+import { FACTORIES, type FactoryDef, type FactoryId } from './factories';
 import { angleLerp, damp } from '../util';
 import { JEWEL_IN_PILE, JEWEL_OUT_PILE, MASON_IN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 
@@ -28,15 +29,15 @@ export class Worker {
   lastX = 0;
   lastZ = 0;
   /** Where a carrier is currently loading from. */
-  src: 'saw' | 'mason' | 'jeweler' = 'saw';
+  src: 'saw' | 'mason' | 'jeweler' | FactoryId = 'saw';
   constructor(public id: number, public kind: WorkerKind, scene: THREE.Scene, x: number, z: number, bonusCap: number) {
     this.rig = new Humanoid({
       skin: 0xffd2a8,
-      shirt: kind === 'lumberjack' ? 0xff9f1c : kind === 'miner' ? 0x7d8796 : kind === 'prospector' ? 0x8f5bff : 0x2ec4b6,
-      pants: kind === 'miner' || kind === 'prospector' ? 0x3c4a66 : 0x5b4636,
-      hat: kind === 'carrier' ? 0xffffff : kind === 'miner' ? 0xff7b39 : kind === 'prospector' ? 0xff4fd8 : 0xffd23f,
+      shirt: kind === 'lumberjack' ? 0xff9f1c : kind === 'miner' ? 0x7d8796 : kind === 'prospector' ? 0x8f5bff : kind === 'digger' ? 0x3a2f36 : 0x2ec4b6,
+      pants: kind === 'miner' || kind === 'prospector' || kind === 'digger' ? 0x3c4a66 : 0x5b4636,
+      hat: kind === 'carrier' ? 0xffffff : kind === 'miner' ? 0xff7b39 : kind === 'prospector' ? 0xff4fd8 : kind === 'digger' ? 0xffc21a : 0xffd23f,
       hatKind: kind === 'carrier' ? 'cap' : 'helmet',
-      tool: kind === 'lumberjack' ? 'axe' : kind === 'miner' || kind === 'prospector' ? 'pick' : 'none',
+      tool: kind === 'lumberjack' ? 'axe' : kind === 'miner' || kind === 'prospector' || kind === 'digger' ? 'pick' : 'none',
       backpack: true,
       scale: 0.86,
     });
@@ -99,8 +100,18 @@ export class Workers {
     return false;
   }
 
+  /** The factory a digger works for (split evenly between built ones). */
+  private digFactory(w: Worker): FactoryDef | null {
+    const built = FACTORIES.filter((f) => this.g.factories.built.has(f.id));
+    return built.length ? built[w.id % built.length] : null;
+  }
+
   /** Where a harvester drops its haul: sawmill for logs, stonemason for stones. */
   private dropSpot(w: Worker): { x: number; z: number } {
+    if (w.kind === 'digger') {
+      const f = this.digFactory(w);
+      if (f) return { x: f.inPad.x - 0.2, z: f.inPad.z + 1.6 };
+    }
     if (w.kind === 'prospector') return { x: JEWEL_IN_PILE.x + 0.2, z: JEWEL_IN_PILE.z + 2.6 };
     return w.kind === 'miner' ? { x: MASON_IN_PILE.x + 0.2, z: MASON_IN_PILE.z + 1.7 } : { x: SAW_IN_PILE.x + 0.9, z: SAW_IN_PILE.z + 1.2 };
   }
@@ -116,9 +127,26 @@ export class Workers {
     let gemClaimed = 0;
     for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === 'jeweler' && (o.state === 'toSaw' || o.state === 'load')) gemClaimed += o.carrier.free;
     const gemSpare = s.jewelOut - gemClaimed;
-    if (this.g.world.jeweler && gemSpare >= 4) w.src = 'jeweler';
+    // runes and gold bars beat everything: fetch a waiting batch first
+    let best: FactoryDef | null = null;
+    let bestVal = 0;
+    for (const f of FACTORIES) {
+      if (!this.g.factories.built.has(f.id)) continue;
+      let cl = 0;
+      for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === f.id && (o.state === 'toSaw' || o.state === 'load')) cl += o.carrier.free;
+      const spareF = this.g.factories.slot(f.id).out - cl;
+      const val = spareF >= 3 ? spareF * (f.output === 'rune' ? 400 : 150) : 0;
+      if (val > bestVal) {
+        bestVal = val;
+        best = f;
+      }
+    }
+    if (best) w.src = best.id;
+    else if (this.g.world.jeweler && gemSpare >= 4) w.src = 'jeweler';
     else w.src = this.g.world.mason && spare >= 4 && (s.sawOut < 6 || spare >= s.sawOut / 3) ? 'mason' : 'saw';
-    if (w.src === 'jeweler') this.go(w, JEWEL_OUT_PILE.x - 0.3, JEWEL_OUT_PILE.z + 2.4);
+    const fsrc = FACTORIES.find((f) => f.id === w.src);
+    if (fsrc) this.go(w, fsrc.outPad.x, fsrc.outPad.z + 1.4);
+    else if (w.src === 'jeweler') this.go(w, JEWEL_OUT_PILE.x - 0.3, JEWEL_OUT_PILE.z + 2.4);
     else if (w.src === 'mason') this.go(w, MASON_OUT_PILE.x - 0.3, MASON_OUT_PILE.z + 1.9);
     else this.go(w, SAW_OUT_PILE.x + 0.4, SAW_OUT_PILE.z + 1.3);
   }
@@ -135,7 +163,7 @@ export class Workers {
           break;
         case 'seek': {
           // a tree yields at least 2 logs: deliver when there's no room for them
-          if ((w.kind === 'miner' && !g.world.mason) || (w.kind === 'prospector' && !g.world.jeweler)) {
+          if ((w.kind === 'miner' && !g.world.mason) || (w.kind === 'prospector' && !g.world.jeweler) || (w.kind === 'digger' && !this.digFactory(w))) {
             w.state = 'idle';
             w.timer = 2;
             break;
@@ -149,8 +177,9 @@ export class Workers {
           }
           const wantRock = w.kind === 'miner';
           const wantCrystal = w.kind === 'prospector';
-          const wantKind = (k: string) => (wantCrystal ? k === 'crystal' : wantRock ? k === 'rock' : k !== 'rock' && k !== 'crystal');
-          const home = wantRock ? MASON_IN_PILE : wantCrystal ? JEWEL_IN_PILE : null;
+          const fac = w.kind === 'digger' ? this.digFactory(w) : null;
+          const wantKind = (k: string) => (fac ? k === fac.node : wantCrystal ? k === 'crystal' : wantRock ? k === 'rock' : k !== 'rock' && k !== 'crystal' && k !== 'ore' && k !== 'obsidian');
+          const home = wantRock ? MASON_IN_PILE : wantCrystal ? JEWEL_IN_PILE : fac ? { x: fac.inPad.x, z: fac.inPad.z } : null;
           let best: ResNode | null = null;
           let bd = Infinity;
           for (const n of g.nodes.list) {
@@ -235,13 +264,24 @@ export class Workers {
         case 'unload': {
           const miner = w.kind === 'miner';
           const pros = w.kind === 'prospector';
-          const pile = pros ? JEWEL_IN_PILE : miner ? MASON_IN_PILE : SAW_IN_PILE;
+          const dig = w.kind === 'digger' ? this.digFactory(w) : null;
+          const pile = dig ? { x: dig.inPad.x, z: dig.b.z + 2.4 } : pros ? JEWEL_IN_PILE : miner ? MASON_IN_PILE : SAW_IN_PILE;
           w.yaw = angleLerp(w.yaw, Math.atan2(pile.x - w.pos.x, pile.z - w.pos.z), damp(10, dt));
           w.timer -= dt;
           if (w.timer > 0) break;
           w.timer = 0.13;
           if (w.carrier.count === 0) {
             w.state = 'seek';
+            break;
+          }
+          if (dig) {
+            if (!g.factories.canAccept(dig.id)) break;
+            const it = w.carrier.take([dig.input], this.tmp);
+            if (it) g.factories.deposit(dig.id, this.tmp.clone());
+            else {
+              const other = w.carrier.take(['plank', 'stone', 'meat', 'brick', 'log', 'crystal', 'gem', 'ore', 'obsidian'], this.tmp);
+              if (other) g.pickups.spawn(other, this.tmp.x, this.tmp.y, this.tmp.z);
+            }
             break;
           }
           if (pros ? s.jewelIn + g.jewelInIncoming >= g.caps.jewelIn : miner ? s.masonIn + g.masonInIncoming >= g.caps.masonIn : s.sawIn + g.sawInIncoming >= g.caps.sawIn) break;
@@ -268,15 +308,17 @@ export class Workers {
         case 'load': {
           const fromMason = w.src === 'mason';
           const fromJewel = w.src === 'jeweler';
-          const pile = fromJewel ? JEWEL_OUT_PILE : fromMason ? MASON_OUT_PILE : SAW_OUT_PILE;
+          const fromFac = FACTORIES.find((f) => f.id === w.src) ?? null;
+          const pile = fromFac ? { x: fromFac.outPad.x, z: fromFac.b.z + 2.4 } : fromJewel ? JEWEL_OUT_PILE : fromMason ? MASON_OUT_PILE : SAW_OUT_PILE;
           w.yaw = angleLerp(w.yaw, Math.atan2(pile.x - w.pos.x, pile.z - w.pos.z), damp(10, dt));
           w.timer -= dt;
           w.stuckT += dt;
           if (w.timer > 0) break;
           w.timer = 0.15;
-          const avail = fromJewel ? s.jewelOut : fromMason ? s.masonOut : s.sawOut;
+          const avail = fromFac ? g.factories.slot(fromFac.id).out : fromJewel ? s.jewelOut : fromMason ? s.masonOut : s.sawOut;
           if (w.carrier.free > 0 && avail > 0) {
-            if (fromJewel) g.takeGemFromJeweler(w.carrier);
+            if (fromFac) g.factories.take(fromFac.id, w.carrier);
+            else if (fromJewel) g.takeGemFromJeweler(w.carrier);
             else if (fromMason) g.takeBrickFromMason(w.carrier);
             else g.takePlankFromSaw(w.carrier);
             w.stuckT = 0;
@@ -310,13 +352,13 @@ export class Workers {
             break;
           }
           if (s.marketStock.length + g.marketIncoming >= g.caps.market) break;
-          const item = w.carrier.take(['gem', 'brick', 'plank', 'crystal', 'log', 'meat'], this.tmp);
+          const item = w.carrier.take(['rune', 'goldbar', 'gem', 'obsidian', 'brick', 'ore', 'plank', 'crystal', 'log', 'meat'], this.tmp);
           if (item) g.depositToMarket(item, this.tmp);
           break;
         }
       }
       // harvesters vacuum up loose logs / stones nearby
-      if (w.harvester && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, [w.kind === 'prospector' ? 'crystal' : w.kind === 'miner' ? 'stone' : 'log']);
+      if (w.harvester && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, w.kind === 'digger' ? ['ore', 'obsidian'] : [w.kind === 'prospector' ? 'crystal' : w.kind === 'miner' ? 'stone' : 'log']);
 
       // stuck detection while walking: re-path
       if (w.speed01 > 0) {

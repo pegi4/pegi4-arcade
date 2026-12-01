@@ -39,6 +39,13 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Lucky Wheel** (by the campfire): one free spin every few minutes. Prizes include gold, big gold, FRENZY, golden trees, gems, a Treasure Goblin, a JACKPOT, or a permanent star.
   - **Star Shop** (by the campfire): spend New Season stars on permanent perks: Golden Touch, Head Start, Frenzy Master, Night Shift, Lucky Charm and Treasure Hunter. Spent stars still give their gold and speed bonus.
   - **Mastery:** once every upgrade is maxed, an endless Mastery upgrade appears (+5% gold and +1% speed per level).
+- **Kingdom update:** three more regions, about 50% more land.
+  - **Grand Meadow** (south-west): a huge old-growth forest.
+  - **Frostpeak** (north of the North Woods): snowy pines and **gold veins**. The **Smelter** turns gold ore into **gold bars** (150 gold each).
+  - **Ember Wastes** (east of the Quarry): lava fields and **obsidian** spires. The **Runeforge** turns obsidian into glowing **runes** (400 gold each).
+  - **Diggers** mine ore and obsidian, and carriers haul bars and runes to the market first.
+  - The **Monster Truck** gives +40 capacity and +15% speed.
+  - Higher caps on the classic upgrades, with a steeper "tier 2" price past the old caps.
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 
 Progress auto-saves to `localStorage`.

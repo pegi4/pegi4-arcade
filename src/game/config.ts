@@ -4,7 +4,7 @@
 /** Camera orbit angle around Y (isometric 45°). */
 export const CAMERA_YAW = Math.PI / 4;
 
-export type ItemType = 'log' | 'plank' | 'stone' | 'meat' | 'brick' | 'crystal' | 'gem' | 'coin';
+export type ItemType = 'log' | 'plank' | 'stone' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'coin';
 export type CarryType = Exclude<ItemType, 'coin'>;
 
 export const ITEM_HEIGHT: Record<ItemType, number> = {
@@ -15,6 +15,10 @@ export const ITEM_HEIGHT: Record<ItemType, number> = {
   brick: 0.17,
   crystal: 0.26,
   gem: 0.16,
+  ore: 0.24,
+  goldbar: 0.14,
+  obsidian: 0.24,
+  rune: 0.12,
   coin: 0.05,
 };
 
@@ -27,10 +31,14 @@ export const ITEM_VALUE: Record<CarryType, number> = {
   brick: 16,
   crystal: 10,
   gem: 60,
+  ore: 18,
+  goldbar: 150,
+  obsidian: 30,
+  rune: 400,
 };
 
 /** Every carryable type, most valuable first (used for selling / dropping). */
-export const CARRY_TYPES: CarryType[] = ['gem', 'brick', 'plank', 'crystal', 'meat', 'log', 'stone'];
+export const CARRY_TYPES: CarryType[] = ['rune', 'goldbar', 'gem', 'obsidian', 'brick', 'ore', 'plank', 'crystal', 'meat', 'log', 'stone'];
 
 export const PLAYER = {
   baseSpeed: 4.6,
@@ -68,6 +76,9 @@ export const ROCK = { hp: 5, respawn: 30 };
 
 /** Crystal clusters in the Crystal Caverns: tough, slow to regrow, worth it. */
 export const CRYSTAL = { hp: 12, respawn: 45 };
+/** Gold veins (Frostpeak) and obsidian spires (Ember Wastes). */
+export const ORE = { hp: 18, respawn: 50 };
+export const OBSIDIAN = { hp: 26, respawn: 60 };
 
 export const SAWMILL = {
   processTime: 0.9,
@@ -100,28 +111,32 @@ export const WAVES = {
 };
 
 export const UPGRADE_MAX = {
-  speed: 18,
-  power: 20,
-  capacity: 24,
+  speed: 26,
+  power: 32,
+  capacity: 36,
   workers: WORKER.max,
   tractor: 1,
-  sawmill: 20,
-  market: 20,
-  towers: 16,
-  value: 20,
-  crew: 12,
+  truck: 1,
+  sawmill: 28,
+  market: 30,
+  towers: 24,
+  value: 32,
+  crew: 20,
   miners: 4,
-  mason: 12,
-  walls: 10,
-  jeweler: 12,
+  mason: 18,
+  walls: 16,
+  jeweler: 18,
   prospectors: 4,
-  pet: 8,
+  pet: 12,
+  smelter: 16,
+  runeforge: 16,
+  diggers: 6,
   /** Endless: appears once everything else is maxed. */
   mastery: 100000,
 };
 
 /** Upgrades that only appear once a building exists. */
-export const UPGRADE_REQUIRES: Partial<Record<keyof typeof UPGRADE_MAX, string>> = { miners: 'mason', mason: 'mason', jeweler: 'jeweler', prospectors: 'jeweler' };
+export const UPGRADE_REQUIRES: Partial<Record<keyof typeof UPGRADE_MAX, string>> = { miners: 'mason', mason: 'mason', jeweler: 'jeweler', prospectors: 'jeweler', smelter: 'smelter', runeforge: 'runeforge', diggers: 'smelter', truck: 'frost' };
 
 /** Speed gained per level: full rate for the first 12, then a gentler slope. */
 export function speedBonus(level: number): number {
@@ -138,7 +153,16 @@ function curve(base: number, growth: number, level: number, knee: number): numbe
   return Math.round(base * Math.pow(growth, a) * Math.pow(1.22, b));
 }
 
+/** Caps before the Kingdom update: levels past these cost a steeper "tier 2" price. */
+const OLD_MAX: Partial<Record<UpgradeId, number>> = { speed: 18, power: 20, capacity: 24, sawmill: 20, market: 20, towers: 16, value: 20, crew: 12, mason: 12, walls: 10, jeweler: 12, pet: 8 };
+
 export function upgradeCost(id: UpgradeId, level: number): number {
+  const base = baseUpgradeCost(id, level);
+  const old = OLD_MAX[id];
+  return old !== undefined && level >= old ? Math.round(base * 4 * Math.pow(1.3, level - old + 1)) : base;
+}
+
+function baseUpgradeCost(id: UpgradeId, level: number): number {
   switch (id) {
     case 'speed':
       return curve(15, 1.55, level, 11);
@@ -172,6 +196,14 @@ export function upgradeCost(id: UpgradeId, level: number): number {
       return curve(2500, 1.7, level, 4);
     case 'pet':
       return level === 0 ? 1500 : curve(900, 1.6, level, 6);
+    case 'truck':
+      return 60000;
+    case 'smelter':
+      return curve(6000, 1.45, level, 8);
+    case 'runeforge':
+      return curve(15000, 1.45, level, 8);
+    case 'diggers':
+      return curve(12000, 1.6, level, 4);
     case 'mastery':
       return curve(20000, 1.18, level, 1000);
   }
@@ -199,7 +231,7 @@ export function buildingCaps(u: Record<UpgradeId, number>) {
 }
 export type BuildingCaps = ReturnType<typeof buildingCaps>;
 
-export type WorkerKind = 'lumberjack' | 'carrier' | 'miner' | 'prospector';
+export type WorkerKind = 'lumberjack' | 'carrier' | 'miner' | 'prospector' | 'digger';
 
 /** Order in which "Hire" produces workers. Carriers haul planks/bricks to the market. */
 export const HIRE_ORDER: Array<'lumberjack' | 'carrier'> = [

@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'wheel' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'wheel' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -150,6 +150,79 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(255,255,255,0.8)';
       ctx.fillRect(-s * 0.16, -s * 0.3, s * 0.08, s * 0.12);
+      break;
+    }
+    case 'ore': {
+      ctx.fillStyle = '#9aa3b0';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.4, s * 0.1);
+      ctx.lineTo(-s * 0.2, -s * 0.32);
+      ctx.lineTo(s * 0.22, -s * 0.36);
+      ctx.lineTo(s * 0.42, s * 0.02);
+      ctx.lineTo(s * 0.2, s * 0.34);
+      ctx.lineTo(-s * 0.22, s * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd23f';
+      for (const [x, y, r] of [[-0.1, -0.1, 0.09], [0.16, 0.06, 0.07], [-0.02, 0.16, 0.06], [0.12, -0.2, 0.05]]) {
+        ctx.beginPath();
+        ctx.arc(x * s, y * s, r * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'goldbar': {
+      ctx.strokeStyle = 'rgba(110,70,0,0.95)';
+      ctx.fillStyle = '#ffc21a';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.42, s * 0.2);
+      ctx.lineTo(-s * 0.26, -s * 0.16);
+      ctx.lineTo(s * 0.26, -s * 0.16);
+      ctx.lineTo(s * 0.42, s * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff1a0';
+      ctx.fillRect(-s * 0.2, -s * 0.12, s * 0.34, s * 0.06);
+      break;
+    }
+    case 'obsidian': {
+      ctx.strokeStyle = 'rgba(20,10,20,0.95)';
+      ctx.fillStyle = '#2a2230';
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.42);
+      ctx.lineTo(s * 0.28, s * 0.3);
+      ctx.lineTo(-s * 0.28, s * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#ff5a1f';
+      ctx.lineWidth = s * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.05, -s * 0.2);
+      ctx.lineTo(s * 0.06, 0);
+      ctx.lineTo(-s * 0.04, s * 0.2);
+      ctx.stroke();
+      break;
+    }
+    case 'rune': {
+      ctx.strokeStyle = 'rgba(20,10,40,0.95)';
+      ctx.fillStyle = '#2b2140';
+      ctx.beginPath();
+      ctx.roundRect(-s * 0.32, -s * 0.38, s * 0.64, s * 0.76, s * 0.12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#6ef0ff';
+      ctx.lineWidth = s * 0.07;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.24);
+      ctx.lineTo(0, s * 0.24);
+      ctx.moveTo(0, -s * 0.06);
+      ctx.lineTo(s * 0.16, -s * 0.2);
+      ctx.moveTo(0, s * 0.06);
+      ctx.lineTo(-s * 0.16, -s * 0.08);
+      ctx.stroke();
       break;
     }
     case 'wheel': {

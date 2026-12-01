@@ -131,8 +131,17 @@ export class World {
       const g = new THREE.Group();
       g.position.set((z.rect.x0 + z.rect.x1) / 2, 0, (z.rect.z0 + z.rect.z1) / 2);
       if (z.id !== 'bridge') {
-        const cave = z.id === 'caverns';
-        const plat = new THREE.Mesh(cave ? platformGeometry(w, d, 77, 0x9188b3, 0x4a4262, 0x6a5f8c) : platformGeometry(w, d, z.id.length * 17), MAT.std);
+        const geo =
+          z.id === 'caverns'
+            ? platformGeometry(w, d, 77, 0x9188b3, 0x4a4262, 0x6a5f8c)
+            : z.id === 'frost'
+              ? platformGeometry(w, d, 91, 0xeef4fb, 0x8a9bb0, 0xcfdbe8)
+              : z.id === 'ember'
+                ? platformGeometry(w, d, 93, 0x4a3b3f, 0x2a2024, 0x5a3a32)
+                : z.id === 'meadow'
+                  ? platformGeometry(w, d, 95, 0x8ee05a, COLORS.dirt, 0x6cc548)
+                  : platformGeometry(w, d, z.id.length * 17);
+        const plat = new THREE.Mesh(geo, MAT.std);
         plat.receiveShadow = true;
         g.add(plat);
         this.decorate(g, w, d, z.id, rnd);
@@ -222,6 +231,8 @@ export class World {
 
   private decorate(g: THREE.Group, w: number, d: number, id: ZoneId, rnd: () => number): void {
     if (id === 'caverns') return this.decorateCaverns(g, w, d, rnd);
+    if (id === 'frost') return this.decorateFrost(g, w, d, rnd);
+    if (id === 'ember') return this.decorateEmber(g, w, d, rnd);
     const flowerCols = [0xffffff, 0xffe14a, 0xff7eb6, 0xb18cff, 0xff6f61];
     const tufts = new THREE.InstancedMesh(tuftGeometry(), MAT.std, Math.round((w * d) / 6));
     const m = new THREE.Matrix4();
@@ -411,6 +422,45 @@ export class World {
       shards.setMatrixAt(i, m);
     }
     g.add(shards);
+  }
+
+  private scatter(g: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, n: number, w: number, d: number, rnd: () => number, minS: number, maxS: number, edgeBias = 0, shadow = true): void {
+    const im = new THREE.InstancedMesh(geo, mat, n);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const edge = rnd() < edgeBias;
+      v.set(edge ? (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.8 - rnd() * 2.5) : (rnd() - 0.5) * (w - 1), 0, (rnd() - 0.5) * (d - 1));
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
+      const sc = minS + rnd() * (maxS - minS);
+      s.set(sc, sc * (0.8 + rnd() * 0.5), sc);
+      m.compose(v, q, s);
+      im.setMatrixAt(i, m);
+    }
+    im.castShadow = shadow;
+    im.receiveShadow = true;
+    g.add(im);
+  }
+
+  /** Frostpeak: snow drifts, ice spikes, frosty boulders. */
+  private decorateFrost(g: THREE.Group, w: number, d: number, rnd: () => number): void {
+    const snow = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+    const ice = new THREE.MeshLambertMaterial({ color: 0xbfe6ff, emissive: 0x1a3a5a, flatShading: true, transparent: true, opacity: 0.9 });
+    this.scatter(g, new THREE.SphereGeometry(0.7, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.6, 0.45, 1.1), snow, Math.round((w * d) / 18), w, d, rnd, 0.6, 1.8, 0.3, false);
+    this.scatter(g, new THREE.ConeGeometry(0.22, 1.3, 5).translate(0, 0.65, 0), ice, Math.round((w * d) / 26), w, d, rnd, 0.6, 1.6, 0.6);
+  }
+
+  /** Ember Wastes: lava pools, basalt pillars, dead trees and smouldering vents. */
+  private decorateEmber(g: THREE.Group, w: number, d: number, rnd: () => number): void {
+    const lava = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
+    const basalt = new THREE.MeshLambertMaterial({ color: 0x2c2428, flatShading: true });
+    const dead = new THREE.MeshLambertMaterial({ color: 0x3a2a22, flatShading: true });
+    this.scatter(g, new THREE.CircleGeometry(0.9, 9).rotateX(-Math.PI / 2).translate(0, 0.02, 0).scale(1.4, 1, 0.9), lava, Math.round((w * d) / 40), w, d, rnd, 0.6, 1.5, 0.5, false);
+    this.scatter(g, new THREE.CylinderGeometry(0.35, 0.45, 2, 6).translate(0, 1, 0), basalt, Math.round((w * d) / 30), w, d, rnd, 0.5, 1.4, 0.75);
+    const tree = new THREE.CylinderGeometry(0.06, 0.12, 1.6, 5).translate(0, 0.8, 0);
+    this.scatter(g, tree, dead, Math.round((w * d) / 45), w, d, rnd, 0.8, 1.4, 0.7);
   }
 
   /** Build the Jeweler deep in the Crystal Caverns. */

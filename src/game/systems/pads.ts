@@ -5,7 +5,7 @@ import { padRingGeometry } from '../world/meshes';
 import { clamp, damp, easeOutBack } from '../util';
 import { CAMERA_YAW } from '../config';
 
-export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop';
+export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'facIn' | 'facOut';
 
 export interface PadLine {
   icon: IconKind;

@@ -30,6 +30,8 @@ export interface SaveData {
   /** Stonemason piles (stones waiting / bricks ready). */
   masonIn: number;
   masonOut: number;
+  /** Smelter / Runeforge piles by factory id. */
+  factories: Record<string, { in: number; out: number }>;
   /** Jeweler piles (crystals waiting / gems ready). */
   jewelIn: number;
   jewelOut: number;
@@ -100,6 +102,7 @@ export function defaultSave(): SaveData {
     masonOut: 0,
     jewelIn: 0,
     jewelOut: 0,
+    factories: {},
     goal: 0,
     walls: {},
     wallsDown: {},
@@ -131,6 +134,12 @@ export function loadSave(): SaveData {
     if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
     if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
     if (!merged.wallsDown || typeof merged.wallsDown !== 'object') merged.wallsDown = {};
+    if (!merged.factories || typeof merged.factories !== 'object') merged.factories = {};
+    for (const [k, v] of Object.entries(merged.factories)) {
+      const ok = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
+      if (!v || typeof v !== 'object') delete merged.factories[k];
+      else merged.factories[k] = { in: ok(v.in), out: ok(v.out) };
+    }
     for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
     }

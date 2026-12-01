@@ -1,0 +1,226 @@
+// Generic production buildings for the Kingdom regions (Smelter, Runeforge):
+// raw material in on the left pad, processed goods out on the right pad.
+// Same bookkeeping as the sawmill/mason/jeweler: inputs in flight are counted
+// in `incoming`, outputs in flight in `pendOut`, and persist() folds both in.
+import * as THREE from 'three';
+import type { CarryType, UpgradeId } from '../config';
+import { BUILDINGS } from '../world/layout';
+import { buildRuneforge, buildSmelter, type FactoryMesh } from '../world/meshes';
+import type { Carrier } from './stack';
+import type { Game } from '../Game';
+
+export type FactoryId = 'smelter' | 'runeforge';
+
+export interface FactoryDef {
+  id: FactoryId;
+  label: string;
+  input: CarryType;
+  output: CarryType;
+  /** Node kind its diggers mine. */
+  node: 'ore' | 'obsidian';
+  b: { x: number; z: number };
+  inPad: { x: number; z: number };
+  outPad: { x: number; z: number };
+  time: number;
+  capIn: number;
+  capOut: number;
+  upg: UpgradeId;
+  build: () => FactoryMesh;
+  padColor: number;
+  outColor: number;
+  sparks: number[];
+}
+
+export const FACTORIES: FactoryDef[] = [
+  {
+    id: 'smelter',
+    label: 'Smelter',
+    input: 'ore',
+    output: 'goldbar',
+    node: 'ore',
+    b: BUILDINGS.smelter,
+    inPad: BUILDINGS.smelterIn,
+    outPad: BUILDINGS.smelterOut,
+    time: 2.6,
+    capIn: 30,
+    capOut: 30,
+    upg: 'smelter',
+    build: buildSmelter,
+    padColor: 0xb8c0cc,
+    outColor: 0xffc21a,
+    sparks: [0xffb000, 0xffd23f, 0xffffff],
+  },
+  {
+    id: 'runeforge',
+    label: 'Runeforge',
+    input: 'obsidian',
+    output: 'rune',
+    node: 'obsidian',
+    b: BUILDINGS.runeforge,
+    inPad: BUILDINGS.runeforgeIn,
+    outPad: BUILDINGS.runeforgeOut,
+    time: 3.4,
+    capIn: 30,
+    capOut: 30,
+    upg: 'runeforge',
+    build: buildRuneforge,
+    padColor: 0x8a6f9a,
+    outColor: 0x6ef0ff,
+    sparks: [0x6ef0ff, 0xff5a1f, 0xffffff],
+  },
+];
+export const FACTORY_BY_ID = Object.fromEntries(FACTORIES.map((f) => [f.id, f])) as Record<FactoryId, FactoryDef>;
+
+/** Colliders for a built factory (main block + flanks). */
+export function factoryColliders(d: FactoryDef): Array<[number, number, number]> {
+  return [
+    [d.b.x, d.b.z, 2.0],
+    [d.b.x - 1.5, d.b.z, 1.5],
+    [d.b.x + 1.5, d.b.z, 1.5],
+  ];
+}
+
+interface Built {
+  def: FactoryDef;
+  mesh: FactoryMesh;
+  /** 0..1 progress of the current item, -1 idle. */
+  t: number;
+  incoming: number;
+  pendOut: number;
+}
+
+export class Factories {
+  built = new Map<FactoryId, Built>();
+  private tmp = new THREE.Vector3();
+
+  constructor(private g: Game) {}
+
+  caps(def: FactoryDef): { in: number; out: number; time: number } {
+    const lvl = this.g.save.upgrades[def.upg] ?? 0;
+    return { in: def.capIn + lvl * 12, out: def.capOut + lvl * 12, time: def.time * Math.pow(0.87, lvl) };
+  }
+
+  /** Save slot (created on first use). */
+  slot(id: FactoryId): { in: number; out: number } {
+    return (this.g.save.factories[id] ??= { in: 0, out: 0 });
+  }
+
+  build(id: FactoryId, animate: boolean): void {
+    if (this.built.has(id)) return;
+    const def = FACTORY_BY_ID[id];
+    const mesh = def.build();
+    mesh.group.position.set(def.b.x, 0, def.b.z);
+    this.g.world.group.add(mesh.group);
+    if (animate) this.g.world.popIn(mesh.group, 0.1);
+    this.built.set(id, { def, mesh, t: -1, incoming: 0, pendOut: 0 });
+    this.slot(id);
+  }
+
+  private benchWorld(b: Built, out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(b.mesh.bench).add(b.mesh.group.position);
+  }
+
+  inSlot(def: FactoryDef, i: number, out: THREE.Vector3): THREE.Vector3 {
+    const k = i % 9;
+    const layer = Math.floor(i / 9);
+    return out.set(def.inPad.x - 0.2 + ((k % 3) - 1) * 0.42, 0.18 + layer * 0.28, def.b.z + 2.4 + (Math.floor(k / 3) - 1) * 0.42);
+  }
+
+  outSlot(def: FactoryDef, i: number, out: THREE.Vector3): THREE.Vector3 {
+    const k = i % 9;
+    const layer = Math.floor(i / 9);
+    return out.set(def.outPad.x + 0.2 + ((k % 3) - 1) * 0.42, 0.1 + layer * 0.16, def.b.z + 2.4 + (Math.floor(k / 3) - 1) * 0.42);
+  }
+
+  /** Room for one more input (counting the ones still flying in)? */
+  canAccept(id: FactoryId): boolean {
+    const b = this.built.get(id);
+    if (!b) return false;
+    return this.slot(id).in + b.incoming < this.caps(b.def).in;
+  }
+
+  deposit(id: FactoryId, from: THREE.Vector3): void {
+    const b = this.built.get(id)!;
+    const s = this.slot(id);
+    b.incoming++;
+    const dest = this.inSlot(b.def, Math.min(s.in + b.incoming - 1, this.caps(b.def).in - 1), new THREE.Vector3());
+    this.g.flyers.launch(b.def.input, from, () => dest, () => {
+      b.incoming--;
+      s.in++;
+      this.g.sfx.drop();
+    }, 0.38, 1.4);
+  }
+
+  /** Move one finished item onto a carrier. */
+  take(id: FactoryId, carrier: Carrier): boolean {
+    const b = this.built.get(id);
+    const s = this.slot(id);
+    if (!b || s.out <= 0 || carrier.free <= 0) return false;
+    s.out--;
+    const from = this.outSlot(b.def, s.out, new THREE.Vector3());
+    this.g.sendToCarrier(b.def.output, from, carrier, 0.34);
+    return true;
+  }
+
+  /** Snapshot counts with everything in flight folded back in (for saving). */
+  snapshot(): Record<string, { in: number; out: number }> {
+    const out: Record<string, { in: number; out: number }> = {};
+    for (const [id, st] of Object.entries(this.g.save.factories)) {
+      const b = this.built.get(id as FactoryId);
+      out[id] = { in: st.in + (b ? b.incoming + (b.t >= 0 ? 1 : 0) : 0), out: st.out + (b ? b.pendOut : 0) };
+    }
+    return out;
+  }
+
+  update(dt: number, time: number): void {
+    for (const b of this.built.values()) {
+      const s = this.slot(b.def.id);
+      const caps = this.caps(b.def);
+      if (b.t < 0 && s.in > 0 && s.out + b.pendOut < caps.out) {
+        s.in--;
+        b.t = 0;
+      }
+      let work = 0;
+      if (b.t >= 0) {
+        work = 1;
+        b.t += dt / caps.time;
+        if (Math.random() < dt * 10) {
+          this.benchWorld(b, this.tmp);
+          this.g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 2, color: b.def.sparks, speed: 2.2, up: 2.6, size: 0.07, life: 0.5 });
+        }
+        if (b.t >= 1) {
+          b.t = -1;
+          const dest = this.outSlot(b.def, s.out + b.pendOut, new THREE.Vector3());
+          b.pendOut++;
+          this.g.flyers.launch(b.def.output, this.benchWorld(b, new THREE.Vector3()), () => dest, () => {
+            b.pendOut--;
+            s.out++;
+            this.g.sfx.drop();
+          }, 0.45, 0.9);
+        }
+      }
+      b.mesh.update(work, time);
+    }
+  }
+
+  render(): void {
+    const items = this.g.items;
+    const p = this.tmp;
+    for (const b of this.built.values()) {
+      const s = this.slot(b.def.id);
+      const caps = this.caps(b.def);
+      for (let i = 0; i < Math.min(s.in, caps.in); i++) {
+        this.inSlot(b.def, i, p);
+        items.push(b.def.input, p.x, p.y, p.z, 0, i * 1.1, 0, 1);
+      }
+      for (let i = 0; i < Math.min(s.out, caps.out); i++) {
+        this.outSlot(b.def, i, p);
+        items.push(b.def.output, p.x, p.y, p.z, 0, i * 0.7, 0, 1);
+      }
+      if (b.t >= 0) {
+        this.benchWorld(b, p);
+        items.push(b.t < 0.5 ? b.def.input : b.def.output, p.x, p.y + 0.1, p.z, 0, b.t * 10, 0, 1.2);
+      }
+    }
+  }
+}

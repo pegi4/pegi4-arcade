@@ -255,7 +255,8 @@ export class Combat {
           if (shared) continue;
           // once the bridge exists, raiders from the east come over it (through the gate)
           if (z.id === 'camp' && e === 'e' && (Math.abs(zz) < 3 || this.g.zoneOpen('quarry'))) continue;
-          const dist = Math.hypot(x, zz);
+          // far edges are preferred, but capped so the huge map doesn't send every raid on a long march
+          const dist = Math.min(30, Math.hypot(x, zz));
           cands.push({ x, z: zz, w: dist * dist });
         }
       }

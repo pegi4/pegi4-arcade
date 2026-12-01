@@ -199,6 +199,42 @@ export function crystalGeometry(seed = 7): THREE.BufferGeometry {
   return merge(parts);
 }
 
+/** Grey boulder laced with gold veins (Frostpeak). */
+export function oreGeometry(seed = 13): THREE.BufferGeometry {
+  const rnd = mulberry32(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const main = new THREE.DodecahedronGeometry(0.78, 0);
+  jitterVerts(main, 0.22, seed);
+  parts.push(paint(T(main, 0, 0.46, 0, 0, 0, 0, [1.15, 0.85, 1.05]), 0x8d95a3, 0.15, seed));
+  for (let i = 0; i < 7; i++) {
+    const a = rnd() * Math.PI * 2;
+    const y = 0.25 + rnd() * 0.6;
+    const r = 0.62 + rnd() * 0.12;
+    parts.push(paint(T(new THREE.OctahedronGeometry(0.12 + rnd() * 0.08, 0), Math.cos(a) * r, y, Math.sin(a) * r, rnd(), rnd(), rnd()), i % 2 ? 0xffd23f : 0xffb000, 0.06, seed + i));
+  }
+  parts.push(paint(T(new THREE.BoxGeometry(0.5, 0.18, 0.4), 0, 1.0, 0, 0.2, 0.4, 0), 0xfff1f6, 0.05, seed + 20));
+  return merge(parts);
+}
+
+/** Jagged black obsidian spires with molten cracks (Ember Wastes). */
+export function obsidianGeometry(seed = 17): THREE.BufferGeometry {
+  const rnd = mulberry32(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(paint(T(new THREE.DodecahedronGeometry(0.6, 0), 0, 0.2, 0, 0, 0, 0, [1.3, 0.5, 1.2]), 0x3a2f36, 0.1, seed));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + rnd() * 0.4;
+    const r = i === 0 ? 0 : 0.32 + rnd() * 0.15;
+    const h = i === 0 ? 1.7 : 0.8 + rnd() * 0.6;
+    const tilt = i === 0 ? 0 : 0.3 + rnd() * 0.2;
+    parts.push(paint(T(new THREE.ConeGeometry(0.22, h, 5), Math.cos(a) * r, 0.2 + h / 2, Math.sin(a) * r, Math.sin(a) * tilt, 0, -Math.cos(a) * tilt), i % 2 ? 0x1c1620 : 0x2a2230, 0.08, seed + i));
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = rnd() * Math.PI * 2;
+    parts.push(paint(T(new THREE.BoxGeometry(0.06, 0.5, 0.06), Math.cos(a) * 0.3, 0.45, Math.sin(a) * 0.3, rnd() * 0.5, a, 0), 0xff5a1f, 0.05, seed + 10 + i));
+  }
+  return merge(parts);
+}
+
 export function rockGeometry(seed = 5): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const rnd = mulberry32(seed);
@@ -258,6 +294,32 @@ export function itemGeometry(type: string): THREE.BufferGeometry {
         paint(T(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 8), 0, 0.03, 0), 0xff4fd8, 0.06, 24),
         paint(T(new THREE.ConeGeometry(0.2, 0.18, 8), 0, -0.09, 0, Math.PI, 0, 0), 0xd21fb0, 0.06, 25),
         paint(T(new THREE.CylinderGeometry(0.12, 0.2, 0.06, 8), 0, 0.09, 0), 0xffa8ef, 0.05, 26),
+      ]);
+    case 'ore': {
+      const g = new THREE.DodecahedronGeometry(0.17, 0);
+      jitterVerts(g, 0.05, 31);
+      return merge([
+        paint(T(g, 0, 0, 0, 0, 0, 0, [1.2, 0.85, 1.1]), 0x8d95a3, 0.15, 31),
+        paint(T(new THREE.OctahedronGeometry(0.07, 0), 0.1, 0.08, 0.05), 0xffd23f, 0.05),
+        paint(T(new THREE.OctahedronGeometry(0.06, 0), -0.09, 0.05, -0.06), 0xffb000, 0.05),
+      ]);
+    }
+    case 'goldbar':
+      return merge([
+        paint(T(new THREE.CylinderGeometry(0.17, 0.24, 0.13, 4), 0, 0, 0, 0, Math.PI / 4, 0, [1.6, 1, 0.8]), 0xffc21a, 0.05, 32),
+        paint(T(new THREE.BoxGeometry(0.36, 0.01, 0.12), 0, 0.07, 0), 0xfff1a0, 0.03),
+      ]);
+    case 'obsidian':
+      return merge([
+        paint(T(new THREE.ConeGeometry(0.13, 0.42, 5), 0, 0.02, 0, 0, 0, Math.PI / 2), 0x241c28, 0.08, 33),
+        paint(T(new THREE.ConeGeometry(0.09, 0.3, 5), 0.02, -0.05, 0.12, 0, 0, Math.PI / 2 + 0.3), 0x3a2f36, 0.06, 34),
+        paint(T(new THREE.BoxGeometry(0.3, 0.025, 0.025), 0, 0.04, 0), 0xff5a1f, 0.04),
+      ]);
+    case 'rune':
+      return merge([
+        paint(T(new THREE.BoxGeometry(0.4, 0.09, 0.3), 0, 0, 0), 0x2b2140, 0.06, 35),
+        paint(T(new THREE.BoxGeometry(0.28, 0.1, 0.05), 0, 0.01, 0), 0x6ef0ff, 0.03),
+        paint(T(new THREE.BoxGeometry(0.05, 0.1, 0.2), 0, 0.01, 0), 0x6ef0ff, 0.03),
       ]);
     case 'coin':
       return merge([
@@ -624,6 +686,98 @@ export function buildJeweler(): { group: THREE.Group; gem: THREE.Object3D; lamp:
   gem.position.set(0, 3.2, 0.6);
   group.add(gem);
   return { group, gem, lamp };
+}
+
+/** Animated production building returned by the factory builders. */
+export interface FactoryMesh {
+  group: THREE.Group;
+  update(work: number, time: number): void;
+  /** World point items pop out of. */
+  bench: THREE.Vector3;
+}
+
+/** Smelter: a stone furnace with a roaring mouth, chimney and a gold mould. */
+export function buildSmelter(): FactoryMesh {
+  const group = new THREE.Group();
+  const p: THREE.BufferGeometry[] = [];
+  p.push(paint(T(new THREE.BoxGeometry(5.2, 0.3, 3.6), 0, 0.15, 0), 0x6c7480, 0.12, 1));
+  // furnace body
+  p.push(paint(T(new THREE.CylinderGeometry(1.25, 1.55, 2.4, 8), -0.9, 1.5, -0.4), 0x9aa3ad, 0.16, 2));
+  p.push(paint(T(new THREE.CylinderGeometry(1.0, 1.25, 0.5, 8), -0.9, 2.95, -0.4), 0x7d8794, 0.14, 3));
+  p.push(paint(T(new THREE.BoxGeometry(0.7, 2.6, 0.7), -1.6, 3.6, -1.0), 0x6c7480, 0.14, 4));
+  p.push(paint(T(new THREE.BoxGeometry(0.9, 0.25, 0.9), -1.6, 4.95, -1.0), 0x4c5260, 0.1, 5));
+  p.push(paint(T(new THREE.BoxGeometry(0.85, 0.75, 0.2), -0.9, 1.05, 0.9), 0x2b1a12, 0.05, 6));
+  // anvil + mould bench
+  p.push(paint(T(new THREE.BoxGeometry(1.6, 0.18, 1.0), 1.3, 0.95, 0.4), 0x8a5a2e, 0.08, 7));
+  for (const x of [0.6, 2.0]) p.push(paint(T(new THREE.BoxGeometry(0.16, 0.7, 0.8), x, 0.55, 0.4), 0x5a3a1e, 0.08, 8));
+  p.push(paint(T(new THREE.BoxGeometry(0.9, 0.12, 0.4), 1.3, 1.1, 0.4), 0x3a3f4a, 0.06, 9));
+  // snowy caps
+  p.push(paint(T(new THREE.CylinderGeometry(1.05, 1.0, 0.18, 8), -0.9, 3.25, -0.4), 0xf2f7ff, 0.04, 10));
+  p.push(paint(T(new THREE.BoxGeometry(0.95, 0.15, 0.95), -1.6, 5.15, -1.0), 0xf2f7ff, 0.04, 11));
+  // sign with a gold bar
+  p.push(paint(T(new THREE.BoxGeometry(1.4, 0.5, 0.08), 1.3, 2.0, -0.6), 0xf3d39a, 0.05, 12));
+  p.push(paint(T(new THREE.BoxGeometry(0.6, 0.18, 0.06), 1.3, 2.0, -0.55), 0xffc21a, 0.05, 13));
+  group.add(mesh(merge(p)));
+  const fire = new THREE.Mesh(paint(T(new THREE.BoxGeometry(0.7, 0.6, 0.06), -0.9, 1.05, 1.0), 0xff7a1a), MAT.basic.clone());
+  group.add(fire);
+  const smoke: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshLambertMaterial({ color: 0xd8dde6, transparent: true, opacity: 0.7, flatShading: true }));
+    group.add(s);
+    smoke.push(s);
+  }
+  return {
+    group,
+    bench: new THREE.Vector3(1.3, 1.35, 0.4),
+    update(work, time) {
+      (fire.material as THREE.MeshBasicMaterial).color.setRGB(1, 0.35 + work * 0.35 + Math.sin(time * 9) * 0.08, 0.05 + work * 0.1);
+      smoke.forEach((s, i) => {
+        const t = (time * (0.35 + work * 0.4) + i / 3) % 1;
+        s.position.set(-1.6 + Math.sin(time + i) * 0.2, 5.3 + t * 2.4, -1.0);
+        s.scale.setScalar(0.6 + t * 1.2);
+        (s.material as THREE.MeshLambertMaterial).opacity = 0.7 * (1 - t);
+      });
+    },
+  };
+}
+
+/** Runeforge: an obsidian altar over a lava basin with a floating glowing rune. */
+export function buildRuneforge(): FactoryMesh {
+  const group = new THREE.Group();
+  const p: THREE.BufferGeometry[] = [];
+  p.push(paint(T(new THREE.CylinderGeometry(3.2, 3.4, 0.35, 10), 0, 0.17, 0), 0x2a2230, 0.1, 1));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    p.push(paint(T(new THREE.ConeGeometry(0.35, 2.6 + (i % 2) * 0.8, 5), Math.cos(a) * 2.5, 1.5, Math.sin(a) * 2.5 - 0.3), 0x1c1620, 0.08, 2 + i));
+  }
+  p.push(paint(T(new THREE.BoxGeometry(2.2, 1.0, 1.4), 0, 0.85, -0.2), 0x3a2f36, 0.1, 10));
+  p.push(paint(T(new THREE.BoxGeometry(2.5, 0.2, 1.7), 0, 1.45, -0.2), 0x241c28, 0.08, 11));
+  group.add(mesh(merge(p)));
+  const lava = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.06, 16), MAT.basic.clone());
+  lava.position.set(0, 0.38, 1.5);
+  group.add(lava);
+  const rune = mesh(
+    merge([
+      paint(new THREE.BoxGeometry(0.8, 1.1, 0.14), 0x2b2140, 0.05),
+      paint(T(new THREE.BoxGeometry(0.12, 0.8, 0.16), 0, 0, 0), 0x6ef0ff, 0.02),
+      paint(T(new THREE.BoxGeometry(0.4, 0.1, 0.16), 0.12, 0.15, 0, 0, 0, 0.6), 0x6ef0ff, 0.02),
+    ]),
+  );
+  rune.position.set(0, 3.0, -0.2);
+  const runeMat = (rune.material as THREE.Material).clone() as THREE.MeshLambertMaterial;
+  runeMat.emissive = new THREE.Color(0x0a6080);
+  rune.material = runeMat;
+  group.add(rune);
+  return {
+    group,
+    bench: new THREE.Vector3(0, 1.75, -0.2),
+    update(work, time) {
+      (lava.material as THREE.MeshBasicMaterial).color.setRGB(1, 0.3 + Math.sin(time * 2) * 0.08 + work * 0.15, 0.05);
+      rune.rotation.y = time * (0.6 + work * 4);
+      rune.position.y = 3.0 + Math.sin(time * 1.8) * 0.15;
+      runeMat.emissive.setRGB(0.04, 0.3 + work * 0.4 + Math.sin(time * 5) * 0.05, 0.4 + work * 0.4);
+    },
+  };
 }
 
 /** The end-game monument: a golden hero on a stone plinth. */

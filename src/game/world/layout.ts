@@ -9,7 +9,7 @@ export interface Rect {
   z1: number;
 }
 
-export type ZoneId = 'camp' | 'north' | 'quarry' | 'bridge' | 'west' | 'south' | 'caverns';
+export type ZoneId = 'camp' | 'north' | 'quarry' | 'bridge' | 'west' | 'south' | 'caverns' | 'meadow' | 'frost' | 'ember';
 
 export interface ZoneDef {
   id: ZoneId;
@@ -21,6 +21,9 @@ export interface ZoneDef {
   rocks: number;
   /** Crystal clusters (Crystal Caverns only). */
   crystals?: number;
+  /** Gold veins (Frostpeak) and obsidian spires (Ember Wastes). */
+  ores?: number;
+  obsidian?: number;
   bigTreeChance: number;
   pine: boolean;
   /** Where enemies may emerge from (outer edges only). */
@@ -38,6 +41,10 @@ export const ZONES: ZoneDef[] = [
   { id: 'south', name: 'Pine Ridge', rect: { x0: -12, z0: 12, x1: 12, z1: 38 }, unlock: 'south', trees: 55, rocks: 8, bigTreeChance: 0.7, pine: true, spawnEdges: ['s', 'w', 'e'] },
   // appended last so the seeded node layout of every older zone stays put
   { id: 'caverns', name: 'Crystal Caverns', rect: { x0: 22.5, z0: -44, x1: 50, z1: -14 }, unlock: 'caverns', trees: 6, rocks: 10, crystals: 18, bigTreeChance: 0.5, pine: true, spawnEdges: [] },
+  // Kingdom update (appended last for the same reason)
+  { id: 'meadow', name: 'Grand Meadow', rect: { x0: -38, z0: 12, x1: -12, z1: 40 }, unlock: 'meadow', trees: 72, rocks: 12, bigTreeChance: 0.8, pine: false, spawnEdges: ['s', 'w'] },
+  { id: 'frost', name: 'Frostpeak', rect: { x0: -12, z0: -62, x1: 12, z1: -36 }, unlock: 'frost', trees: 24, rocks: 6, ores: 16, bigTreeChance: 0.5, pine: true, spawnEdges: ['n'] },
+  { id: 'ember', name: 'Ember Wastes', rect: { x0: 46, z0: -14, x1: 74, z1: 14 }, unlock: 'ember', trees: 0, rocks: 8, obsidian: 16, bigTreeChance: 0, pine: false, spawnEdges: ['e'] },
 ];
 
 export const ZONE_BY_ID = Object.fromEntries(ZONES.map((z) => [z.id, z])) as Record<ZoneId, ZoneDef>;
@@ -52,7 +59,7 @@ export interface UnlockDef {
   cost: Cost;
   /** Unlock that must be completed before this pad appears. */
   requires?: string;
-  kind: 'zone' | 'tower' | 'building' | 'monument' | 'wall' | 'jeweler';
+  kind: 'zone' | 'tower' | 'building' | 'monument' | 'wall' | 'jeweler' | 'factory';
   tower?: TowerKind;
   towerSlot?: number;
 }
@@ -73,6 +80,11 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'mason', label: 'Stonemason', x: 29.5, z: -4.7, cost: { gold: 500, plank: 30, stone: 20 }, kind: 'building', requires: 'south' },
   { id: 'monument', label: 'Golden Statue', x: 0, z: 21.6, cost: { gold: 5000, brick: 60, plank: 80 }, kind: 'monument', requires: 'mason' },
   { id: 'caverns', label: 'Crystal Caverns', x: 38, z: -12, cost: { gold: 6000, brick: 40 }, kind: 'zone', requires: 'mason' },
+  { id: 'meadow', label: 'Grand Meadow', x: -25, z: 10.2, cost: { gold: 15000, plank: 120 }, kind: 'zone', requires: 'south' },
+  { id: 'frost', label: 'Frostpeak', x: 0, z: -34.2, cost: { gold: 25000, gem: 25 }, kind: 'zone', requires: 'jeweler' },
+  { id: 'smelter', label: 'Smelter', x: 0, z: -51, cost: { gold: 40000, ore: 30, brick: 80 }, kind: 'factory', requires: 'frost' },
+  { id: 'ember', label: 'Ember Wastes', x: 44, z: 0, cost: { gold: 80000, goldbar: 30 }, kind: 'zone', requires: 'smelter' },
+  { id: 'runeforge', label: 'Runeforge', x: 60, z: 2.5, cost: { gold: 120000, obsidian: 30, goldbar: 30 }, kind: 'factory', requires: 'ember' },
   { id: 'jeweler', label: 'Jeweler', x: 36, z: -31, cost: { gold: 8000, crystal: 24, brick: 40 }, kind: 'jeweler', requires: 'caverns' },
 ];
 
@@ -123,6 +135,13 @@ export const BUILDINGS = {
   jeweler: { x: 36, z: -35 },
   jewelerIn: { x: 32.5, z: -31 },
   jewelerOut: { x: 39.5, z: -31 },
+  /** Smelter in Frostpeak, Runeforge in the Ember Wastes (in pad left, out pad right). */
+  smelter: { x: 0, z: -55.5 },
+  smelterIn: { x: -3.6, z: -51 },
+  smelterOut: { x: 3.6, z: -51 },
+  runeforge: { x: 60, z: -1.5 },
+  runeforgeIn: { x: 56.4, z: 2.5 },
+  runeforgeOut: { x: 63.6, z: 2.5 },
   /** Fun corner by the campfire. */
   wheel: { x: 3.9, z: 2.7 },
   starShop: { x: -3.9, z: 2.7 },
@@ -191,6 +210,13 @@ export function exclusionCircles(): Array<[number, number, number]> {
     [38, -14, 3.2],
     [BUILDINGS.jeweler.x, BUILDINGS.jeweler.z + 2, 5.8],
     [BUILDINGS.wheel.x, BUILDINGS.wheel.z, 1.8],
+    // Kingdom portals + factory yards
+    [0, -36, 3],
+    [46, 0, 3.2],
+    [-25, 12, 3],
+    [-12, 25, 3],
+    [BUILDINGS.smelter.x, BUILDINGS.smelter.z + 2, 6],
+    [BUILDINGS.runeforge.x, BUILDINGS.runeforge.z + 2, 6],
     [BUILDINGS.starShop.x, BUILDINGS.starShop.z, 1.8],
   ];
   for (const u of UNLOCKS) out.push([u.x, u.z, u.kind === 'tower' ? 2.8 : 2.2]);
@@ -213,6 +239,10 @@ const PORTALS: Portal[] = [
   { a: 'camp', b: 'bridge', x: 11.5, z: 0 },
   { a: 'bridge', b: 'quarry', x: 23, z: 0 },
   { a: 'quarry', b: 'caverns', x: 38, z: -14 },
+  { a: 'north', b: 'frost', x: 0, z: -36 },
+  { a: 'quarry', b: 'ember', x: 46, z: 0 },
+  { a: 'west', b: 'meadow', x: -25, z: 12 },
+  { a: 'south', b: 'meadow', x: -12, z: 25 },
 ];
 
 export function inRect(r: Rect, x: number, z: number, margin = 0): boolean {

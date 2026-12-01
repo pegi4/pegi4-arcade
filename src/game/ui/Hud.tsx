@@ -138,6 +138,10 @@ const UPG_ICON: Record<string, string> = {
   prospectors: '🔮',
   pet: '🦊',
   mastery: '👑',
+  smelter: '🔥',
+  runeforge: '🔷',
+  diggers: '⛏️',
+  truck: '🛻',
 };
 
 function GoalCard({ goal }: { goal: NonNullable<HudState['goal']> }) {
