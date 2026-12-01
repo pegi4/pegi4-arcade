@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Back Stack</string>
+    <string name="title_activity_main">Back Stack</string>
+    <string name="package_name">com.pegi4.backstack</string>
+    <string name="custom_url_scheme">com.pegi4.backstack</string>
+</resources>

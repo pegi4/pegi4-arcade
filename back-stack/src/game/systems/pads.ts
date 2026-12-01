@@ -1,0 +1,201 @@
+// Glowing ground pads with canvas-rendered labels and progress fills.
+import * as THREE from 'three';
+import { drawIcon, type IconKind } from '../fx/icons';
+import { padRingGeometry } from '../world/meshes';
+import { clamp, damp, easeOutBack } from '../util';
+import { CAMERA_YAW } from '../config';
+
+export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'facIn' | 'facOut';
+
+export interface PadLine {
+  icon: IconKind;
+  text: string;
+  done?: boolean;
+}
+
+export class Pad {
+  group = new THREE.Group();
+  kind: PadKind;
+  id: string;
+  x: number;
+  z: number;
+  size: number;
+  visible = true;
+  occupied = false;
+  /** Seconds the player has been standing on it. */
+  stay = 0;
+  /** Transfer cadence accumulator. */
+  acc = 0;
+  progress = 0;
+  private shownProgress = 0;
+  private ring: THREE.Mesh;
+  private fill: THREE.Mesh;
+  private prog: THREE.Mesh | null = null;
+  private label: THREE.Mesh;
+  private tex: THREE.CanvasTexture;
+  private canvas: HTMLCanvasElement;
+  private sig = '';
+  private ringMat: THREE.MeshBasicMaterial;
+  private fillMat: THREE.MeshBasicMaterial;
+  private popT = 1;
+  /** Brief scale punch when something lands on the pad. */
+  punch = 0;
+  private hideT = -1;
+  color: number;
+
+  constructor(kind: PadKind, id: string, x: number, z: number, size: number, color: number, withProgress = false) {
+    this.kind = kind;
+    this.id = id;
+    this.x = x;
+    this.z = z;
+    this.size = size;
+    this.color = color;
+    this.group.position.set(x, 0.035, z);
+    this.group.rotation.y = CAMERA_YAW;
+
+    this.ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false });
+    const outer = padRingGeometry(size);
+    // ring = outer frame drawn as a slightly bigger shape behind the fill
+    this.ring = new THREE.Mesh(outer, this.ringMat);
+    this.ring.renderOrder = 1;
+    this.group.add(this.ring);
+
+    this.fillMat = new THREE.MeshBasicMaterial({ color: 0x2b4a2a, transparent: true, opacity: 0.35, depthWrite: false });
+    this.fill = new THREE.Mesh(padRingGeometry(size * 0.86), this.fillMat);
+    this.fill.position.y = 0.004;
+    this.fill.renderOrder = 2;
+    this.group.add(this.fill);
+
+    if (withProgress) {
+      const pg = new THREE.PlaneGeometry(size * 0.86, size * 0.86);
+      pg.rotateX(-Math.PI / 2);
+      pg.translate(0, 0, -size * 0.43);
+      this.prog = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }));
+      this.prog.position.set(0, 0.006, size * 0.43);
+      this.prog.scale.z = 0.0001;
+      this.prog.renderOrder = 3;
+      this.group.add(this.prog);
+    }
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 256;
+    this.canvas.height = 320;
+    this.tex = new THREE.CanvasTexture(this.canvas);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.anisotropy = 4;
+    this.tex.generateMipmaps = false;
+    this.tex.minFilter = THREE.LinearFilter;
+    const lg = new THREE.PlaneGeometry(size * 0.95, size * 0.95 * 1.25);
+    lg.rotateX(-Math.PI / 2);
+    this.label = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthWrite: false }));
+    this.label.position.set(0, 0.01, size * 0.12);
+    this.label.renderOrder = 4;
+    this.group.add(this.label);
+  }
+
+  /** Redraw label only when its content signature changes. */
+  setLabel(title: string, lines: PadLine[], big?: IconKind, accepts?: IconKind[]): void {
+    const sig = title + '|' + lines.map((l) => l.icon + l.text + (l.done ? '1' : '0')).join(',') + (big ?? '') + (accepts?.join('') ?? '');
+    if (sig === this.sig) return;
+    this.sig = sig;
+    const ctx = this.canvas.getContext('2d')!;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const font = (px: number) => `800 ${px}px "Baloo 2", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    // title on top (outside pad area)
+    if (title) {
+      ctx.font = font(44);
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = 'rgba(30,50,25,0.85)';
+      ctx.strokeText(title, W / 2, 36);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(title, W / 2, 36);
+    }
+    const top = 64;
+    // three or more cost lines: shrink the icon and tighten spacing so all of them fit
+    const tight = lines.length >= 3;
+    const step = tight ? 56 : 62;
+    if (big) {
+      if (tight) drawIcon(ctx, big, W / 2, top + 34, 64);
+      else drawIcon(ctx, big, W / 2, top + (lines.length ? 64 : 110), lines.length ? 96 : 150);
+    }
+    const startY = big ? top + (tight ? 98 : 150) : top + 110 - (lines.length - 1) * 30;
+    lines.forEach((l, i) => {
+      const y = startY + i * step;
+      ctx.font = font(48);
+      const tw = ctx.measureText(l.text).width;
+      const total = 52 + 10 + tw;
+      const x0 = W / 2 - total / 2;
+      drawIcon(ctx, l.icon, x0 + 26, y, 56);
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = 'rgba(30,50,25,0.85)';
+      ctx.strokeText(l.text, x0 + 62 + tw / 2, y + 2);
+      ctx.fillStyle = l.done ? '#9dff8a' : '#ffffff';
+      ctx.fillText(l.text, x0 + 62 + tw / 2, y + 2);
+    });
+    // row of small icons: what this pad accepts
+    if (accepts?.length) {
+      const y = startY + lines.length * step + 6;
+      const gap = Math.min(54, (W - 72) / Math.max(1, accepts.length - 1));
+      const x0 = W / 2 - ((accepts.length - 1) * gap) / 2;
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.roundRect(x0 - 32, y - 28, (accepts.length - 1) * gap + 64, 56, 28);
+      ctx.fill();
+      accepts.forEach((ic, i) => drawIcon(ctx, ic, x0 + i * gap, y, 46));
+    }
+    this.tex.needsUpdate = true;
+  }
+
+  contains(x: number, z: number): boolean {
+    const h = this.size / 2;
+    const dx = x - this.x;
+    const dz = z - this.z;
+    const c = Math.cos(CAMERA_YAW);
+    const s = Math.sin(CAMERA_YAW);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    return this.visible && Math.abs(lx) < h && Math.abs(lz) < h;
+  }
+
+  show(animate: boolean): void {
+    this.visible = true;
+    this.group.visible = true;
+    this.hideT = -1;
+    this.popT = animate ? 0 : 1;
+  }
+
+  hide(animate: boolean): void {
+    this.visible = false;
+    if (!animate) this.group.visible = false;
+    else this.hideT = 0;
+  }
+
+  update(dt: number, time: number): void {
+    if (this.hideT >= 0) {
+      this.hideT += dt / 0.3;
+      const s = Math.max(0.001, 1 - this.hideT);
+      this.group.scale.setScalar(s * (1 + Math.sin(this.hideT * Math.PI) * 0.3));
+      if (this.hideT >= 1) {
+        this.group.visible = false;
+        this.hideT = -1;
+      }
+      return;
+    }
+    if (!this.visible) return;
+    if (this.popT < 1) this.popT = Math.min(1, this.popT + dt / 0.5);
+    const occ = this.occupied ? 1 : 0;
+    this.punch = Math.max(0, this.punch - dt * 5);
+    const pulse = 1 + Math.sin(time * 4 + this.x) * 0.03 + occ * 0.06 + this.punch * 0.12;
+    this.group.scale.setScalar(easeOutBack(this.popT) * pulse);
+    this.ringMat.opacity = 0.75 + Math.sin(time * 5 + this.z) * 0.2 + occ * 0.1;
+    this.fillMat.opacity = 0.32 + occ * 0.15;
+    if (this.prog) {
+      this.shownProgress += (this.progress - this.shownProgress) * damp(12, dt);
+      this.prog.scale.z = Math.max(0.0001, clamp(this.shownProgress, 0, 1));
+    }
+  }
+}
