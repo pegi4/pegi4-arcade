@@ -134,6 +134,10 @@ const UPG_ICON: Record<string, string> = {
   miners: '⛏️',
   mason: '🧱',
   walls: '🛡️',
+  jeweler: '💎',
+  prospectors: '🔮',
+  pet: '🦊',
+  mastery: '👑',
 };
 
 function GoalCard({ goal }: { goal: NonNullable<HudState['goal']> }) {
@@ -170,16 +174,17 @@ const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrad
     );
   }
   return (
-    <button className={`upg ${maxed ? 'maxed' : afford ? 'afford' : 'poor'}`} disabled={maxed} onClick={() => onBuy(u.id)} data-ui>
+    <button className={`upg ${maxed ? 'maxed' : afford ? 'afford' : 'poor'}${u.endless ? ' endless' : ''}`} disabled={maxed} onClick={() => onBuy(u.id)} data-ui>
       <div className="upg-ico">{UPG_ICON[u.id]}</div>
       <div className="upg-body">
         <div className="upg-title">
           {u.label}
-          {u.max > 1 && <span className="upg-lvl">Lv {u.level}</span>}
+          {u.max > 1 && !u.endless && <span className="upg-lvl">Lv {u.level}</span>}
         </div>
         <div className="upg-desc">{maxed ? u.desc : `${u.desc} → ${u.next}`}</div>
         <div className="upg-pips">
           {u.max > 1 &&
+            !u.endless &&
             Array.from({ length: Math.min(u.max, 12) }, (_, i) => <i key={i} className={i < Math.round((u.level * Math.min(u.max, 12)) / u.max) ? 'on' : ''} />)}
         </div>
       </div>
@@ -197,6 +202,122 @@ const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrad
   );
 });
 
+function StarShop({ shop, game }: { shop: NonNullable<HudState['shop']>; game: Game }) {
+  return (
+    <div className="modal-bg" data-ui onClick={() => game.closeShop()}>
+      <div className="modal shop" onClick={(e) => e.stopPropagation()}>
+        <h3>Star Shop</h3>
+        <p className="shop-avail">
+          <img src={iconUrl('star', 48)} alt="" /> {shop.avail} to spend
+        </p>
+        <p className="modal-foot">Perks last forever, through every New Season. Spending stars keeps their gold & speed bonus.</p>
+        <div className="perks">
+          {shop.perks.map((p) => {
+            const maxed = p.level >= p.max;
+            const afford = shop.avail >= p.cost;
+            return (
+              <button key={p.id} className={`perk ${maxed ? 'maxed' : afford ? 'afford' : 'poor'}`} disabled={maxed} onClick={() => game.buyPerk(p.id)}>
+                <span className="perk-ico">{p.icon}</span>
+                <span className="perk-body">
+                  <b>
+                    {p.label} <i>
+                      {p.level}/{p.max}
+                    </i>
+                  </b>
+                  <small>{p.desc}</small>
+                </span>
+                <span className="perk-cost">
+                  {maxed ? (
+                    'MAX'
+                  ) : (
+                    <>
+                      <img src={iconUrl('star', 32)} alt="" />
+                      {p.cost}
+                    </>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <button className="btn" onClick={() => game.closeShop()}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LuckyWheel({ wheel, game }: { wheel: NonNullable<HudState['wheel']>; game: Game }) {
+  const n = wheel.labels.length;
+  const slice = 360 / n;
+  const [angle, setAngle] = useState(0);
+  const spinning = wheel.result !== null;
+  const [left, setLeft] = useState(wheel.readyIn);
+  useEffect(() => setLeft(wheel.readyIn), [wheel.readyIn]);
+  useEffect(() => {
+    if (spinning || left <= 0) return;
+    const t = setInterval(() => setLeft((v) => Math.max(0, v - 1)), 1000);
+    return () => clearInterval(t);
+  }, [spinning, left]);
+  useEffect(() => {
+    if (wheel.result === null) return;
+    // land the winning slice under the pointer (top), after 6 full turns
+    const target = 360 * 6 + (360 - (wheel.result + 0.5) * slice) + (Math.random() - 0.5) * slice * 0.6;
+    const kick = window.setTimeout(() => setAngle(target), 40);
+    // ticks that slow down with the wheel
+    const timers: number[] = [];
+    let t = 0;
+    for (let k = 0; k < 34; k++) {
+      t += 40 + k * k * 2.6;
+      if (t > 4300) break;
+      timers.push(window.setTimeout(() => game.sfx.combo(1 + (k % 6)), t));
+    }
+    const done = window.setTimeout(() => game.claimWheel(), 4700);
+    return () => {
+      timers.forEach((x) => clearTimeout(x));
+      clearTimeout(done);
+      clearTimeout(kick);
+    };
+  }, [wheel.result, slice, game]);
+  const grad = wheel.colors.map((c, i) => `${c} ${i * slice}deg ${(i + 1) * slice}deg`).join(', ');
+  const ready = left <= 0;
+  return (
+    <div className="modal-bg" data-ui onClick={() => game.closeWheel()}>
+      <div className="modal wheel" onClick={(e) => e.stopPropagation()}>
+        <h3>Lucky Wheel</h3>
+        <div className="wheel-box">
+          <div className="wheel-pointer" />
+          <div className="wheel-disc" style={{ background: `conic-gradient(${grad})`, transform: `rotate(${angle}deg)`, transition: spinning ? 'transform 4.4s cubic-bezier(0.12, 0.85, 0.18, 1)' : 'none' }}>
+            {wheel.labels.map((l, i) => (
+              <span key={i} className="wheel-label" style={{ transform: `translate(-50%, -50%) rotate(${(i + 0.5) * slice}deg) translateY(-31cqw)` }}>
+                {l}
+              </span>
+            ))}
+          </div>
+          <div className="wheel-hub" />
+        </div>
+        {spinning ? (
+          <p className="wheel-msg">Spinning…</p>
+        ) : ready ? (
+          <button className="btn primary big" onClick={() => game.spinWheel()}>
+            SPIN! (free)
+          </button>
+        ) : (
+          <p className="wheel-msg">
+            Next free spin in {Math.floor(left / 60)}:{String(Math.floor(left % 60)).padStart(2, '0')}
+          </p>
+        )}
+        {!spinning && (
+          <button className="btn" onClick={() => game.closeWheel()}>
+            Close
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const s = useHud(store);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -207,10 +328,12 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
   const prestige = s.prestige;
   const offline = s.offline;
+  const shop = s.shop;
+  const wheel = s.wheel;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline);
-  }, [game, splash, menu, prestige, offline]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel);
+  }, [game, splash, menu, prestige, offline, shop, wheel]);
 
   useEffect(() => {
     if (!s.toast) return;
@@ -363,6 +486,18 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </div>
         </div>
       )}
+
+      {s.dragon && (
+        <div className="dragon-bar">
+          <span>🐉 DRAGON</span>
+          <div className="dragon-track">
+            <div className="dragon-fill" style={{ transform: `scaleX(${Math.max(0, s.dragon.hp / s.dragon.max)})` }} />
+          </div>
+        </div>
+      )}
+
+      {shop && !splash && !menu && <StarShop shop={shop} game={game} />}
+      {wheel && !splash && !menu && <LuckyWheel key={wheel.result === null ? 'idle' : 'spin'} wheel={wheel} game={game} />}
 
       {offline && !splash && !menu && (
         <div className="modal-bg" data-ui onClick={() => game.collectOffline()}>

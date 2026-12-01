@@ -9,7 +9,7 @@ export interface Rect {
   z1: number;
 }
 
-export type ZoneId = 'camp' | 'north' | 'quarry' | 'bridge' | 'west' | 'south';
+export type ZoneId = 'camp' | 'north' | 'quarry' | 'bridge' | 'west' | 'south' | 'caverns';
 
 export interface ZoneDef {
   id: ZoneId;
@@ -19,6 +19,8 @@ export interface ZoneDef {
   unlock: string | null;
   trees: number;
   rocks: number;
+  /** Crystal clusters (Crystal Caverns only). */
+  crystals?: number;
   bigTreeChance: number;
   pine: boolean;
   /** Where enemies may emerge from (outer edges only). */
@@ -34,6 +36,8 @@ export const ZONES: ZoneDef[] = [
   { id: 'quarry', name: 'Stone Quarry', rect: { x0: 22.5, z0: -14, x1: 46, z1: 14 }, unlock: 'quarry', trees: 18, rocks: 22, bigTreeChance: 0.2, pine: true, spawnEdges: ['n', 's', 'e'] },
   { id: 'west', name: 'West Grove', rect: { x0: -38, z0: -12, x1: -12, z1: 12 }, unlock: 'west', trees: 55, rocks: 5, bigTreeChance: 0.55, pine: false, spawnEdges: ['n', 's', 'w'] },
   { id: 'south', name: 'Pine Ridge', rect: { x0: -12, z0: 12, x1: 12, z1: 38 }, unlock: 'south', trees: 55, rocks: 8, bigTreeChance: 0.7, pine: true, spawnEdges: ['s', 'w', 'e'] },
+  // appended last so the seeded node layout of every older zone stays put
+  { id: 'caverns', name: 'Crystal Caverns', rect: { x0: 22.5, z0: -44, x1: 50, z1: -14 }, unlock: 'caverns', trees: 6, rocks: 10, crystals: 18, bigTreeChance: 0.5, pine: true, spawnEdges: [] },
 ];
 
 export const ZONE_BY_ID = Object.fromEntries(ZONES.map((z) => [z.id, z])) as Record<ZoneId, ZoneDef>;
@@ -48,7 +52,7 @@ export interface UnlockDef {
   cost: Cost;
   /** Unlock that must be completed before this pad appears. */
   requires?: string;
-  kind: 'zone' | 'tower' | 'building' | 'monument' | 'wall';
+  kind: 'zone' | 'tower' | 'building' | 'monument' | 'wall' | 'jeweler';
   tower?: TowerKind;
   towerSlot?: number;
 }
@@ -68,6 +72,8 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'wallS', label: 'South Wall', x: -3.4, z: 9.7, cost: { plank: 28, log: 20 }, kind: 'wall', requires: 'south' },
   { id: 'mason', label: 'Stonemason', x: 29.5, z: -4.7, cost: { gold: 500, plank: 30, stone: 20 }, kind: 'building', requires: 'south' },
   { id: 'monument', label: 'Golden Statue', x: 0, z: 21.6, cost: { gold: 5000, brick: 60, plank: 80 }, kind: 'monument', requires: 'mason' },
+  { id: 'caverns', label: 'Crystal Caverns', x: 38, z: -12, cost: { gold: 6000, brick: 40 }, kind: 'zone', requires: 'mason' },
+  { id: 'jeweler', label: 'Jeweler', x: 36, z: -31, cost: { gold: 8000, crystal: 24, brick: 40 }, kind: 'jeweler', requires: 'caverns' },
 ];
 
 /**
@@ -113,6 +119,13 @@ export const BUILDINGS = {
   masonOut: { x: 32.6, z: -4.7 },
   statue: { x: 0, z: 25.4 },
   prestige: { x: 0, z: 19.4 },
+  /** Jeweler deep in the Crystal Caverns: crystals in on the left, gems out on the right. */
+  jeweler: { x: 36, z: -35 },
+  jewelerIn: { x: 32.5, z: -31 },
+  jewelerOut: { x: 39.5, z: -31 },
+  /** Fun corner by the campfire. */
+  wheel: { x: 3.9, z: 2.7 },
+  starShop: { x: -3.9, z: 2.7 },
 };
 
 /** Colliders that only exist once their building has been built. */
@@ -122,6 +135,11 @@ export const MASON_COLLIDERS: Array<[number, number, number]> = [
   [BUILDINGS.mason.x + 1.3, BUILDINGS.mason.z, 1.6],
 ];
 export const STATUE_COLLIDERS: Array<[number, number, number]> = [[BUILDINGS.statue.x, BUILDINGS.statue.z, 1.7]];
+export const JEWELER_COLLIDERS: Array<[number, number, number]> = [
+  [BUILDINGS.jeweler.x, BUILDINGS.jeweler.z, 2],
+  [BUILDINGS.jeweler.x - 1.4, BUILDINGS.jeweler.z, 1.5],
+  [BUILDINGS.jeweler.x + 1.4, BUILDINGS.jeweler.z, 1.5],
+];
 
 /** Customers enter/leave the market from the north edge of camp. */
 export const CUSTOMER_PATH = {
@@ -169,6 +187,11 @@ export function exclusionCircles(): Array<[number, number, number]> {
     // stonemason yard and statue plaza
     [BUILDINGS.mason.x, BUILDINGS.mason.z + 1.5, 5.4],
     [BUILDINGS.statue.x, BUILDINGS.statue.z - 1.5, 5.2],
+    // caverns mouth + jeweler yard, wheel + star shop
+    [38, -14, 3.2],
+    [BUILDINGS.jeweler.x, BUILDINGS.jeweler.z + 2, 5.8],
+    [BUILDINGS.wheel.x, BUILDINGS.wheel.z, 1.8],
+    [BUILDINGS.starShop.x, BUILDINGS.starShop.z, 1.8],
   ];
   for (const u of UNLOCKS) out.push([u.x, u.z, u.kind === 'tower' ? 2.8 : 2.2]);
   return out;
@@ -189,6 +212,7 @@ const PORTALS: Portal[] = [
   { a: 'camp', b: 'south', x: 0, z: 12 },
   { a: 'camp', b: 'bridge', x: 11.5, z: 0 },
   { a: 'bridge', b: 'quarry', x: 23, z: 0 },
+  { a: 'quarry', b: 'caverns', x: 38, z: -14 },
 ];
 
 export function inRect(r: Rect, x: number, z: number, margin = 0): boolean {

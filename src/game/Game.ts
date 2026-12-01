@@ -6,6 +6,11 @@ import {
   CARRY_TYPES,
   COLORS,
   HIRE_ORDER,
+  MASTERY,
+  PERKS,
+  PET,
+  WHEEL,
+  WORKER,
   STARS,
   UPGRADE_REQUIRES,
   speedBonus,
@@ -20,6 +25,7 @@ import {
   type CarryType,
   type ItemType,
   type UpgradeId,
+  type PerkId,
   type TowerKind,
   type BuildingCaps,
   buildingCaps,
@@ -31,22 +37,24 @@ import { Particles } from './fx/particles';
 import { Fireworks } from './fx/fireworks';
 import { Overlay } from './fx/overlay';
 import { World } from './world/World';
-import { Nodes, type ResNode } from './systems/nodes';
+import { Nodes, isMineral, type ResNode } from './systems/nodes';
 import { Player } from './entities/Player';
+import { Pet } from './entities/Pet';
 import { Carrier, Flyers, Pickups } from './systems/stack';
 import { Pad, type PadLine } from './systems/pads';
 import { COIN_PILE, Economy, SAW_IN_PILE, SAW_OUT_PILE } from './systems/economy';
 import { Worker, Workers } from './systems/workers';
 import { Combat, type Enemy } from './systems/combat';
 import { WALL_REPAIR, Walls } from './systems/walls';
-import { BUILDINGS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
+import { Dragon } from './systems/dragon';
+import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { HudStore, type HudUpgrade, type HudWall, type SaveData, clearSave, defaultSave, defaultUpgrades, loadSave, writeSave } from './state';
 import { goalAt } from './goals';
 import { occludeUniforms, windUniform } from './world/meshes';
 import { angleLerp, clamp, damp } from './util';
 import type { IconKind } from './fx/icons';
 
-const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', gold: 'gold' };
+const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', crystal: 'crystal', gem: 'gem', gold: 'gold' };
 
 const DUSK_SKY = new THREE.Color(0x1b1745);
 const DUSK_FOG = new THREE.Color(0x2b2558);
@@ -79,6 +87,7 @@ export class Game {
   workers: Workers;
   combat: Combat;
   walls: Walls;
+  dragon: Dragon;
   pads: Pad[] = [];
   private repairPads = new Map<string, Pad>();
   /** Repair HP still flying towards each wall. */
@@ -89,6 +98,7 @@ export class Game {
   private colliders: Array<[number, number, number]> = STATIC_COLLIDERS.map((c) => [...c] as [number, number, number]);
   sawInIncoming = 0;
   masonInIncoming = 0;
+  jewelInIncoming = 0;
   marketIncoming = 0;
   private unlockPending = new Map<string, number>();
   private ammoPending = new Map<number, number>();
@@ -101,7 +111,7 @@ export class Game {
   private trauma = 0;
   private camDist = 24;
   private baseDist = 23;
-  private swingTarget: { node?: ResNode; enemy?: Enemy } | null = null;
+  private swingTarget: { node?: ResNode; enemy?: Enemy; dragon?: true } | null = null;
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
   private hudT = 0;
@@ -118,12 +128,17 @@ export class Game {
   private moved = false;
   private drawerWasOpen = false;
   /** Values in flight (debited at source, credited on arrival) so saves never lose them. */
-  pend = { gold: 0, coinPile: 0, sawOut: 0, masonOut: 0, player: [] as CarryType[], market: [] as CarryType[] };
+  pend = { gold: 0, coinPile: 0, sawOut: 0, masonOut: 0, jewelOut: 0, player: [] as CarryType[], market: [] as CarryType[] };
   paused = true;
   caps: BuildingCaps = buildingCaps(defaultUpgrades());
   private goalT = 0.3;
   /** Player stepped off the New Season pad since dismissing the dialog. */
   private prestigeDismissed = false;
+  private shopDismissed = false;
+  private wheelDismissed = false;
+  /** Wheel prize waiting for the spin animation to finish. */
+  private wheelPrize: number | null = null;
+  pet: Pet | null = null;
   private leaving = false;
   private showFps = new URLSearchParams(location.search).has('fps');
   private drawerShift = 0;
@@ -183,6 +198,7 @@ export class Game {
     this.workers = new Workers(this);
     this.combat = new Combat(this);
     this.walls = new Walls(this);
+    this.dragon = new Dragon(this);
 
     // guide arrow
     const shape = new THREE.Shape();
@@ -242,7 +258,7 @@ export class Game {
     add(new Pad('upgrade', 'upgrade', B.upgradePad.x, B.upgradePad.z, 2.2, 0x6ec6ff)).setLabel('Upgrades', [], 'up');
     for (const u of UNLOCKS) {
       const big = u.kind === 'monument' ? 3.0 : u.kind === 'tower' ? 2.4 : 2.6;
-      const col = u.kind === 'tower' ? 0xff9f6e : u.kind === 'monument' ? 0xffd23f : u.kind === 'building' ? 0xffb38a : 0xffffff;
+      const col = u.kind === 'tower' ? 0xff9f6e : u.kind === 'monument' ? 0xffd23f : u.kind === 'building' ? 0xffb38a : u.kind === 'jeweler' || u.id === 'caverns' ? 0xc9a8ff : 0xffffff;
       const p = add(new Pad('unlock', u.id, u.x, u.z, big, col, true));
       p.hide(false);
     }
@@ -250,7 +266,12 @@ export class Game {
     add(new Pad('masonIn', 'masonIn', B.masonIn.x, B.masonIn.z, 2.2, 0xc0c8d0)).setLabel('Stonemason', [], 'stone');
     add(new Pad('masonOut', 'masonOut', B.masonOut.x, B.masonOut.z, 2.2, 0xff8a6a)).setLabel('Bricks', [], 'brick');
     add(new Pad('prestige', 'prestige', B.prestige.x, B.prestige.z, 2.6, 0xffd23f)).setLabel('New Season', [], 'star');
-    for (const id of ['masonIn', 'masonOut', 'prestige']) this.padById.get(id)!.hide(false);
+    add(new Pad('jewelIn', 'jewelIn', B.jewelerIn.x, B.jewelerIn.z, 2.2, 0xb388ff)).setLabel('Jeweler', [], 'crystal');
+    add(new Pad('jewelOut', 'jewelOut', B.jewelerOut.x, B.jewelerOut.z, 2.2, 0xff4fd8)).setLabel('Gems', [], 'gem');
+    for (const id of ['masonIn', 'masonOut', 'prestige', 'jewelIn', 'jewelOut']) this.padById.get(id)!.hide(false);
+    // fun corner by the campfire: always there
+    add(new Pad('wheel', 'wheel', B.wheel.x, B.wheel.z, 2.0, 0xff7ab6)).setLabel('Lucky Wheel', [], 'wheel');
+    add(new Pad('starShop', 'starShop', B.starShop.x, B.starShop.z, 2.0, 0x6ec6ff)).setLabel('Star Shop', [], 'star');
   }
 
   private applySave(): void {
@@ -268,7 +289,7 @@ export class Game {
     this.refreshUnlockPads(false);
     // workers
     s.workers.forEach((k, i) => {
-      const w = this.workers.hire(k === 'carrier' || k === 'miner' ? k : 'lumberjack', false);
+      const w = this.workers.hire(k === 'carrier' || k === 'miner' || k === 'prospector' ? k : 'lumberjack', false);
       const st = (s.workerStacks[i] ?? []).filter((t) => t in ITEM_HEIGHT).slice(0, w.carrier.capacity);
       w.carrier.setStack(st);
     });
@@ -280,6 +301,7 @@ export class Game {
     this.player.carrier.setStack(s.stack.filter((t) => t in ITEM_HEIGHT).slice(0, 200));
     this.applyUpgrades();
     this.player.setTractor(s.upgrades.tractor > 0);
+    if (s.upgrades.pet > 0) this.spawnPet(false);
     if (s.goal < 0) {
       // save from before goals existed: skip the ones already achieved, pay them out once
       s.goal = 0;
@@ -310,7 +332,11 @@ export class Game {
 
   /** Sale price multiplier: Better Prices upgrade x prestige stars. */
   get valueMul(): number {
-    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar);
+    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar) * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel);
+  }
+  /** Star Shop perk level. */
+  perk(id: PerkId): number {
+    return this.save.meta.perks[id] ?? 0;
   }
   get crewSpeed(): number {
     return 1 + this.save.upgrades.crew * 0.08;
@@ -322,7 +348,7 @@ export class Game {
     return 1 + this.save.upgrades.crew * 0.15;
   }
   private get starSpeed(): number {
-    return 1 + Math.min(STARS.maxSpeedBonus, this.save.meta.stars * STARS.speedPerStar);
+    return (1 + Math.min(STARS.maxSpeedBonus, this.save.meta.stars * STARS.speedPerStar)) * (1 + Math.min(MASTERY.maxSpeed, this.save.upgrades.mastery * MASTERY.speedPerLevel));
   }
 
   ammoCap(kind: TowerKind): number {
@@ -436,6 +462,8 @@ export class Game {
       sawOut: s.sawOut + this.pend.sawOut,
       masonIn: s.masonIn + this.masonInIncoming + (this.economy.masonT >= 0 ? 1 : 0),
       masonOut: s.masonOut + this.pend.masonOut,
+      jewelIn: s.jewelIn + this.jewelInIncoming + (this.economy.jewelT >= 0 ? 1 : 0),
+      jewelOut: s.jewelOut + this.pend.jewelOut,
       marketStock: [...s.marketStock, ...this.pend.market],
       towers,
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack, ...w.carrier.inFlight]),
@@ -474,13 +502,19 @@ export class Game {
     const gain = this.prestigeGain();
     const next = defaultSave();
     next.meta = {
+      ...s.meta,
       stars: s.meta.stars + gain,
       seasons: s.meta.seasons + 1,
       lifetimeEarned: s.meta.lifetimeEarned + s.stats.earned,
       bestWave: Math.max(s.meta.bestWave, s.wave),
+      perks: { ...s.meta.perks },
     };
     next.muted = s.muted;
-    next.gold = next.meta.stars * STARS.startGoldPerStar;
+    next.gold = next.meta.stars * STARS.startGoldPerStar + this.perk('headstart') * 400;
+    // Head Start: the season opens with helpers already hired
+    const helpers = Math.min(WORKER.max, this.perk('headstart'));
+    next.workers = HIRE_ORDER.slice(0, helpers);
+    next.upgrades.workers = helpers;
     this.leaving = true;
     this.stop();
     writeSave(next);
@@ -653,16 +687,17 @@ export class Game {
 
   /** Shared hit logic for player and workers. */
   hitNode(n: ResNode, dmg: number, from: THREE.Vector3, hitter: Player | Worker): void {
-    const isTree = n.kind !== 'rock';
+    const isTree = !isMineral(n.kind);
+    const crystal = n.kind === 'crystal';
     const near = Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 14;
     if (near) {
       if (isTree) this.sfx.chop();
       else this.sfx.mine();
     }
-    const h = isTree ? 1.0 : 0.6;
+    const h = isTree ? 1.0 : crystal ? 1.0 : 0.6;
     this.particles.burst(n.x, h, n.z, {
       count: isTree ? 8 : 9,
-      color: isTree ? [0xc58a4e, 0xf0c98e, 0x8a5a2e] : [0x9aa3ad, 0x6f7884, 0xd6dde4],
+      color: isTree ? [0xc58a4e, 0xf0c98e, 0x8a5a2e] : crystal ? [0xb388ff, 0xd7c2ff, 0xffffff] : [0x9aa3ad, 0x6f7884, 0xd6dde4],
       speed: 3.5,
       up: 3.5,
       size: 0.1,
@@ -674,7 +709,8 @@ export class Game {
   }
 
   private onFelled(n: ResNode): void {
-    const isTree = n.kind !== 'rock';
+    const isTree = !isMineral(n.kind);
+    const crystal = n.kind === 'crystal';
     const near = Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 16;
     if (near) {
       if (isTree) this.sfx.fell();
@@ -683,14 +719,14 @@ export class Game {
     if (isTree) this.save.stats.felled++;
     this.particles.burst(n.x, isTree ? 1.8 : 0.6, n.z, {
       count: isTree ? 22 : 16,
-      color: isTree ? [0x58c24a, 0x8ee05a, 0xf0c98e, 0xffffff] : [0x9aa3ad, 0xd6dde4, 0x9fe8ff],
+      color: isTree ? [0x58c24a, 0x8ee05a, 0xf0c98e, 0xffffff] : crystal ? [0xb388ff, 0x8f5bff, 0xffffff, 0xff4fd8] : [0x9aa3ad, 0xd6dde4, 0x9fe8ff],
       speed: 5,
       up: 5,
       size: 0.14,
     });
     const hitter = n.lastHitter as Player | Worker | null;
     const carrier = hitter instanceof Player ? hitter.carrier : (hitter as Worker | null)?.carrier;
-    const type: CarryType = isTree ? 'log' : 'stone';
+    const type: CarryType = isTree ? 'log' : crystal ? 'crystal' : 'stone';
     const delay = isTree ? 0.45 : 0.1;
     const byPlayer = carrier === this.player.carrier;
     const golden = n.golden;
@@ -700,7 +736,7 @@ export class Game {
     if (golden) {
       n.golden = false;
       n.dirty = true;
-      const gold = Math.round((30 + this.save.wave * 12) * this.valueMul);
+      const gold = Math.round((30 + this.save.wave * 12) * this.valueMul * (1 + this.perk('golden') * 0.35));
       for (let i = 0; i < 18; i++) this.pickups.spawn('coin', n.x, 1.2, n.z, gold / 18, 4.5);
       this.overlay.text(this.tmp.set(n.x, 3.2, n.z), `GOLDEN! +${gold}`, 'big');
       this.sfx.jackpot();
@@ -718,7 +754,7 @@ export class Game {
         const from = new THREE.Vector3(fromX, 0.4, fromZ);
         if (carrier && i < k) {
           this.launchReserved(type, from, carrier);
-          if (carrier === this.player.carrier) this.addTally('harvest', 1, isTree ? 'wood' : 'stone');
+          if (carrier === this.player.carrier) this.addTally(crystal ? 'crystal' : 'harvest', 1, isTree ? 'wood' : crystal ? 'info' : 'stone');
         } else this.pickups.spawn(type, fromX, 0.4, fromZ, 1, 1.5);
       });
     }
@@ -808,6 +844,24 @@ export class Game {
     }, 0.38, 1.4);
   }
 
+  depositToJeweler(from: THREE.Vector3): void {
+    this.jewelInIncoming++;
+    const slot = this.save.jewelIn + this.jewelInIncoming - 1;
+    const dest = this.economy.crystalPileSlot(Math.min(slot, this.caps.jewelIn - 1), new THREE.Vector3());
+    this.flyers.launch('crystal', from, () => dest, () => {
+      this.jewelInIncoming--;
+      this.save.jewelIn++;
+      this.sfx.drop();
+    }, 0.38, 1.4);
+  }
+
+  takeGemFromJeweler(carrier: Carrier): void {
+    if (this.save.jewelOut <= 0) return;
+    this.save.jewelOut--;
+    const from = this.economy.gemPileSlot(this.save.jewelOut, new THREE.Vector3());
+    this.sendToCarrier('gem', from, carrier, 0.34);
+  }
+
   takeBrickFromMason(carrier: Carrier): void {
     if (this.save.masonOut <= 0) return;
     this.save.masonOut--;
@@ -877,7 +931,7 @@ export class Game {
   private updateUnlockLabel(u: UnlockDef, pad: Pad): void {
     const rem = this.unlockRemaining(u);
     const lines: PadLine[] = Object.entries(rem).map(([k, v]) => ({ icon: ICON[k], text: String(Math.ceil(v)), done: v <= 0 }));
-    pad.setLabel(u.label, lines, u.kind === 'tower' ? (u.tower === 'arrow' ? 'bow' : 'cata') : u.kind === 'monument' ? 'statue' : u.kind === 'building' ? 'brick' : u.kind === 'wall' ? 'wall' : 'lock');
+    pad.setLabel(u.label, lines, u.kind === 'tower' ? (u.tower === 'arrow' ? 'bow' : 'cata') : u.kind === 'monument' ? 'statue' : u.kind === 'building' ? 'brick' : u.kind === 'jeweler' ? 'gem' : u.id === 'caverns' ? 'crystal' : u.kind === 'wall' ? 'wall' : 'lock');
     let total = 0;
     let paid = 0;
     for (const [k, v] of Object.entries(u.cost)) {
@@ -928,6 +982,12 @@ export class Game {
       for (const c of MASON_COLLIDERS) this.addCollider(...c);
       for (const id of ['masonIn', 'masonOut']) this.padById.get(id)!.show(animate);
       this.applyUpgrades();
+    } else if (u.kind === 'jeweler') {
+      this.world.addJeweler(animate);
+      for (const c of JEWELER_COLLIDERS) this.addCollider(...c);
+      for (const id of ['jewelIn', 'jewelOut']) this.padById.get(id)!.show(animate);
+      this.applyUpgrades();
+      if (animate) this.addTimer(1.2, () => this.toast('Bring crystals to the Jeweler, sell the gems at the market!'));
     } else if (u.kind === 'monument') {
       this.world.addStatue(animate);
       for (const c of STATUE_COLLIDERS) this.addCollider(...c);
@@ -942,7 +1002,7 @@ export class Game {
       this.shake(0.45);
       this.particles.burst(u.x, 1, u.z, { count: 60, color: [0xff6f61, 0xffe14a, 0x7ae582, 0x6ec6ff, 0xffffff, 0xb18cff], speed: 7, up: 9, size: 0.16, life: 1.4, gravity: 10 });
       this.toast(`${u.label} unlocked!`);
-      this.celebrate(u.kind === 'monument' ? 4 : u.kind === 'zone' || u.kind === 'building' ? 2 : 1);
+      this.celebrate(u.kind === 'monument' ? 4 : u.id === 'caverns' ? 3 : u.kind === 'zone' || u.kind === 'building' || u.kind === 'jeweler' ? 2 : 1);
       this.refreshUnlockPads(true);
       this.persist();
     }
@@ -997,8 +1057,15 @@ export class Game {
       const req = UPGRADE_REQUIRES[id];
       let locked = req && !this.save.unlocks[req]?.done ? `Build the ${UNLOCK_BY_ID[req].label}` : undefined;
       if (id === 'walls' && !this.walls.list.length) locked = 'Build a camp wall first';
-      list.push({ id, level: lvl, max: UPGRADE_MAX[id], cost: upgradeCost(id, lvl), label, desc, next, locked });
+      list.push({ id, level: lvl, max: UPGRADE_MAX[id], cost: upgradeCost(id, lvl), label, desc, next, locked, endless: id === 'mastery' });
     };
+    // endless Mastery: shows up (first) once everything else is maxed
+    if (this.allMaxed()) {
+      const m = u.mastery;
+      mk('mastery', `Mastery ${m + 1}`, `+${Math.round(m * MASTERY.valuePerLevel * 100)}% gold · +${Math.round(Math.min(MASTERY.maxSpeed, m * MASTERY.speedPerLevel) * 100)}% speed`, `+${Math.round((m + 1) * MASTERY.valuePerLevel * 100)}% gold`);
+    }
+    const petLvl = u.pet;
+    mk('pet', petLvl ? 'Pet Fox' : 'Adopt a Fox', petLvl ? `fetches within ${Math.round(PET.baseRadius + (petLvl - 1) * PET.radiusPerLevel)}m` : 'fetches coins & loot for you', petLvl ? `${Math.round(PET.baseRadius + petLvl * PET.radiusPerLevel)}m · faster` : 'a loyal fluffy helper');
     const sp = PLAYER.baseSpeed + speedBonus(u.speed);
     mk('speed', 'Move Speed', `${fmt(sp)} m/s`, `${fmt(PLAYER.baseSpeed + speedBonus(u.speed + 1))} m/s`);
     const pw = this.power;
@@ -1020,6 +1087,10 @@ export class Game {
     const miners = this.save.workers.filter((w) => w === 'miner').length;
     mk('miners', 'Hire Miner', `${miners} miners`, 'mines rocks → stonemason');
     mk('mason', 'Stonemason', `${c.masonIn} stones · ${fmt(c.masonTime)}s`, `${nc.masonIn} stones · ${fmt(nc.masonTime)}s`);
+    const nj = buildingCaps({ ...u, jeweler: u.jeweler + 1 });
+    mk('jeweler', 'Jeweler', `${c.jewelIn} crystals · ${fmt(c.jewelTime)}s`, `${nj.jewelIn} crystals · ${fmt(nj.jewelTime)}s`);
+    const pros = this.save.workers.filter((w) => w === 'prospector').length;
+    mk('prospectors', 'Hire Prospector', `${pros} prospectors`, 'mines crystals → jeweler');
     mk('tractor', 'Mini Tractor', u.tractor ? 'Owned' : 'Ride in style', '+22% speed · +20 cap');
     return list;
   }
@@ -1028,7 +1099,7 @@ export class Game {
     const u = this.save.upgrades;
     if (u[id] >= UPGRADE_MAX[id]) return false;
     const req = UPGRADE_REQUIRES[id];
-    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length)) {
+    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length) || (id === 'mastery' && !this.allMaxed())) {
       this.sfx.deny();
       return false;
     }
@@ -1048,8 +1119,22 @@ export class Game {
       this.save.workers.push('miner');
       this.workers.hire('miner', true);
       this.toast('A miner joined your camp!');
+    } else if (id === 'prospectors') {
+      this.save.workers.push('prospector');
+      this.workers.hire('prospector', true);
+      this.toast('A prospector joined your camp!');
     }
     u[id]++;
+    if (id === 'pet') {
+      if (u.pet === 1) {
+        this.spawnPet(true);
+        this.toast('🦊 A fox joined you! It fetches coins and loot.');
+      } else this.pet?.setLevel(u.pet);
+    }
+    if (id === 'mastery') {
+      this.toast(`👑 Mastery ${u.mastery}! +${Math.round(u.mastery * MASTERY.valuePerLevel * 100)}% gold`);
+      this.celebrate(2);
+    }
     if (id === 'tractor') {
       this.player.setTractor(true);
       this.toast('Vroom! Mini Tractor unlocked!');
@@ -1057,7 +1142,10 @@ export class Game {
     this.applyUpgrades();
     if (id === 'walls') this.walls.onUpgrade(prevWallHp);
     this.sfx.upgrade();
-    if (u[id] >= UPGRADE_MAX[id]) {
+    if (id !== 'mastery' && this.allMaxed()) {
+      this.addTimer(0.8, () => this.toast('👑 Everything maxed! MASTERY unlocked: endless upgrades'));
+      this.celebrate(3);
+    } else if (u[id] >= UPGRADE_MAX[id] && id !== 'mastery') {
       this.toast(`MAXED OUT! ${id[0].toUpperCase() + id.slice(1)} is fully upgraded`);
       this.celebrate(2);
     }
@@ -1067,6 +1155,23 @@ export class Game {
     this.syncHud(true);
     this.persist();
     return true;
+  }
+
+  /** Every finite upgrade is at its cap (Mastery takes over). */
+  allMaxed(): boolean {
+    const u = this.save.upgrades;
+    return (Object.keys(UPGRADE_MAX) as UpgradeId[]).every((k) => k === 'mastery' || u[k] >= UPGRADE_MAX[k]);
+  }
+
+  private spawnPet(animate: boolean): void {
+    if (this.pet) return;
+    this.pet = new Pet(this, this.save.upgrades.pet);
+    this.pet.pos.set(this.player.pos.x - 1, 0, this.player.pos.z + 1);
+    this.scene.add(this.pet.group);
+    if (animate) {
+      this.pet.group.scale.setScalar(0.01);
+      this.particles.burst(this.pet.pos.x, 0.6, this.pet.pos.z, { count: 30, color: [0xff9a3c, 0xffffff, 0xffe14a], speed: 4, up: 6, size: 0.12 });
+    }
   }
 
   toggleMute(): void {
@@ -1089,10 +1194,13 @@ export class Game {
     this.economy.update(dt, this.time);
     this.workers.update(dt, this.time);
     this.combat.update(dt, this.time);
+    this.dragon.update(dt, this.time);
+    this.pet?.update(dt, this.time);
     const fr = this.friendlies;
     fr.length = 0;
     if (this.player.dead <= 0) fr.push(this.player.pos);
     for (const w of this.workers.list) fr.push(w.pos);
+    if (this.pet) fr.push(this.pet.pos);
     for (const c of this.economy.customers) fr.push(c.pos);
     this.walls.update(dt, fr);
     this.nodes.update(dt);
@@ -1197,6 +1305,7 @@ export class Game {
     if (p.swingT < 0) {
       const enemy = this.combat.nearest(p.pos.x, p.pos.z, reach + 0.7);
       if (enemy) this.swingTarget = { enemy };
+      else if (this.dragon.landed && this.dragon.alt < 1 && Math.hypot(this.dragon.pos.x - p.pos.x, this.dragon.pos.z - p.pos.z) < reach + 2.2) this.swingTarget = { dragon: true };
       else {
         const stoneOk = this.stoneNeeded() || p.carrier.countOf('stone') < 10;
         const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden) : null;
@@ -1210,7 +1319,7 @@ export class Game {
     let faceYaw: number | null = null;
     if (p.swingT >= 0) {
       const tgt = this.swingTarget;
-      const tp = tgt?.enemy ? tgt.enemy.pos : tgt?.node ? this.tmp.set(tgt.node.x, 0, tgt.node.z) : null;
+      const tp = tgt?.enemy ? tgt.enemy.pos : tgt?.dragon ? this.dragon.pos : tgt?.node ? this.tmp.set(tgt.node.x, 0, tgt.node.z) : null;
       if (tp) faceYaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z);
       p.swingT += dt / (PLAYER.swingTime * (p.hasTractor ? 0.85 : 1) * (this.frenzyT > 0 ? 0.55 : 1));
       if (!p.swingHit && p.swingT >= 0.55) {
@@ -1242,6 +1351,12 @@ export class Game {
       .slice(0, cleave + 1);
     if (enemies.length) {
       for (const e of enemies) this.combat.damage(e, this.power * this.critRoll(e.pos), p.pos.x, p.pos.z, true);
+      this.chargeFrenzy();
+      return;
+    }
+    const dr = this.dragon;
+    if (dr.landed && dr.alt < 1 && Math.hypot(dr.pos.x - p.pos.x, dr.pos.z - p.pos.z) < reach + 2.4) {
+      dr.damage(this.power * 2 * this.critRoll(dr.pos) * (this.frenzyT > 0 ? 1.5 : 1), true);
       this.chargeFrenzy();
       return;
     }
@@ -1287,10 +1402,10 @@ export class Game {
   private chargeFrenzy(): void {
     this.lastStrikeT = this.time;
     if (this.frenzyT > 0) return;
-    this.frenzyMeter = Math.min(1, this.frenzyMeter + 1 / 18);
+    this.frenzyMeter = Math.min(1, this.frenzyMeter + 1 / Math.max(10, 18 - this.perk('frenzy') * 1.6));
     if (this.frenzyMeter >= 1) {
       this.frenzyMeter = 0;
-      this.frenzyT = 10;
+      this.frenzyT = 10 + this.perk('frenzy') * 2;
       this.sfx.frenzy();
       this.shake(0.4);
       const p = this.player.pos;
@@ -1326,12 +1441,12 @@ export class Game {
       }
       anyGolden = true;
       if (Math.random() < dt * 7) {
-        const h = n.kind === 'rock' ? 0.4 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4;
+        const h = isMineral(n.kind) ? 0.4 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4;
         this.particles.burst(n.x + (Math.random() - 0.5) * 1.4, h, n.z + (Math.random() - 0.5) * 1.4, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.4, up: 1.4, size: 0.12, life: 0.9, gravity: -0.6 });
       }
     }
     if (this.goldenT > 0) return;
-    this.goldenT = 45 + Math.random() * 40;
+    this.goldenT = (45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35);
     if (anyGolden) return;
     const p = this.player.pos;
     const cands = this.nodes.list.filter((n) => n.state === 'alive' && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
@@ -1341,7 +1456,7 @@ export class Game {
     n.goldenAge = 0;
     n.dirty = true;
     this.particles.burst(n.x, 1.5, n.z, { count: 30, color: [0xffe14a, 0xffffff, 0xffc93c], speed: 4, up: 6, size: 0.14, life: 1 });
-    this.toast(n.kind === 'rock' ? '✨ A golden rock appeared! Smash it!' : '✨ A golden tree appeared! Chop it!');
+    this.toast(n.kind === 'crystal' ? '✨ A golden crystal appeared! Smash it!' : n.kind === 'rock' ? '✨ A golden rock appeared! Smash it!' : '✨ A golden tree appeared! Chop it!');
   }
 
   /** Back-to-back sales build a combo that pays bonus gold on the spot. */
@@ -1367,9 +1482,9 @@ export class Game {
   private grantOffline(awaySec: number): void {
     const s = this.save;
     if (awaySec < 90 || !s.workers.length) return;
-    const secs = Math.min(awaySec, 8 * 3600);
-    const perSec = s.workers.reduce((a, k) => a + (k === 'miner' ? 0.9 : k === 'carrier' ? 0.5 : 0.6), 0);
-    const rate = perSec * this.valueMul * (1 + s.upgrades.market * 0.05) * this.crewSpeed;
+    const secs = Math.min(awaySec, (8 + this.perk('offline') * 2) * 3600);
+    const perSec = s.workers.reduce((a, k) => a + (k === 'prospector' ? 2.2 : k === 'miner' ? 0.9 : k === 'carrier' ? 0.5 : 0.6), 0);
+    const rate = perSec * this.valueMul * (1 + s.upgrades.market * 0.05) * this.crewSpeed * (1 + this.perk('offline') * 0.25);
     const gold = Math.round(rate * secs * 0.4);
     if (gold <= 0) return;
     this.addGold(gold, null);
@@ -1397,6 +1512,8 @@ export class Game {
     const s = this.save;
     let onUpgrade = false;
     let onPrestige = false;
+    let onShop = false;
+    let onWheel = false;
     for (const pad of this.pads) {
       const occ = p.dead <= 0 && pad.contains(p.pos.x, p.pos.z);
       pad.occupied = occ;
@@ -1413,6 +1530,14 @@ export class Game {
       }
       if (pad.kind === 'prestige') {
         onPrestige = pad.stay > 0.35;
+        continue;
+      }
+      if (pad.kind === 'starShop') {
+        onShop = pad.stay > 0.35;
+        continue;
+      }
+      if (pad.kind === 'wheel') {
+        onWheel = pad.stay > 0.35;
         continue;
       }
       // repair pads need a deliberate stop, so just walking through a gate doesn't spend items
@@ -1441,11 +1566,189 @@ export class Game {
       this.sfx.pop();
       this.hud.set({ prestige: { gain: this.prestigeGain(), total: s.meta.stars + this.prestigeGain(), earned: Math.floor(s.stats.earned) } });
     } else if (!offer && this.hud.state.prestige) this.hud.set({ prestige: null });
+    // Star Shop
+    if (!onShop) this.shopDismissed = false;
+    const shop = onShop && !this.shopDismissed;
+    if (shop && !this.hud.state.shop) {
+      this.sfx.pop();
+      this.hud.set({ shop: this.shopState() });
+    } else if (!shop && this.hud.state.shop) this.hud.set({ shop: null });
+    // Lucky Wheel (a spin in progress keeps the dialog open until it lands)
+    if (!onWheel) this.wheelDismissed = false;
+    const wheel = (onWheel && !this.wheelDismissed) || this.wheelPrize !== null;
+    if (wheel && !this.hud.state.wheel) {
+      this.sfx.pop();
+      this.hud.set({ wheel: this.wheelState(null) });
+    } else if (!wheel && this.hud.state.wheel) this.hud.set({ wheel: null });
     if (onUpgrade !== this.drawerWasOpen) {
       this.drawerWasOpen = onUpgrade;
       if (onUpgrade) this.sfx.pop();
       this.hud.set({ drawerOpen: onUpgrade, upgrades: this.upgradeList() });
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Star Shop & Lucky Wheel
+
+  private shopState() {
+    const m = this.save.meta;
+    return {
+      avail: m.stars - m.starsSpent,
+      perks: PERKS.map((d) => ({ id: d.id, label: d.label, desc: d.desc, icon: d.icon, level: m.perks[d.id] ?? 0, max: d.max, cost: d.cost(m.perks[d.id] ?? 0) })),
+    };
+  }
+
+  buyPerk(id: PerkId): void {
+    const m = this.save.meta;
+    const d = PERKS.find((p) => p.id === id);
+    if (!d) return;
+    const lvl = m.perks[id] ?? 0;
+    const cost = d.cost(lvl);
+    if (lvl >= d.max || m.stars - m.starsSpent < cost) {
+      this.sfx.deny();
+      return;
+    }
+    m.starsSpent += cost;
+    m.perks[id] = lvl + 1;
+    this.sfx.upgrade();
+    this.sfx.jackpot();
+    this.hud.set({ shop: this.shopState() });
+    this.toast(`${d.icon} ${d.label} ${lvl + 1}!`);
+    this.persist();
+  }
+
+  closeShop(): void {
+    this.shopDismissed = true;
+    this.hud.set({ shop: null });
+  }
+
+  /** Seconds until the next free spin. */
+  wheelReadyIn(): number {
+    const now = Date.now();
+    // a clock rewound past a whole cooldown can't stretch the wait forever
+    const cd = this.wheelCooldown();
+    if (this.save.meta.wheelAt > now + cd) this.save.meta.wheelAt = now + cd;
+    return Math.max(0, (this.save.meta.wheelAt - now) / 1000);
+  }
+
+  private wheelCooldown(): number {
+    return WHEEL.cooldownMs * Math.pow(0.8, this.perk('luck'));
+  }
+
+  private wheelState(result: number | null) {
+    return {
+      labels: WHEEL.slices.map((sl) => sl.label),
+      colors: WHEEL.slices.map((sl) => sl.color),
+      result,
+      readyIn: Math.ceil(this.wheelReadyIn()),
+      prize: result === null ? '' : this.wheelPrizeText(result),
+    };
+  }
+
+  private wheelGold(big: boolean): number {
+    const base = (120 + this.save.wave * 40 + Math.sqrt(Math.max(0, this.save.stats.earned)) * 6) * this.valueMul;
+    return Math.round(base * (big ? 4 : 1) * (1 + this.perk('luck') * 0.25));
+  }
+
+  private wheelPrizeText(i: number): string {
+    const sl = WHEEL.slices[i];
+    switch (sl.kind) {
+      case 'gold':
+        return `+${this.wheelGold(false).toLocaleString('en-US')} gold`;
+      case 'bigGold':
+        return `+${this.wheelGold(true).toLocaleString('en-US')} gold!`;
+      case 'jackpot':
+        return `JACKPOT! +${(this.wheelGold(true) * 4).toLocaleString('en-US')} gold`;
+      case 'frenzy':
+        return 'FRENZY right now!';
+      case 'golden':
+        return '3 golden trees appear!';
+      case 'gems':
+        return `${6 + this.perk('luck') * 2} gems drop at your feet`;
+      case 'treasure':
+        return 'A Treasure Goblin appears!';
+      case 'star':
+        return '+1 permanent star!';
+    }
+  }
+
+  /** Spin: the prize is decided (and saved) now, paid when the wheel stops. */
+  spinWheel(): void {
+    if (this.wheelPrize !== null || this.wheelReadyIn() > 0) {
+      this.sfx.deny();
+      return;
+    }
+    const luck = this.perk('luck');
+    // Lucky Charm shifts weight from plain gold towards the rare slices
+    const weights = WHEEL.slices.map((sl) => sl.weight * (sl.kind === 'gold' ? Math.max(0.4, 1 - luck * 0.15) : sl.kind === 'star' || sl.kind === 'jackpot' ? 1 + luck * 0.3 : 1));
+    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    let i = 0;
+    while (i < weights.length - 1 && (r -= weights[i]) > 0) i++;
+    this.wheelPrize = i;
+    this.save.meta.wheelAt = Date.now() + this.wheelCooldown();
+    this.save.stats.spins++;
+    this.persist();
+    this.hud.set({ wheel: this.wheelState(i) });
+  }
+
+  /** Called by the HUD once the spin animation has landed. */
+  claimWheel(): void {
+    const i = this.wheelPrize;
+    if (i === null) return;
+    this.wheelPrize = null;
+    this.wheelDismissed = true;
+    this.hud.set({ wheel: null });
+    const sl = WHEEL.slices[i];
+    const p = this.player.pos;
+    switch (sl.kind) {
+      case 'gold':
+      case 'bigGold':
+      case 'jackpot': {
+        const g = sl.kind === 'jackpot' ? this.wheelGold(true) * 4 : this.wheelGold(sl.kind === 'bigGold');
+        const n = sl.kind === 'gold' ? 14 : 30;
+        for (let k = 0; k < n; k++) this.pickups.spawn('coin', p.x, 1.4, p.z, g / n, 4.5);
+        this.overlayText(p, `+${g.toLocaleString('en-US')}`, 'big', 3.2);
+        break;
+      }
+      case 'frenzy':
+        this.frenzyMeter = 0.999;
+        this.chargeFrenzy();
+        break;
+      case 'golden': {
+        let k = 0;
+        for (const n of this.nodes.list) {
+          if (k >= 3) break;
+          if (n.state !== 'alive' || n.golden || !this.zoneOpen(n.zone)) continue;
+          const d = Math.hypot(n.x - p.x, n.z - p.z);
+          if (d < 4 || d > 30) continue;
+          n.golden = true;
+          n.goldenAge = 0;
+          n.dirty = true;
+          k++;
+        }
+        break;
+      }
+      case 'gems':
+        for (let k = 0; k < 6 + this.perk('luck') * 2; k++) this.pickups.spawn('gem', p.x, 1.2, p.z, 1, 3.5);
+        break;
+      case 'treasure':
+        this.combat.spawnTreasure();
+        break;
+      case 'star':
+        this.save.meta.stars++;
+        break;
+    }
+    this.toast(`🎡 ${this.wheelPrizeText(i)}`);
+    this.sfx.jackpot();
+    this.shake(0.4);
+    this.celebrate(sl.kind === 'jackpot' || sl.kind === 'star' ? 3 : 1);
+    this.persist();
+  }
+
+  closeWheel(): void {
+    if (this.wheelPrize !== null) return;
+    this.wheelDismissed = true;
+    this.hud.set({ wheel: null });
   }
 
   private labelT = 0;
@@ -1462,8 +1765,19 @@ export class Game {
     const s = this.save;
     this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
     this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
-    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
+    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.world.jeweler ? ['gem', 'brick', 'plank', 'crystal', 'log'] : this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
     this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: `${Math.floor(s.coinPile)}` }]);
+    if (this.world.jeweler) {
+      this.padById.get('jewelIn')!.setLabel('Jeweler', [{ icon: 'crystal', text: `${s.jewelIn + this.jewelInIncoming}/${this.caps.jewelIn}` }]);
+      this.padById.get('jewelOut')!.setLabel('Gems', [{ icon: 'gem', text: `${s.jewelOut}` }]);
+    }
+    {
+      const left = this.wheelReadyIn();
+      const wp = this.padById.get('wheel')!;
+      wp.setLabel('Lucky Wheel', [{ icon: 'wheel', text: left <= 0 ? 'FREE SPIN!' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, done: left <= 0 }]);
+      const avail = s.meta.stars - s.meta.starsSpent;
+      this.padById.get('starShop')!.setLabel('Star Shop', [{ icon: 'star', text: `${avail}` }]);
+    }
     if (this.world.mason) {
       this.padById.get('masonIn')!.setLabel('Stonemason', [{ icon: 'stone', text: `${s.masonIn + this.masonInIncoming}/${this.caps.masonIn}` }]);
       this.padById.get('masonOut')!.setLabel('Bricks', [{ icon: 'brick', text: `${s.masonOut}` }]);
@@ -1536,10 +1850,22 @@ export class Game {
         this.takeBrickFromMason(c);
         return true;
       }
+      case 'jewelIn': {
+        if (s.jewelIn + this.jewelInIncoming >= this.caps.jewelIn) return false;
+        const t = c.take(['crystal'], from);
+        if (!t) return false;
+        this.depositToJeweler(from.clone());
+        return true;
+      }
+      case 'jewelOut': {
+        if (c.free <= 0 || s.jewelOut <= 0) return false;
+        this.takeGemFromJeweler(c);
+        return true;
+      }
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
           // stock is full: a trader buys the rest on the spot at 70%
-          const t = c.take(['meat', 'stone', 'log', 'plank', 'brick'], from);
+          const t = c.take(['meat', 'stone', 'log', 'plank', 'crystal', 'brick', 'gem'], from);
           if (!t) return false;
           const v = ITEM_VALUE[t] * this.valueMul * 0.7;
           this.pend.gold += v;
@@ -1558,7 +1884,7 @@ export class Game {
           return true;
         }
         // most valuable first, stones last; the market always buys everything
-        const t = c.take(['brick', 'plank', 'meat', 'log'], from) ?? c.take(['stone'], from);
+        const t = c.take(['gem', 'brick', 'plank', 'crystal', 'meat', 'log'], from) ?? c.take(['stone'], from);
         if (!t) return false;
         this.depositToMarket(t, from.clone());
         this.saleCombo(t);
@@ -1727,7 +2053,7 @@ export class Game {
     if (tg) return { x: tg.pos.x, z: tg.pos.z, hint: '💰 Catch the Treasure Goblin!' };
     if (c.free > 0) {
       for (const n of this.nodes.list) {
-        if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: n.kind === 'rock' ? '✨ Smash the golden rock!' : '✨ Chop the golden tree!' };
+        if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: isMineral(n.kind) ? '✨ Smash the golden rock!' : '✨ Chop the golden tree!' };
       }
     }
     // standing on a build pad you can't pay into: say exactly what's missing
@@ -1768,7 +2094,12 @@ export class Game {
     if (s.unlocks.monument?.done && !this.hud.state.prestige && s.stats.earned >= 8000 && Math.hypot(this.player.pos.x, this.player.pos.z) < 14 && c.count === 0)
       return { x: BUILDINGS.prestige.x, z: BUILDINGS.prestige.z, hint: `Ready for a New Season: +${this.prestigeGain()} stars` };
     // late game: point at the next big build when hands are free (or carrying what it needs)
-    for (const id of ['mason', 'monument']) {
+    // crystals on your back: the Jeweler (or its build pad) wants them
+    if (c.countOf('crystal') > 0 && s.unlocks.jeweler?.done) return { x: BUILDINGS.jewelerIn.x, z: BUILDINGS.jewelerIn.z, hint: 'Bring crystals to the Jeweler' };
+    if (c.countOf('gem') > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💎 Sell gems at the market!' };
+    if (this.world.jeweler && s.jewelOut >= 6 && c.free > 0) return { x: BUILDINGS.jewelerOut.x, z: BUILDINGS.jewelerOut.z, hint: 'Gems are ready: grab them' };
+    if (this.wheelReadyIn() <= 0 && s.stats.spins === 0 && s.unlocks.north?.done) return { x: BUILDINGS.wheel.x, z: BUILDINGS.wheel.z, hint: '🎡 Free spin on the Lucky Wheel!' };
+    for (const id of ['mason', 'monument', 'caverns', 'jeweler']) {
       const u = UNLOCK_BY_ID[id];
       if (s.unlocks[id]?.done || !(u.requires && s.unlocks[u.requires]?.done)) continue;
       const rem = this.unlockRemaining(u);
@@ -1779,7 +2110,7 @@ export class Game {
     if (s.unlocks.quarry?.done) return null;
     const logs = c.countOf('log');
     if (s.stats.felled === 0 || (c.count === 0 && s.sawIn === 0 && s.sawOut === 0 && s.marketStock.length === 0 && s.coinPile < 1 && s.gold < 5)) {
-      const n = this.nodes.nearest(this.player.pos.x, this.player.pos.z, 60, (nn) => nn.kind !== 'rock');
+      const n = this.nodes.nearest(this.player.pos.x, this.player.pos.z, 60, (nn) => !isMineral(nn.kind));
       return n ? { x: n.x, z: n.z, hint: 'Walk up to trees to chop them' } : null;
     }
     if (logs >= Math.min(6, c.capacity) || (logs > 0 && c.full)) return { x: BUILDINGS.sawmillIn.x, z: BUILDINGS.sawmillIn.z, hint: 'Drop logs at the Sawmill' };
@@ -1913,7 +2244,7 @@ export class Game {
     },
     pilePos: () => ({ sawIn: SAW_IN_PILE, sawOut: SAW_OUT_PILE, coins: COIN_PILE }),
     maxUpgrades: () => {
-      for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) if (k !== 'workers' && k !== 'miners') this.save.upgrades[k] = UPGRADE_MAX[k];
+      for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) if (k !== 'workers' && k !== 'miners' && k !== 'prospectors' && k !== 'mastery' && k !== 'pet') this.save.upgrades[k] = UPGRADE_MAX[k];
       this.applyUpgrades();
       this.player.setTractor(true);
       this.syncHud(true);
@@ -1924,6 +2255,8 @@ export class Game {
       this.chargeFrenzy();
     },
     golden: () => (this.goldenT = 0),
+    dragon: (w = 10) => this.dragon.spawn(w),
+    wheelReady: () => (this.save.meta.wheelAt = 0),
     treasure: () => this.combat.spawnTreasure(),
     offline: (sec: number) => this.grantOffline(sec),
     fireworks: (power = 3) => this.celebrate(power),

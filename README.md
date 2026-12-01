@@ -32,6 +32,13 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 - **More upgrades:** Better Prices, Crew Training (faster, stronger helpers that carry more), Stonemason speed and capacity, and higher level caps on everything else.
 - **Goals:** a goal card under the top bar always shows the next goal and its gold reward. Once the story goals are done, endless goals keep scaling.
 - **Golden Statue and New Season:** build the statue in Pine Ridge, then stand on the star pad to start a New Season. The camp resets, but you keep **stars**. Each star gives +25% gold from sales, +4% move speed (up to +40%) and +60 starting gold. The more gold you earn in a season, the more stars it awards.
+- **Frontier update:**
+  - **Crystal Caverns:** a big new region north of the quarry, unlocked after the Stonemason. Mine glowing crystal clusters, and build the **Jeweler** to cut crystals into **gems** worth 60 gold each. **Prospectors** mine crystals for you, and carriers haul gems to the market.
+  - **Dragon raids:** every 10th wave a dragon circles the camp, dives to breathe fire on you and your walls, then lands. Hit it while it's on the ground. Arrow towers shoot it in the air; catapults only hit it once it lands. Slay it for a huge hoard of gold and gems.
+  - **Pet fox:** adopt a fox from the upgrades. It fetches coins and dropped loot for you, and upgrades make it faster with a wider range.
+  - **Lucky Wheel** (by the campfire): one free spin every few minutes. Prizes include gold, big gold, FRENZY, golden trees, gems, a Treasure Goblin, a JACKPOT, or a permanent star.
+  - **Star Shop** (by the campfire): spend New Season stars on permanent perks: Golden Touch, Head Start, Frenzy Master, Night Shift, Lucky Charm and Treasure Hunter. Spent stars still give their gold and speed bonus.
+  - **Mastery:** once every upgrade is maxed, an endless Mastery upgrade appears (+5% gold and +1% speed per level).
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 
 Progress auto-saves to `localStorage`.

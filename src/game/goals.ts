@@ -32,6 +32,12 @@ const FIXED: GoalDef[] = [
   { text: 'Hire 2 miners', need: 2, reward: 1200, metric: miners },
   { text: 'Defeat the Goblin King', need: 1, reward: 1500, metric: (s) => s.stats.bosses },
   { text: 'Build the Golden Statue', need: 1, reward: 3000, metric: done('monument') },
+  // Frontier update
+  { text: 'Spin the Lucky Wheel', need: 1, reward: 500, metric: (s) => s.stats.spins },
+  { text: 'Open the Crystal Caverns', need: 1, reward: 4000, metric: done('caverns') },
+  { text: 'Build the Jeweler', need: 1, reward: 6000, metric: done('jeweler') },
+  { text: 'Sell 30 gems', need: 30, reward: 8000, metric: (s) => s.stats.gems },
+  { text: 'Slay a Dragon', need: 1, reward: 12000, metric: (s) => s.stats.dragons },
 ];
 
 function fmt(n: number): string {

@@ -27,12 +27,17 @@ export const COUNTER = new THREE.Vector3(BUILDINGS.market.x, 1.14, BUILDINGS.mar
 export const MASON_IN_PILE = new THREE.Vector3(BUILDINGS.masonIn.x - 0.4, 0, BUILDINGS.mason.z + 0.6);
 export const MASON_OUT_PILE = new THREE.Vector3(BUILDINGS.masonOut.x + 0.5, 0, BUILDINGS.mason.z + 0.6);
 const MASON_BENCH = new THREE.Vector3(BUILDINGS.mason.x + 0.9, 1.45, BUILDINGS.mason.z + 0.1);
+export const JEWEL_IN_PILE = new THREE.Vector3(BUILDINGS.jewelerIn.x - 0.3, 0, BUILDINGS.jeweler.z + 0.8);
+export const JEWEL_OUT_PILE = new THREE.Vector3(BUILDINGS.jewelerOut.x + 0.3, 0, BUILDINGS.jeweler.z + 0.8);
+const JEWEL_BENCH = new THREE.Vector3(BUILDINGS.jeweler.x, 1.55, BUILDINGS.jeweler.z + 1.3);
 
 export class Economy {
   /** 0..1 progress of the log currently on the saw, -1 when idle. */
   sawT = -1;
   /** 0..1 progress of the stone being cut into a brick, -1 when idle. */
   masonT = -1;
+  /** 0..1 progress of the crystal being cut into a gem, -1 when idle. */
+  jewelT = -1;
   private bladeSpin = 0;
   customers: Customer[] = [];
   private spawnT = 0;
@@ -83,6 +88,18 @@ export class Economy {
     const k = i % 6;
     const layer = Math.floor(i / 6);
     return out.set(MASON_OUT_PILE.x + ((k % 2) - 0.5) * 0.56, 0.08 + layer * 0.16, MASON_OUT_PILE.z + (Math.floor(k / 2) - 1) * 0.3);
+  }
+
+  crystalPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const k = i % 9;
+    const layer = Math.floor(i / 9);
+    return out.set(JEWEL_IN_PILE.x + ((k % 3) - 1) * 0.42 + (layer % 2) * 0.08, 0.2 + layer * 0.3, JEWEL_IN_PILE.z + (Math.floor(k / 3) - 1) * 0.42);
+  }
+
+  gemPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const k = i % 9;
+    const layer = Math.floor(i / 9);
+    return out.set(JEWEL_OUT_PILE.x + ((k % 3) - 1) * 0.4, 0.12 + layer * 0.17, JEWEL_OUT_PILE.z + (Math.floor(k / 3) - 1) * 0.4);
   }
 
   coinSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
@@ -148,6 +165,31 @@ export class Economy {
       } else this.g.world.masonWork = 0;
     }
 
+    // --- jeweler
+    if (this.g.world.jeweler) {
+      if (this.jewelT < 0 && s.jewelIn > 0 && s.jewelOut + this.g.pend.jewelOut < this.g.caps.jewelOut) {
+        s.jewelIn--;
+        this.jewelT = 0;
+      }
+      if (this.jewelT >= 0) {
+        this.jewelT += dt / this.g.caps.jewelTime;
+        this.g.world.jewelWork = 1;
+        if (Math.random() < dt * 10) {
+          this.g.particles.burst(JEWEL_BENCH.x, JEWEL_BENCH.y, JEWEL_BENCH.z, { count: 2, color: [0xb388ff, 0xff4fd8, 0xffffff], speed: 2, up: 2.6, size: 0.07, life: 0.5 });
+        }
+        if (this.jewelT >= 1) {
+          this.jewelT = -1;
+          const dest = this.gemPileSlot(s.jewelOut + this.g.pend.jewelOut, new THREE.Vector3());
+          this.g.pend.jewelOut++;
+          this.g.flyers.launch('gem', JEWEL_BENCH.clone(), () => dest, () => {
+            this.g.pend.jewelOut--;
+            s.jewelOut++;
+            this.g.sfx.drop();
+          }, 0.45, 0.9);
+        }
+      } else this.g.world.jewelWork = 0;
+    }
+
     // --- customers
     this.spawnT -= dt;
     let queueing = 0;
@@ -202,6 +244,7 @@ export class Economy {
           c.got++;
           c.bought.push(t);
           if (t === 'brick') s.stats.bricks++;
+          else if (t === 'gem') s.stats.gems++;
           this.g.flyers.launch(t, from, () => this.tmp2.set(cpos.x, 1.0, cpos.z), () => {
             c.rig.squash = 1;
             this.payCoins(c.pos, ITEM_VALUE[t] * this.g.valueMul);
@@ -295,6 +338,17 @@ export class Economy {
         items.push('brick', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
       }
       if (this.masonT >= 0) items.push(this.masonT < 0.5 ? 'stone' : 'brick', MASON_BENCH.x, MASON_BENCH.y - 0.05, MASON_BENCH.z, 0, 0, 0, 1);
+    }
+    if (this.g.world.jeweler) {
+      for (let i = 0; i < Math.min(s.jewelIn, this.g.caps.jewelIn); i++) {
+        this.crystalPileSlot(i, p);
+        items.push('crystal', p.x, p.y, p.z, 0, i * 1.1, 0, 1);
+      }
+      for (let i = 0; i < Math.min(s.jewelOut, this.g.caps.jewelOut); i++) {
+        this.gemPileSlot(i, p);
+        items.push('gem', p.x, p.y, p.z, 0, i * 0.9, 0, 1);
+      }
+      if (this.jewelT >= 0) items.push(this.jewelT < 0.5 ? 'crystal' : 'gem', JEWEL_BENCH.x, JEWEL_BENCH.y + 0.1, JEWEL_BENCH.z, 0, this.jewelT * 12, 0, 1.2);
     }
     for (let i = 0; i < s.marketStock.length; i++) {
       this.stockSlot(i, p);

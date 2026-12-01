@@ -182,6 +182,23 @@ export function stumpGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** Glowing crystal cluster for the Crystal Caverns. */
+export function crystalGeometry(seed = 7): THREE.BufferGeometry {
+  const rnd = mulberry32(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(paint(T(new THREE.DodecahedronGeometry(0.55, 0), 0, 0.18, 0, 0, 0, 0, [1.3, 0.5, 1.2]), 0x5b5470, 0.12, seed));
+  const cols = [0xb388ff, 0x8f5bff, 0xd7c2ff, 0x7c4dff];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + rnd() * 0.5;
+    const r = i === 0 ? 0 : 0.28 + rnd() * 0.18;
+    const h = i === 0 ? 1.5 : 0.7 + rnd() * 0.6;
+    const g = new THREE.CylinderGeometry(0, 0.16 + rnd() * 0.06, h, 6);
+    const tilt = i === 0 ? 0 : 0.35 + rnd() * 0.25;
+    parts.push(paint(T(g, Math.cos(a) * r, 0.25 + h / 2 - 0.1, Math.sin(a) * r, Math.sin(a) * tilt, 0, -Math.cos(a) * tilt), cols[i % cols.length], 0.06, seed + i));
+  }
+  return merge(parts);
+}
+
 export function rockGeometry(seed = 5): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const rnd = mulberry32(seed);
@@ -230,6 +247,18 @@ export function itemGeometry(type: string): THREE.BufferGeometry {
         paint(T(new THREE.BoxGeometry(0.51, 0.025, 0.27), 0, 0.02, 0), 0xb8452e, 0.06, 14),
         paint(T(new THREE.BoxGeometry(0.06, 0.155, 0.265), 0.08, 0, 0), 0xe7a07c, 0.05, 15),
       ]);
+    case 'crystal':
+      return merge([
+        paint(T(new THREE.OctahedronGeometry(0.17, 0), 0, 0.02, 0, 0, 0, 0, [0.8, 1.6, 0.8]), 0xb388ff, 0.08, 21),
+        paint(T(new THREE.OctahedronGeometry(0.1, 0), 0.13, -0.05, 0.03, 0, 0, 0.5, [0.8, 1.5, 0.8]), 0x8f5bff, 0.06, 22),
+        paint(T(new THREE.OctahedronGeometry(0.08, 0), -0.12, -0.06, -0.02, 0, 0, -0.5, [0.8, 1.4, 0.8]), 0xd7c2ff, 0.06, 23),
+      ]);
+    case 'gem':
+      return merge([
+        paint(T(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 8), 0, 0.03, 0), 0xff4fd8, 0.06, 24),
+        paint(T(new THREE.ConeGeometry(0.2, 0.18, 8), 0, -0.09, 0, Math.PI, 0, 0), 0xd21fb0, 0.06, 25),
+        paint(T(new THREE.CylinderGeometry(0.12, 0.2, 0.06, 8), 0, 0.09, 0), 0xffa8ef, 0.05, 26),
+      ]);
     case 'coin':
       return merge([
         paint(new THREE.CylinderGeometry(0.15, 0.15, 0.045, 10), COLORS.gold, 0.06, 12),
@@ -255,13 +284,13 @@ export function grassPlane(w: number, d: number, seg: number, color: number, jit
 }
 
 /** Raised zone platform: grass top with dirt sides. Top surface at y=0. */
-export function platformGeometry(w: number, d: number, seed: number): THREE.BufferGeometry {
+export function platformGeometry(w: number, d: number, seed: number, top: number = COLORS.grass, side: number = COLORS.dirt, lip: number = COLORS.grassDark): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  parts.push(T(grassPlane(w, d, Math.ceil(w / 1.2), COLORS.grass, 0.07, seed), 0, 0, 0));
+  parts.push(T(grassPlane(w, d, Math.ceil(w / 1.2), top, 0.07, seed), 0, 0, 0));
   const h = 0.7;
-  parts.push(paint(T(new THREE.BoxGeometry(w + 0.04, h, d + 0.04), 0, -h / 2 - 0.02, 0), COLORS.dirt, 0.1, seed + 1));
+  parts.push(paint(T(new THREE.BoxGeometry(w + 0.04, h, d + 0.04), 0, -h / 2 - 0.02, 0), side, 0.1, seed + 1));
   // grassy lip
-  parts.push(paint(T(new THREE.BoxGeometry(w + 0.18, 0.12, d + 0.18), 0, -0.07, 0), COLORS.grassDark, 0.08, seed + 2));
+  parts.push(paint(T(new THREE.BoxGeometry(w + 0.18, 0.12, d + 0.18), 0, -0.07, 0), lip, 0.08, seed + 2));
   return merge(parts);
 }
 
@@ -556,6 +585,45 @@ export function buildMason(): { group: THREE.Group; hammer: THREE.Object3D; glow
   hammer.rotation.y = Math.PI / 2;
   group.add(hammer);
   return { group, hammer, glow };
+}
+
+/** Jeweler: a violet stone workshop with a floating, spinning gem. */
+export function buildJeweler(): { group: THREE.Group; gem: THREE.Object3D; lamp: THREE.Mesh } {
+  const group = new THREE.Group();
+  const p: THREE.BufferGeometry[] = [];
+  p.push(paint(T(new THREE.CylinderGeometry(3.0, 3.2, 0.35, 10), 0, 0.17, 0), 0x4a4560, 0.12, 1));
+  // back wall + pillars
+  p.push(paint(T(new THREE.BoxGeometry(4.6, 2.4, 0.5), 0, 1.5, -1.4), 0x6b5f8f, 0.14, 2));
+  for (const x of [-2.2, 2.2]) {
+    p.push(paint(T(new THREE.BoxGeometry(0.55, 3.0, 0.55), x, 1.8, -0.9), 0x8a7fb5, 0.12, x * 4));
+    p.push(paint(T(new THREE.OctahedronGeometry(0.35, 0), x, 3.55, -0.9, 0, 0, 0, [1, 1.6, 1]), 0xb388ff, 0.08, x * 5));
+  }
+  // domed roof
+  p.push(paint(T(new THREE.SphereGeometry(2.4, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 3.05, -0.9, 0, 0, 0, [1, 0.55, 0.65]), 0x5a3fa0, 0.1, 6));
+  p.push(paint(T(new THREE.ConeGeometry(0.25, 0.8, 6), 0, 4.65, -0.9), 0xffd34d, 0.06, 7));
+  // cutting table
+  p.push(paint(T(new THREE.BoxGeometry(2.0, 0.2, 1.1), 0, 1.05, 0.9), 0xd7c2ff, 0.06, 8));
+  for (const x of [-0.8, 0.8]) p.push(paint(T(new THREE.BoxGeometry(0.18, 0.95, 0.9), x, 0.55, 0.9), 0x4a4560, 0.08, 9));
+  // crystal clusters around the yard
+  for (let i = 0; i < 5; i++) {
+    const a = 2.4 + i * 0.35;
+    p.push(paint(T(new THREE.CylinderGeometry(0, 0.18, 0.9 + (i % 2) * 0.4, 6), Math.cos(a) * 2.6, 0.6, -Math.abs(Math.sin(a)) * 1.6 - 0.2, 0.2, 0, 0.3), i % 2 ? 0xb388ff : 0x8f5bff, 0.06, 20 + i));
+  }
+  // sign with a gem
+  p.push(paint(T(new THREE.BoxGeometry(1.5, 0.5, 0.08), 0, 2.55, -1.1), 0xf3d39a, 0.05, 14));
+  p.push(paint(T(new THREE.OctahedronGeometry(0.17, 0), 0, 2.55, -1.04), 0xff4fd8, 0.05, 15));
+  group.add(mesh(merge(p)));
+  const lamp = new THREE.Mesh(paint(T(new THREE.SphereGeometry(0.18, 8, 6), 0, 1.75, 0.9), 0xff8af0), MAT.basic.clone());
+  group.add(lamp);
+  const gem = mesh(
+    merge([
+      paint(T(new THREE.CylinderGeometry(0.32, 0.32, 0.1, 8), 0, 0.05, 0), 0xff4fd8, 0.05),
+      paint(T(new THREE.ConeGeometry(0.32, 0.32, 8), 0, -0.16, 0, Math.PI, 0, 0), 0xd21fb0, 0.05),
+    ]),
+  );
+  gem.position.set(0, 3.2, 0.6);
+  group.add(gem);
+  return { group, gem, lamp };
 }
 
 /** The end-game monument: a golden hero on a stone plinth. */

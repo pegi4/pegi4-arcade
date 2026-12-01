@@ -11,6 +11,7 @@ import {
   buildHut,
   buildMarket,
   buildMason,
+  buildJeweler,
   buildSawmill,
   buildStatue,
   buildUpgradeStation,
@@ -47,6 +48,9 @@ export class World {
   campfire: ReturnType<typeof buildCampfire>;
   mason: ReturnType<typeof buildMason> | null = null;
   statue: ReturnType<typeof buildStatue> | null = null;
+  jeweler: ReturnType<typeof buildJeweler> | null = null;
+  /** 0..1 while a gem is being cut. */
+  jewelWork = 0;
   /** 0..1 chisel swing driven by the economy while bricks are being cut. */
   masonWork = 0;
   water: THREE.Mesh;
@@ -127,7 +131,8 @@ export class World {
       const g = new THREE.Group();
       g.position.set((z.rect.x0 + z.rect.x1) / 2, 0, (z.rect.z0 + z.rect.z1) / 2);
       if (z.id !== 'bridge') {
-        const plat = new THREE.Mesh(platformGeometry(w, d, z.id.length * 17), MAT.std);
+        const cave = z.id === 'caverns';
+        const plat = new THREE.Mesh(cave ? platformGeometry(w, d, 77, 0x9188b3, 0x4a4262, 0x6a5f8c) : platformGeometry(w, d, z.id.length * 17), MAT.std);
         plat.receiveShadow = true;
         g.add(plat);
         this.decorate(g, w, d, z.id, rnd);
@@ -216,6 +221,7 @@ export class World {
   }
 
   private decorate(g: THREE.Group, w: number, d: number, id: ZoneId, rnd: () => number): void {
+    if (id === 'caverns') return this.decorateCaverns(g, w, d, rnd);
     const flowerCols = [0xffffff, 0xffe14a, 0xff7eb6, 0xb18cff, 0xff6f61];
     const tufts = new THREE.InstancedMesh(tuftGeometry(), MAT.std, Math.round((w * d) / 6));
     const m = new THREE.Matrix4();
@@ -375,6 +381,47 @@ export class World {
     if (animate) this.popIn(this.mason.group, 0.1);
   }
 
+  /** Crystal Caverns: violet stone floor, stalagmites and glowing shards. */
+  private decorateCaverns(g: THREE.Group, w: number, d: number, rnd: () => number): void {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    const stal = new THREE.InstancedMesh(new THREE.ConeGeometry(0.35, 1.6, 6).translate(0, 0.8, 0), new THREE.MeshLambertMaterial({ color: 0x8a80a8, flatShading: true }), Math.round((w * d) / 30));
+    for (let i = 0; i < stal.count; i++) {
+      // keep them near the edges so paths stay clear
+      const edge = rnd() < 0.5;
+      v.set(edge ? (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.8 - rnd() * 2) : (rnd() - 0.5) * (w - 2), 0, edge ? (rnd() - 0.5) * (d - 2) : (rnd() < 0.5 ? -1 : 1) * (d / 2 - 0.8 - rnd() * 2));
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6);
+      const sc = 0.6 + rnd() * 1.1;
+      s.set(sc, sc * (0.8 + rnd() * 0.8), sc);
+      m.compose(v, q, s);
+      stal.setMatrixAt(i, m);
+    }
+    stal.castShadow = true;
+    g.add(stal);
+    const shardMat = new THREE.MeshLambertMaterial({ color: 0xb388ff, emissive: 0x4a1fa0, flatShading: true });
+    const shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.16, 0).scale(1, 2.2, 1).translate(0, 0.3, 0), shardMat, Math.round((w * d) / 14));
+    for (let i = 0; i < shards.count; i++) {
+      v.set((rnd() - 0.5) * (w - 1), 0, (rnd() - 0.5) * (d - 1));
+      q.setFromAxisAngle(new THREE.Vector3(rnd() - 0.5, 1, rnd() - 0.5).normalize(), rnd() * 6);
+      const sc = 0.5 + rnd() * 0.9;
+      s.set(sc, sc, sc);
+      m.compose(v, q, s);
+      shards.setMatrixAt(i, m);
+    }
+    g.add(shards);
+  }
+
+  /** Build the Jeweler deep in the Crystal Caverns. */
+  addJeweler(animate: boolean): void {
+    if (this.jeweler) return;
+    this.jeweler = buildJeweler();
+    this.jeweler.group.position.set(BUILDINGS.jeweler.x, 0, BUILDINGS.jeweler.z);
+    this.group.add(this.jeweler.group);
+    if (animate) this.popIn(this.jeweler.group, 0.1);
+  }
+
   /** Raise the Golden Statue in Pine Ridge. */
   addStatue(animate: boolean): void {
     if (this.statue) return;
@@ -402,6 +449,12 @@ export class World {
       this.mason.hammer.rotation.x = w > 0 ? -0.9 + Math.abs(Math.sin(time * 9)) * 1.1 : -0.2;
       const gm = this.mason.glow.material as THREE.MeshBasicMaterial;
       gm.color.setRGB(1, 0.45 + Math.sin(time * 7) * 0.08 + w * 0.2, 0.1);
+    }
+    if (this.jeweler) {
+      const w = this.jewelWork;
+      this.jeweler.gem.rotation.y = time * (0.8 + w * 5);
+      this.jeweler.gem.position.y = 3.2 + Math.sin(time * 2) * 0.12;
+      (this.jeweler.lamp.material as THREE.MeshBasicMaterial).color.setRGB(1, 0.5 + w * 0.3 + Math.sin(time * 6) * 0.1, 0.95);
     }
     if (this.statue) {
       this.statue.figure.rotation.y = Math.sin(time * 0.6) * 0.25;

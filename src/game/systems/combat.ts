@@ -2,7 +2,7 @@
 // Goblins raid a pile (planks, logs, market stock, gold, bricks), carry the
 // loot on their backs and run; walls stop them until they're bashed down.
 import * as THREE from 'three';
-import { BOSS, ITEM_HEIGHT, TOWER, WAVES, type CarryType, type TowerKind } from '../config';
+import { BOSS, DRAGON, ITEM_HEIGHT, TOWER, WAVES, type CarryType, type TowerKind } from '../config';
 import { COIN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 import { Humanoid } from '../entities/humanoid';
 import { BUILDINGS, ZONES, findPath } from '../world/layout';
@@ -110,6 +110,9 @@ interface Projectile {
   splash: number;
   pos: THREE.Vector3;
   prev: THREE.Vector3;
+  /** Dragon shots: re-aim each frame and apply damage on arrival. */
+  track?: (out: THREE.Vector3) => void;
+  onHit?: () => void;
 }
 
 export class Combat {
@@ -219,7 +222,8 @@ export class Combat {
     this.waveRepelled = 0;
     this.raidWarned = false;
     this.g.sfx.horn();
-    this.g.toast(boss ? `Wave ${n}: the Goblin King is coming!` : `Wave ${n}! Goblins incoming!`);
+    if (n % DRAGON.every === 0) this.g.addTimer(6, () => this.g.dragon.spawn(n));
+    else this.g.toast(boss ? `Wave ${n}: the Goblin King is coming!` : `Wave ${n}! Goblins incoming!`);
     this.g.shake(boss ? 0.5 : 0.25);
   }
 
@@ -435,7 +439,7 @@ export class Combat {
     g.sfx.enemyDie();
     g.save.stats.kills++;
     if (e.kind === 'treasure') {
-      const gold = Math.round((80 + g.save.wave * 25) * g.valueMul);
+      const gold = Math.round((80 + g.save.wave * 25) * g.valueMul * (1 + g.perk('jackpot') * 0.5));
       for (let i = 0; i < 26; i++) g.pickups.spawn('coin', e.pos.x, 1, e.pos.z, gold / 26, 5);
       g.sfx.jackpot();
       g.shake(0.6);
@@ -505,7 +509,7 @@ export class Combat {
       // between waves, now and then, a Treasure Goblin
       this.treasureT -= dt;
       if (this.treasureT <= 0) {
-        this.treasureT = 70 + Math.random() * 70;
+        this.treasureT = (70 + Math.random() * 70) * Math.pow(0.82, this.g.perk('jackpot'));
         if (s.unlocks.north?.done && s.waveTimer > 35) this.spawnTreasure();
       }
     } else {
@@ -761,7 +765,18 @@ export class Combat {
       t.cooldown -= dt;
       t.fireAnim = Math.max(0, t.fireAnim - dt * 3);
       const target = this.nearest(t.x, t.z, cfg.range, true);
-      if (target) {
+      const dr = g.dragon;
+      // no goblins in range: arrows shoot the dragon in the air, catapults only once it's landed
+      if (!target && st && st.ammo > 0 && dr.targetable(t.x, t.z, cfg.range) && (t.kind === 'arrow' || (dr.landed && dr.alt < 1))) {
+        const want = Math.atan2(dr.pos.x - t.x, dr.pos.z - t.z);
+        t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y + (t.kind === 'arrow' ? 0 : Math.PI), damp(8, dt));
+        if (t.cooldown <= 0) {
+          t.cooldown = cfg.fireInterval * this.g.caps.fireMul;
+          st.ammo--;
+          t.fireAnim = 1;
+          this.fireAtDragon(t);
+        }
+      } else if (target) {
         const want = Math.atan2(target.pos.x - t.x, target.pos.z - t.z);
         if (t.kind === 'arrow') t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y, damp(10, dt));
         else t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y + Math.PI, damp(5, dt));
@@ -781,12 +796,19 @@ export class Combat {
       const p = this.projectiles[i];
       p.t += dt / p.dur;
       if (p.target && p.target.state !== 'dying' && !p.target.gone && p.kind === 'arrow') p.to.set(p.target.pos.x, 0.8, p.target.pos.z);
+      else if (p.track && p.t < 0.9) p.track(p.to);
       p.prev.copy(p.pos);
       const arc = p.kind === 'arrow' ? 1.2 : 5;
       this.ctrl.set((p.from.x + p.to.x) / 2, Math.max(p.from.y, p.to.y) + arc, (p.from.z + p.to.z) / 2);
       bezier(p.from, this.ctrl, p.to, Math.min(1, p.t), p.pos);
       if (p.t >= 1) {
-        if (p.kind === 'arrow') {
+        if (p.onHit) {
+          p.onHit();
+          if (p.kind === 'rock') {
+            g.sfx.boom();
+            g.particles.burst(p.to.x, 0.3, p.to.z, { count: 22, color: [0x9aa3ad, 0xc89a62, 0x6f7884], speed: 6, up: 5, size: 0.16 });
+          }
+        } else if (p.kind === 'arrow') {
           if (p.target && p.target.state !== 'dying' && !p.target.gone) this.damage(p.target, p.dmg, p.from.x, p.from.z, false);
         } else {
           g.sfx.boom();
@@ -873,6 +895,28 @@ export class Combat {
     this.g.moveAgent(e.pos, e.pos.x + (dx / d) * sp, e.pos.z + (dz / d) * sp, 0.35, null);
     e.yaw = angleLerp(e.yaw, Math.atan2(dx, dz), damp(10, dt));
     return false;
+  }
+
+  private fireAtDragon(t: Tower): void {
+    const cfg = TOWER[t.kind];
+    const dr = this.g.dragon;
+    const from = new THREE.Vector3(t.x, t.kind === 'arrow' ? 3.8 : 2.2, t.z);
+    const to = dr.aim(new THREE.Vector3());
+    const dmg = cfg.damage * this.g.caps.dmgMul * (t.kind === 'arrow' ? 1 : 1.5);
+    const d = Math.hypot(to.x - t.x, to.z - t.z);
+    this.projectiles.push({
+      kind: t.kind === 'arrow' ? 'arrow' : 'rock',
+      from, to, target: null, t: 0,
+      dur: t.kind === 'arrow' ? 0.15 + d * 0.035 : 0.95,
+      dmg, splash: 0, pos: from.clone(), prev: from.clone(),
+      track: t.kind === 'arrow' ? (out) => dr.aim(out) : undefined,
+      onHit: () => {
+        // rocks only connect if it's still on the ground nearby
+        if (t.kind === 'arrow' || (dr.landed && Math.hypot(dr.pos.x - to.x, dr.pos.z - to.z) < 2.6)) dr.damage(dmg, false);
+      },
+    });
+    if (t.kind === 'arrow') this.g.sfx.arrow();
+    else this.g.sfx.catapult();
   }
 
   private fire(t: Tower, target: Enemy): void {

@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'wheel' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -103,6 +103,72 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.lineTo(-s * 0.05, -s * 0.04);
       ctx.moveTo(s * 0.05, s * 0.02);
       ctx.lineTo(s * 0.05, s * 0.22);
+      ctx.stroke();
+      break;
+    }
+    case 'crystal': {
+      const shard = (x: number, y: number, w: number, h: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(x, y - h);
+        ctx.lineTo(x + w, y - h * 0.35);
+        ctx.lineTo(x + w * 0.7, y + h * 0.5);
+        ctx.lineTo(x - w * 0.7, y + h * 0.5);
+        ctx.lineTo(x - w, y - h * 0.35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      };
+      ctx.strokeStyle = 'rgba(40,20,90,0.9)';
+      shard(-s * 0.2, s * 0.08, s * 0.14, s * 0.3, '#8f5bff');
+      shard(s * 0.2, s * 0.1, s * 0.13, s * 0.26, '#7c4dff');
+      shard(0, -s * 0.02, s * 0.17, s * 0.42, '#b388ff');
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillRect(-s * 0.04, -s * 0.3, s * 0.05, s * 0.22);
+      break;
+    }
+    case 'gem': {
+      ctx.strokeStyle = 'rgba(90,10,70,0.95)';
+      ctx.fillStyle = '#ff4fd8';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.4, -s * 0.12);
+      ctx.lineTo(-s * 0.22, -s * 0.34);
+      ctx.lineTo(s * 0.22, -s * 0.34);
+      ctx.lineTo(s * 0.4, -s * 0.12);
+      ctx.lineTo(0, s * 0.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffa8ef';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.4, -s * 0.12);
+      ctx.lineTo(s * 0.4, -s * 0.12);
+      ctx.lineTo(0, s * 0.4);
+      ctx.closePath();
+      ctx.globalAlpha = 0.45;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.fillRect(-s * 0.16, -s * 0.3, s * 0.08, s * 0.12);
+      break;
+    }
+    case 'wheel': {
+      const cols = ['#ffc93c', '#ff7a59', '#b14dff', '#7ae582', '#6ec6ff', '#ff3b6b'];
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = cols[i];
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, s * 0.42, (i / 6) * Math.PI * 2, ((i + 1) / 6) * Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.1, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
       break;
     }

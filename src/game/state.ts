@@ -1,5 +1,5 @@
 // Persistent game state + a tiny observable store the React HUD subscribes to.
-import { type CarryType, type UpgradeId, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
+import { type CarryType, type PerkId, type UpgradeId, PERKS, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
 
 export interface SaveData {
   v: number;
@@ -23,11 +23,14 @@ export interface SaveData {
   px: number;
   pz: number;
   muted: boolean;
-  stats: { felled: number; kills: number; earned: number; bricks: number; bosses: number };
+  stats: { felled: number; kills: number; earned: number; bricks: number; bosses: number; gems: number; dragons: number; spins: number };
   tutorial: number;
   /** Stonemason piles (stones waiting / bricks ready). */
   masonIn: number;
   masonOut: number;
+  /** Jeweler piles (crystals waiting / gems ready). */
+  jewelIn: number;
+  jewelOut: number;
   /** Index into the goal chain. */
   goal: number;
   /** Epoch ms of the last save, for offline earnings. */
@@ -42,13 +45,22 @@ export interface SaveData {
 
 export interface Meta {
   stars: number;
+  /** Stars spent in the Star Shop (stars still count for the passive bonuses). */
+  starsSpent: number;
   seasons: number;
   lifetimeEarned: number;
   bestWave: number;
+  /** Epoch ms when the Lucky Wheel is free again (0 = ready). */
+  wheelAt: number;
+  perks: Record<PerkId, number>;
+}
+
+export function defaultPerks(): Record<PerkId, number> {
+  return Object.fromEntries(PERKS.map((p) => [p.id, 0])) as Record<PerkId, number>;
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0 };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, perks: defaultPerks() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -77,10 +89,12 @@ export function defaultSave(): SaveData {
     px: 0,
     pz: 2.5,
     muted: false,
-    stats: { felled: 0, kills: 0, earned: 0, bricks: 0, bosses: 0 },
+    stats: { felled: 0, kills: 0, earned: 0, bricks: 0, bosses: 0, gems: 0, dragons: 0, spins: 0 },
     tutorial: 0,
     masonIn: 0,
     masonOut: 0,
+    jewelIn: 0,
+    jewelOut: 0,
     goal: 0,
     walls: {},
     wallsDown: {},
@@ -100,7 +114,7 @@ export function loadSave(): SaveData {
       ...parsed,
       upgrades: { ...d.upgrades, ...(parsed.upgrades ?? {}) },
       stats: { ...d.stats, ...(parsed.stats ?? {}) },
-      meta: { ...d.meta, ...(parsed.meta ?? {}) },
+      meta: { ...d.meta, ...(parsed.meta ?? {}), perks: { ...d.meta.perks, ...(parsed.meta?.perks ?? {}) } },
     };
     // Sanitize anything that could break the simulation.
     if (!Array.isArray(merged.stack)) merged.stack = [];
@@ -112,7 +126,7 @@ export function loadSave(): SaveData {
     if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
     if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
     if (!merged.wallsDown || typeof merged.wallsDown !== 'object') merged.wallsDown = {};
-    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'goal', 'lastSeen'] as const) {
+    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen'] as const) {
       if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
     }
     // saves from before the goal chain: let the game fast-forward it
@@ -123,7 +137,19 @@ export function loadSave(): SaveData {
       else merged.upgrades[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(UPGRADE_MAX[k], Math.floor(v))) : 0;
     }
     for (const k of Object.keys(d.meta) as Array<keyof Meta>) {
-      if (typeof merged.meta[k] !== 'number' || !Number.isFinite(merged.meta[k])) merged.meta[k] = d.meta[k];
+      if (k === 'perks') continue;
+      const v = merged.meta[k];
+      if (typeof v !== 'number' || !Number.isFinite(v)) (merged.meta as unknown as Record<string, number>)[k] = d.meta[k] as number;
+    }
+    for (const k of Object.keys(merged.meta.perks) as PerkId[]) {
+      const def = PERKS.find((p) => p.id === k);
+      const v = merged.meta.perks[k];
+      if (!def) delete merged.meta.perks[k];
+      else merged.meta.perks[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(def.max, Math.floor(v))) : 0;
+    }
+    merged.meta.starsSpent = Math.max(0, Math.min(merged.meta.stars, merged.meta.starsSpent));
+    for (const k of Object.keys(d.stats) as Array<keyof SaveData['stats']>) {
+      if (typeof merged.stats[k] !== 'number' || !Number.isFinite(merged.stats[k])) merged.stats[k] = d.stats[k];
     }
     return merged;
   } catch {
@@ -159,6 +185,28 @@ export interface HudUpgrade {
   next: string;
   /** Shown instead of the price while the upgrade isn't available yet. */
   locked?: string;
+  /** Endless upgrade (no level pips). */
+  endless?: boolean;
+}
+
+export interface HudPerk {
+  id: PerkId;
+  label: string;
+  desc: string;
+  icon: string;
+  level: number;
+  max: number;
+  cost: number;
+}
+
+export interface HudWheel {
+  labels: string[];
+  colors: string[];
+  /** Winning slice once spun (null before the spin). */
+  result: number | null;
+  /** Seconds until free again (0 = ready). */
+  readyIn: number;
+  prize: string;
 }
 
 export interface HudWall {
@@ -210,6 +258,12 @@ export interface HudState {
   walls: HudWall[];
   /** Set while the player stands on the New Season pad. */
   prestige: { gain: number; total: number; earned: number } | null;
+  /** Star Shop modal (stars available to spend). */
+  shop: { avail: number; perks: HudPerk[] } | null;
+  /** Lucky Wheel modal. */
+  wheel: HudWheel | null;
+  /** Dragon HP while one is in the sky. */
+  dragon: { hp: number; max: number } | null;
 }
 
 type Listener = (s: HudState) => void;
@@ -241,6 +295,9 @@ export class HudStore {
     frenzyT: 0,
     offline: null,
     walls: [],
+    shop: null,
+    wheel: null,
+    dragon: null,
   };
   private listeners = new Set<Listener>();
 
