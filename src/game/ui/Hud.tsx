@@ -67,6 +67,31 @@ function Chip({ icon, value: target, accent, count }: { icon: IconKind; value: n
   );
 }
 
+function WallsPanel({ walls, wave }: { walls: HudState['walls']; wave: boolean }) {
+  // only while there's something to know: a wave is on, or a wall is hurt
+  if (!walls.length || (!wave && walls.every((w) => !w.down && w.frac >= 0.999))) return null;
+  return (
+    <div className="walls-panel">
+      {walls.map((w) => {
+        const low = !w.down && w.frac < 0.35;
+        return (
+          <div key={w.id} className={`wall-row${w.down ? ' down' : ''}${w.hit ? ' hit' : ''}${low ? ' low' : ''}`}>
+            <img src={iconUrl('wall', 28)} alt="" />
+            <span className="wall-name">{w.name}</span>
+            {w.down ? (
+              <b className="wall-down">DOWN</b>
+            ) : (
+              <span className="wall-bar">
+                <span className="wall-bar-fill" style={{ transform: `scaleX(${w.frac})` }} />
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function WavePill({ s, interval }: { s: HudState; interval: number }) {
   if (s.waveActive) {
     return (
@@ -232,6 +257,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </div>
         )}
       </div>
+      {!splash && <WallsPanel walls={s.walls} wave={s.waveActive} />}
       {s.hint && !splash && <div className="hint">{s.hint}</div>}
       {s.frenzyT > 0 ? (
         <>

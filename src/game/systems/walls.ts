@@ -39,6 +39,8 @@ export interface Wall {
   /** 0 = standing, 1 = fully collapsed (animated). */
   fall: number;
   shake: number;
+  /** Game time of the last hit, for the HUD "under attack" flash. */
+  lastHit: number;
   colliders: Array<[number, number, number]>;
   /** World centre used for HP bars / effects. */
   cx: number;
@@ -71,7 +73,7 @@ export class Walls {
     const hp = typeof saved === 'number' && Number.isFinite(saved) ? clamp(saved, 0, this.maxHp()) : this.maxHp();
     const [cx, cz] = this.at(def, (def.gaps[0][0] + def.gaps[0][1]) / 2);
     const wasDown = hp <= 0 || !!this.g.save.wallsDown[id];
-    const w: Wall = { def, hp, down: false, group: new THREE.Group(), doors: [], stone: false, fall: 0, shake: 0, colliders: [], cx, cz };
+    const w: Wall = { def, hp, down: false, group: new THREE.Group(), doors: [], stone: false, fall: 0, shake: 0, lastHit: -99, colliders: [], cx, cz };
     this.list.push(w);
     this.byId.set(id, w);
     this.g.save.walls[id] = hp;
@@ -241,6 +243,7 @@ export class Walls {
     w.hp = Math.max(0, w.hp - dmg);
     this.g.save.walls[w.def.id] = w.hp;
     w.shake = 1;
+    w.lastHit = this.g.time;
     const near = Math.hypot(at.x - this.g.player.pos.x, at.z - this.g.player.pos.z) < 16;
     if (near) this.g.sfx.chop();
     this.g.particles.burst(at.x, 1.1, at.z, { count: 5, color: w.stone ? [0x9aa3ad, 0xd6dde4] : [0xc58a4e, 0xf0c98e, 0x8a5a2e], speed: 3, up: 3, size: 0.1, life: 0.5 });

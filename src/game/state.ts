@@ -161,6 +161,17 @@ export interface HudUpgrade {
   locked?: string;
 }
 
+export interface HudWall {
+  id: string;
+  name: string;
+  /** 0..1 of max HP (0 while collapsed). */
+  frac: number;
+  hp: number;
+  down: boolean;
+  /** Under attack right now. */
+  hit: boolean;
+}
+
 export interface HudGoal {
   id: number;
   text: string;
@@ -195,6 +206,8 @@ export interface HudState {
   frenzyT: number;
   /** "While you were away" payout to celebrate. */
   offline: { gold: number; secs: number } | null;
+  /** Camp walls that exist, for the wall-health panel. */
+  walls: HudWall[];
   /** Set while the player stands on the New Season pad. */
   prestige: { gain: number; total: number; earned: number } | null;
 }
@@ -227,6 +240,7 @@ export class HudStore {
     frenzy: 0,
     frenzyT: 0,
     offline: null,
+    walls: [],
   };
   private listeners = new Set<Listener>();
 

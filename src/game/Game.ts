@@ -40,7 +40,7 @@ import { Worker, Workers } from './systems/workers';
 import { Combat, type Enemy } from './systems/combat';
 import { WALL_REPAIR, Walls } from './systems/walls';
 import { BUILDINGS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
-import { HudStore, type HudUpgrade, type SaveData, clearSave, defaultSave, defaultUpgrades, loadSave, writeSave } from './state';
+import { HudStore, type HudUpgrade, type HudWall, type SaveData, clearSave, defaultSave, defaultUpgrades, loadSave, writeSave } from './state';
 import { goalAt } from './goals';
 import { occludeUniforms, windUniform } from './world/meshes';
 import { angleLerp, clamp, damp } from './util';
@@ -50,6 +50,7 @@ const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'sto
 
 const DUSK_SKY = new THREE.Color(0x1b1745);
 const DUSK_FOG = new THREE.Color(0x2b2558);
+const WALL_SHORT: Record<string, string> = { wallN: 'North', wallE: 'Gate', wallW: 'West', wallS: 'South' };
 const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
 
@@ -1703,7 +1704,12 @@ export class Game {
       this.overlay.bar(this.tmp.set(e.pos.x, 1.9 * e.scale, e.pos.z), e.hp / e.maxHp, cam, 'enemy');
     }
     const wallMax = this.walls.maxHp();
-    for (const w of this.walls.list) if (!w.down && w.hp < wallMax) this.overlay.bar(this.tmp.set(w.cx, 3.1, w.cz), w.hp / wallMax, cam, 'hp');
+    for (const w of this.walls.list) {
+      if (w.down || (w.hp >= wallMax && !this.combat.waveActive)) continue;
+      this.walls.nearestPoint(w, this.focus.x, this.focus.z, this.tmp);
+      this.tmp.y = 3.1;
+      this.overlay.bar(this.tmp, w.hp / wallMax, cam, 'hp');
+    }
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
       if (!st) continue;
@@ -1809,6 +1815,29 @@ export class Game {
   }
   private guideHint: string | null = null;
 
+  private wallSig = '';
+  private wallHud: HudWall[] = [];
+  /** Wall-health rows for the HUD; same array back while nothing changed. */
+  private hudWalls(): HudWall[] {
+    const max = this.walls.maxHp();
+    const order = ['wallN', 'wallE', 'wallW', 'wallS'];
+    const list = [...this.walls.list].sort((a, b) => order.indexOf(a.def.id) - order.indexOf(b.def.id));
+    const rows = list.map((w) => ({
+      id: w.def.id,
+      name: WALL_SHORT[w.def.id] ?? w.def.id,
+      hp: Math.ceil(w.hp),
+      frac: w.down ? 0 : Math.max(0, Math.min(1, w.hp / max)),
+      down: w.down,
+      hit: !w.down && this.time - w.lastHit < 1.5,
+    }));
+    const sig = rows.map((r) => `${r.id}${r.hp}${r.down ? 'd' : ''}${r.hit ? 'h' : ''}`).join('|') + max;
+    if (sig !== this.wallSig) {
+      this.wallSig = sig;
+      this.wallHud = rows;
+    }
+    return this.wallHud;
+  }
+
   syncHud(force: boolean): void {
     const s = this.save;
     const c = this.player.carrier;
@@ -1831,6 +1860,7 @@ export class Game {
       season: s.meta.seasons + 1,
       frenzy: Math.round(this.frenzyMeter * 40) / 40,
       frenzyT: Math.ceil(this.frenzyT),
+      walls: this.hudWalls(),
     };
     if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
       this.hud.set({ ...patch, upgrades: this.upgradeList() });
