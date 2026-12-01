@@ -2,29 +2,41 @@
 // shoot down blocks and barricades, clash with red hordes, beat the boss and
 // climb the multiplier ladder.
 import * as THREE from 'three';
-import { BULLET, COLORS, TRACK, UNIT, UPGRADES, bulletDmg, fireRate, incomeMul, meleeDmg, squadFireRate, startSquad, upgradeCost, type UpgradeId } from './config';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { BULLET, TRACK, UNIT, UPGRADES, bulletDmg, fireRate, incomeMul, meleeDmg, squadFireRate, startSquad, upgradeCost, type UpgradeId } from './config';
 import { Sfx } from './audio';
 import { Particles } from './fx/particles';
 import { Fireworks } from './fx/fireworks';
 import { HudStore, loadSave, writeSave, type HudUpgrade, type Phase, type SaveData } from './state';
 import { applyOp, isGood, makeLevel, opText, type BlockDef, type BossDef, type GateDef, type GateSide, type HordeDef, type LevelDef, type WallDef } from './level';
 import { Crowd } from './units';
-import { Sign, bigText, roundRect, FONT } from './labels';
-import { LADDER_STEP, World } from './world';
+import { RobotPool, TEAM_BLUE, TEAM_RED, loadRobots, type RobotData } from './robots';
+import { Text3D } from './text3d';
+import { Gfx } from './gfx';
+import { LADDER_STEP, World, skyTexture } from './world';
 
+interface GatePanel {
+  panel: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
+  text: Text3D;
+}
 interface GateRt {
   def: GateDef;
   group: THREE.Group;
-  signs: [Sign, Sign];
+  panels: [GatePanel, GatePanel];
   sides: [GateSide, GateSide];
   hits: [number, number];
   used: boolean;
   flash: [number, number];
+  pop: [number, number];
 }
 interface BlockRt {
   def: BlockDef;
-  mesh: THREE.Mesh;
-  sign: Sign;
+  mesh: THREE.Group;
+  label: Text3D;
+  hpText: Text3D;
   hp: number;
   d: number;
   h: number;
@@ -44,7 +56,7 @@ interface HordeRt {
 interface WallRt {
   def: WallDef;
   group: THREE.Group;
-  sign: Sign;
+  hpText: Text3D;
   hp: number;
   dead: boolean;
   passed: boolean;
@@ -54,8 +66,10 @@ interface WallRt {
 interface BossRt {
   def: BossDef;
   group: THREE.Group;
-  armL: THREE.Object3D;
-  armR: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Record<string, THREE.AnimationAction>;
+  anim: string;
+  mats: THREE.MeshStandardMaterial[];
   hp: number;
   max: number;
   kill: number;
@@ -66,6 +80,7 @@ interface BossRt {
   acc: number;
   hit: number;
   t: number;
+  deadT: number;
 }
 interface Bullet {
   x: number;
@@ -73,15 +88,68 @@ interface Bullet {
   life: number;
 }
 
-const DUSK_SKY = new THREE.Color(0x1b1745);
 const DUSK_FOG = new THREE.Color(0x2b2558);
-const HEMI_DAY = new THREE.Color(0xdff4ff);
+const FOG_DAY = new THREE.Color(0xffe1b8);
+const HEMI_DAY = new THREE.Color(0xcfe8ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
 
+/** Materials and geometries shared by every level (never disposed per level). */
+const SHARED = new Set<object>();
+function keep<T extends object>(o: T): T {
+  SHARED.add(o);
+  return o;
+}
+const MAT = {
+  textWhite: keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0.12 })),
+  textGold: keep(new THREE.MeshStandardMaterial({ color: 0xfff3c4, roughness: 0.22, emissive: 0xffb000, emissiveIntensity: 0.35 })),
+  textDark: keep(new THREE.MeshStandardMaterial({ color: 0x14213d, roughness: 0.4 })),
+  pillar: keep(new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.25, metalness: 0.05 })),
+  tile: keep(new THREE.MeshStandardMaterial({ color: 0x2f7bff, roughness: 0.22, metalness: 0.05 })),
+  crate: keep(new THREE.MeshStandardMaterial({ color: 0xffbf1f, roughness: 0.26, metalness: 0.35 })),
+  strap: keep(new THREE.MeshStandardMaterial({ color: 0xb36b00, roughness: 0.4, metalness: 0.4 })),
+  concrete: keep(new THREE.MeshStandardMaterial({ color: 0x8b929c, roughness: 0.85 })),
+  plate: keep(new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.35, metalness: 0.2 })),
+  hazardPost: keep(new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.35, metalness: 0.2 })),
+  bullet: keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.6, 0.8) })),
+};
+const GOOD = { color: new THREE.Color(0x1660ff), emissive: new THREE.Color(0x0b46e0) };
+const BAD = { color: new THREE.Color(0xf0203f), emissive: new THREE.Color(0xd00a24) };
+
+let HAZARD: THREE.CanvasTexture | null = null;
+function hazardTexture(): THREE.CanvasTexture {
+  if (HAZARD) return HAZARD;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 32;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#1d1f24';
+  x.fillRect(0, 0, 256, 32);
+  x.fillStyle = '#ffc21a';
+  for (let i = -32; i < 256 + 32; i += 32) {
+    x.beginPath();
+    x.moveTo(i, 32);
+    x.lineTo(i + 16, 32);
+    x.lineTo(i + 32, 0);
+    x.lineTo(i + 16, 0);
+    x.fill();
+  }
+  HAZARD = new THREE.CanvasTexture(c);
+  HAZARD.colorSpace = THREE.SRGBColorSpace;
+  HAZARD.wrapS = THREE.RepeatWrapping;
+  HAZARD.repeat.set(4, 1);
+  return keep(HAZARD);
+}
+
+interface Assets {
+  robots: RobotData;
+  boss: GLTF;
+  bossH: number;
+}
+
 export class Game {
-  renderer: THREE.WebGLRenderer;
+  gfx: Gfx;
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(52, 1, 0.5, 220);
+  camera = new THREE.PerspectiveCamera(52, 1, 0.5, 260);
   sfx = new Sfx();
   particles: Particles;
   fireworks: Fireworks;
@@ -91,13 +159,13 @@ export class Game {
   private container: HTMLElement;
   private hemi: THREE.HemisphereLight;
   private sun: THREE.DirectionalLight;
-  private skyCol = new THREE.Color(COLORS.sky);
-  private fogCol = new THREE.Color(COLORS.fog);
   private duskKey = -1;
   private raf = 0;
   private last = 0;
   private time = 0;
   private running = false;
+  private blue: RobotPool;
+  private red: RobotPool;
 
   private lvl!: LevelDef;
   private world: World | null = null;
@@ -121,6 +189,7 @@ export class Game {
   private camPos = new THREE.Vector3(0, 14, 12);
   private camLook = new THREE.Vector3(0, 0, -6);
   private tmp = new THREE.Vector3();
+  private lookTmp = new THREE.Vector3();
   private m = new THREE.Matrix4();
 
   // DOM tags over crowds
@@ -136,46 +205,51 @@ export class Game {
   private dragX0 = 0;
   private dragBase = 0;
 
-  constructor(
+  /** Load models, then build the game. */
+  static async create(container: HTMLElement, hud: HudStore): Promise<Game> {
+    const base = import.meta.env.BASE_URL;
+    const [robots, boss] = await Promise.all([loadRobots(`${base}models/robot.bin`), new GLTFLoader().loadAsync(`${base}models/robot.glb`)]);
+    const box = new THREE.Box3().setFromObject(boss.scene);
+    return new Game(container, hud, { robots, boss, bossH: box.max.y - box.min.y });
+  }
+
+  private constructor(
     container: HTMLElement,
     public hud: HudStore,
+    private assets: Assets,
   ) {
     this.container = container;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5, powerPreference: 'high-performance', stencil: false });
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.renderer.domElement.className = 'game-canvas';
-    container.appendChild(this.renderer.domElement);
+    this.gfx = new Gfx(container, this.scene, this.camera);
 
-    this.scene.background = new THREE.Color(COLORS.sky);
-    this.scene.fog = new THREE.Fog(COLORS.fog, 45, 95);
-    this.hemi = new THREE.HemisphereLight(0xdff4ff, 0x7fb24f, 1.4);
+    this.scene.background = skyTexture();
+    this.scene.fog = new THREE.Fog(FOG_DAY.getHex(), 42, 120);
+    this.hemi = new THREE.HemisphereLight(HEMI_DAY.getHex(), 0xd09a6a, 0.85);
     this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6);
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
     this.sun.castShadow = true;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-    this.sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+    this.sun.shadow.mapSize.set(mobile ? 1536 : 2048, mobile ? 1536 : 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = -16;
-    sc.right = 16;
-    sc.top = 22;
-    sc.bottom = -22;
+    sc.left = -15;
+    sc.right = 15;
+    sc.top = 24;
+    sc.bottom = -20;
     sc.near = 1;
-    sc.far = 80;
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.03;
+    sc.far = 90;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.radius = 4;
     this.scene.add(this.sun, this.sun.target);
+
+    this.blue = new RobotPool(this.scene, assets.robots, TEAM_BLUE, UNIT.squadVis + 40);
+    this.red = new RobotPool(this.scene, assets.robots, TEAM_RED, UNIT.hordeVis * 3);
 
     this.particles = new Particles(this.scene, 900);
     this.fireworks = new Fireworks(this.scene, this.sfx);
 
-    const bg = new THREE.BoxGeometry(0.08, 0.08, 0.5);
-    this.bulletMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: COLORS.bullet, toneMapped: false }), 240);
+    const bg = new THREE.CapsuleGeometry(0.055, 0.5, 2, 6);
+    bg.rotateX(Math.PI / 2);
+    this.bulletMesh = new THREE.InstancedMesh(bg, MAT.bullet, 240);
     this.bulletMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.bulletMesh.frustumCulled = false;
     this.bulletMesh.count = 0;
@@ -199,10 +273,6 @@ export class Game {
     this.resize();
     (window as unknown as { __game: Game }).__game = this;
     this.buildLevel();
-    // signs are canvas-drawn: redraw once the display font is in (if we're still on the start screen)
-    void document.fonts.load(`800 64px ${FONT}`).finally(() => {
-      if (this.phase === 'menu') this.buildLevelKeepCamera();
-    });
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -228,8 +298,7 @@ export class Game {
     window.removeEventListener('pointercancel', this.onUp);
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVis);
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    this.gfx.dispose();
     this.tagLayer.remove();
   }
 
@@ -246,15 +315,13 @@ export class Game {
   private resize = () => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h, false);
-    this.renderer.domElement.style.width = w + 'px';
-    this.renderer.domElement.style.height = h + 'px';
     const aspect = w / h;
     this.camera.aspect = aspect;
     // portrait: keep the whole road width in view
-    this.camera.fov = aspect < 1 ? Math.min(75, 52 / Math.max(0.62, aspect) * 0.62 + 14) : 48;
+    this.camera.fov = aspect < 1 ? Math.min(72, (52 / Math.max(0.62, aspect)) * 0.62 + 12) : 46;
     this.camera.updateProjectionMatrix();
-    this.fireworks.setViewport(h * this.renderer.getPixelRatio(), this.camera.fov);
+    this.gfx.resize(w, h);
+    this.fireworks.setViewport(h * this.gfx.pixelRatio, this.camera.fov);
   };
 
   private frame = (now: number) => {
@@ -265,7 +332,7 @@ export class Game {
     if (dt > 0.05) dt = 0.05;
     if (dt <= 0) dt = 1 / 60;
     this.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.gfx.render(dt);
   };
 
   // ---------------------------------------------------------------- input
@@ -311,20 +378,15 @@ export class Game {
   private clearLevel(): void {
     this.world?.dispose();
     this.world = null;
-    for (const g of this.gates) {
-      g.signs.forEach((s) => s.dispose());
-      this.disposeGroup(g.group);
-    }
-    for (const b of this.blocks) {
-      b.sign.dispose();
-      this.disposeGroup(b.mesh);
-    }
+    for (const g of this.gates) this.disposeGroup(g.group);
+    for (const b of this.blocks) this.disposeGroup(b.mesh);
     for (const h of this.hordes) h.crowd.dispose();
-    for (const w of this.walls) {
-      w.sign.dispose();
-      this.disposeGroup(w.group);
+    for (const w of this.walls) this.disposeGroup(w.group);
+    if (this.boss) {
+      this.boss.mixer.stopAllAction();
+      this.boss.mats.forEach((m) => m.dispose());
+      this.boss.group.removeFromParent();
     }
-    if (this.boss) this.disposeGroup(this.boss.group);
     this.squad?.dispose();
     this.gates = [];
     this.blocks = [];
@@ -339,11 +401,10 @@ export class Game {
   private disposeGroup(o: THREE.Object3D): void {
     o.traverse((c) => {
       const m = c as THREE.Mesh;
-      if (m.isMesh) {
-        m.geometry.dispose();
-        const mat = m.material as THREE.Material;
-        if (!(mat as THREE.MeshBasicMaterial).map) mat.dispose();
-      }
+      if (!m.isMesh) return;
+      if (!SHARED.has(m.geometry) && !m.geometry.userData.glyph) m.geometry.dispose();
+      const mat = m.material as THREE.Material;
+      if (!SHARED.has(mat)) mat.dispose();
     });
     o.removeFromParent();
   }
@@ -352,7 +413,7 @@ export class Game {
     this.clearLevel();
     this.lvl = makeLevel(this.save);
     this.world = new World(this.scene, this.lvl);
-    this.squad = new Crowd(this.scene, 'blue', UNIT.squadVis, (x, z) => this.deathPuff(x, z, 0x2f7bff));
+    this.squad = new Crowd(this.blue, UNIT.squadVis, -1, (x, z) => this.deathPuff(x, z, 0x2f7bff));
     this.squad.x = 0;
     this.squad.z = 0;
     this.squad.setCount(startSquad(this.save.upgrades.squad));
@@ -377,167 +438,188 @@ export class Game {
     this.hud.set({ phase: 'menu', result: null, boss: null, progress: 0 });
   }
 
-  private drawGate(sign: Sign, s: GateSide, flash = 0): void {
-    const good = isGood(s);
-    sign.draw(`${s.op}${s.val}${good}${flash > 0.5 ? 'f' : ''}`, (c, W, H) => {
-      const col = good ? 'rgba(47,134,255,0.62)' : 'rgba(255,59,85,0.62)';
-      roundRect(c, 6, 6, W - 12, H - 12, 26);
-      c.fillStyle = flash > 0.5 ? 'rgba(255,255,255,0.85)' : col;
-      c.fill();
-      c.lineWidth = 10;
-      c.strokeStyle = 'rgba(255,255,255,0.9)';
-      c.stroke();
-      bigText(c, opText(s), W / 2, H / 2, H * 0.6, '#fff', good ? 'rgba(10,40,120,0.6)' : 'rgba(120,10,20,0.6)');
-    });
+  /** Recolour / relabel one gate panel. */
+  private drawGate(g: GateRt, side: number): void {
+    const s = g.sides[side];
+    const p = g.panels[side];
+    const pal = isGood(s) ? GOOD : BAD;
+    p.mat.color.copy(pal.color);
+    p.mat.emissive.copy(pal.emissive);
+    p.text.set(opText(s));
   }
 
   private addGate(def: GateDef): void {
     const half = TRACK.halfW;
     const group = new THREE.Group();
     group.position.z = def.z;
-    const postMat = new THREE.MeshLambertMaterial({ color: 0xf1f4f8 });
     for (const x of [-half, 0, half]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.4, 0.22), postMat);
-      post.position.set(x, 1.2, 0);
+      const post = new THREE.Mesh(new RoundedBoxGeometry(0.34, 2.9, 0.34, 2, 0.1), MAT.pillar);
+      post.position.set(x, 1.45, 0);
       post.castShadow = true;
       group.add(post);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 10), MAT.pillar);
+      cap.position.set(x, 2.98, 0);
+      cap.castShadow = true;
+      group.add(cap);
     }
     const sides: [GateSide, GateSide] = [{ ...def.left }, { ...def.right }];
-    const signs: [Sign, Sign] = [new Sign(half - 0.2, 1.9, 120), new Sign(half - 0.2, 1.9, 120)];
-    signs.forEach((s, i) => {
-      this.drawGate(s, sides[i]);
-      s.mesh.position.set((i === 0 ? -1 : 1) * half * 0.5, 1.2, 0);
-      group.add(s.mesh);
-    });
+    const panels = [0, 1].map((i) => {
+      const mat = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.8, roughness: 0.08, metalness: 0.1, emissiveIntensity: 0.45, depthWrite: false });
+      const panel = new THREE.Mesh(new RoundedBoxGeometry(half - 0.36, 2.15, 0.12, 2, 0.06), mat);
+      const cx = (i === 0 ? -1 : 1) * half * 0.5;
+      panel.position.set(cx, 1.5, 0);
+      panel.renderOrder = 2;
+      group.add(panel);
+      const text = new Text3D(MAT.textWhite, 1.4);
+      text.position.set(cx, 1.5, 0.14);
+      text.scale.z = 0.6;
+      group.add(text);
+      return { panel, mat, text } as GatePanel;
+    }) as [GatePanel, GatePanel];
     this.scene.add(group);
-    this.gates.push({ def, group, signs, sides, hits: [0, 0], used: false, flash: [0, 0] });
+    const g: GateRt = { def, group, panels, sides, hits: [0, 0], used: false, flash: [0, 0], pop: [0, 0] };
+    this.drawGate(g, 0);
+    this.drawGate(g, 1);
+    this.gates.push(g);
   }
 
   private drawBlock(b: BlockRt): void {
-    const crate = b.def.style === 'crate';
-    b.sign.draw(`${b.def.reward}:${Math.ceil(b.hp)}`, (c, W, H) => {
-      bigText(c, `+${b.def.reward}`, W / 2, H * 0.36, H * (crate ? 0.5 : 0.56), crate ? '#fff6c8' : '#ffffff', 'rgba(0,0,0,0.5)');
-      c.font = `800 ${Math.round(H * 0.26)}px ${FONT}`;
-      const hp = String(Math.ceil(b.hp));
-      const tw = c.measureText(hp).width + H * 0.3;
-      roundRect(c, W / 2 - tw / 2, H * 0.68, tw, H * 0.28, H * 0.12);
-      c.fillStyle = 'rgba(0,0,0,0.45)';
-      c.fill();
-      bigText(c, hp, W / 2, H * 0.82, H * 0.24, '#fff', 'rgba(0,0,0,0)');
-    });
+    b.label.set(`+${b.def.reward}`);
+    b.hpText.set(String(Math.max(0, Math.ceil(b.hp))));
   }
 
   private addBlock(def: BlockDef): void {
     const crate = def.style === 'crate';
-    const h = crate ? 1.5 : 0.7;
+    const h = crate ? 1.45 : 0.72;
     const d = crate ? 2 : 1.7;
-    const mat = new THREE.MeshLambertMaterial({ color: crate ? 0xffc73a : 0x3d8bff });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(def.w, h, d), mat);
-    mesh.position.set(def.x, h / 2, def.z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const sign = new Sign(def.w * 0.95, def.w * 0.62, 128);
-    sign.mesh.position.set(0, h / 2 + 0.55, d / 2 - 0.2);
-    sign.mesh.rotation.x = -0.75;
-    mesh.add(sign.mesh);
+    const mesh = new THREE.Group();
+    const body = new THREE.Mesh(new RoundedBoxGeometry(def.w, h, d, 3, crate ? 0.14 : 0.12), crate ? MAT.crate : MAT.tile);
+    body.position.y = h / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    mesh.add(body);
+    if (crate) {
+      for (const sx of [-0.32, 0.32]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.22, h + 0.04, d + 0.04), MAT.strap);
+        strap.position.set(sx * def.w, h / 2, 0);
+        mesh.add(strap);
+      }
+    }
+    const label = new Text3D(crate ? MAT.textGold : MAT.textWhite, crate ? 0.95 : 0.72);
+    label.position.set(0, h + (crate ? 0.62 : 0.45), d * 0.12);
+    label.rotation.x = -0.32;
+    label.scale.z = 0.7;
+    mesh.add(label);
+    const hpText = new Text3D(MAT.textDark, crate ? 0.42 : 0.34);
+    hpText.rotation.x = -Math.PI / 2;
+    hpText.position.set(0, h + 0.01, d * 0.3);
+    hpText.scale.z = 0.3;
+    mesh.add(hpText);
+    mesh.position.set(def.x, 0, def.z);
     this.scene.add(mesh);
-    const b: BlockRt = { def, mesh, sign, hp: def.hp, d, h, dead: false, passed: false, shake: 0 };
+    const b: BlockRt = { def, mesh, label, hpText, hp: def.hp, d, h, dead: false, passed: false, shake: 0 };
     this.drawBlock(b);
     this.blocks.push(b);
   }
 
   private addHorde(def: HordeDef): void {
-    const crowd = new Crowd(this.scene, 'red', UNIT.hordeVis, (x, z) => this.deathPuff(x, z, 0xff3b3b));
+    const crowd = new Crowd(this.red, UNIT.hordeVis, 1, (x, z) => this.deathPuff(x, z, 0xff3b3b));
     crowd.x = def.x;
     crowd.z = def.z;
     crowd.running = false;
-    crowd.setCount(def.count);
+    crowd.setCount(def.count, def.x, def.z);
     // snap into formation
-    crowd.update(10, 0);
+    for (const u of crowd.units) {
+      u.x = def.x + (Math.random() - 0.5) * 0.01;
+      u.z = def.z;
+    }
     this.hordes.push({ def, crowd, active: false, dead: false, acc: 0, clash: 0, sized: false });
   }
 
   private drawWall(w: WallRt): void {
-    w.sign.draw(String(Math.ceil(w.hp)), (c, W, H) => {
-      c.fillStyle = '#4a5260';
-      c.fillRect(0, 0, W, H);
-      const st = H * 0.22;
-      for (let x = -H; x < W + H; x += st * 2) {
-        c.fillStyle = '#ffd23f';
-        c.beginPath();
-        c.moveTo(x, 0);
-        c.lineTo(x + st, 0);
-        c.lineTo(x + st - st, st);
-        c.lineTo(x - st, st);
-        c.fill();
-        c.beginPath();
-        c.moveTo(x, H - st);
-        c.lineTo(x + st, H - st);
-        c.lineTo(x + st - st, H);
-        c.lineTo(x - st, H);
-        c.fill();
-      }
-      bigText(c, String(Math.ceil(w.hp)), W / 2, H / 2, H * 0.46);
-    });
+    w.hpText.set(String(Math.max(0, Math.ceil(w.hp))));
   }
 
   private addWall(def: WallDef): void {
     const half = TRACK.halfW;
     const group = new THREE.Group();
     group.position.set(0, 0, def.z);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 1.5, 0.7), new THREE.MeshLambertMaterial({ color: 0x5b6472 }));
-    box.position.y = 0.75;
+    const box = new THREE.Mesh(new RoundedBoxGeometry(half * 2 - 0.2, 1.7, 0.8, 2, 0.08), MAT.concrete);
+    box.position.y = 0.85;
     box.castShadow = true;
+    box.receiveShadow = true;
     group.add(box);
-    const sign = new Sign(half * 2 - 0.2, 1.4, 96, { transparent: false });
-    sign.mesh.position.set(0, 0.78, 0.36);
-    group.add(sign.mesh);
+    const hz = new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.5 });
+    for (const y of [0.22, 1.5]) {
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(half * 2 - 0.4, 0.3), hz);
+      band.position.set(0, y, 0.41);
+      group.add(band);
+    }
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new RoundedBoxGeometry(0.45, 2.1, 0.95, 2, 0.08), MAT.hazardPost);
+      post.position.set(sx * (half - 0.15), 1.05, 0);
+      post.castShadow = true;
+      group.add(post);
+    }
+    const plate = new THREE.Mesh(new RoundedBoxGeometry(2.3, 0.95, 0.08, 2, 0.12), MAT.plate);
+    plate.position.set(0, 0.86, 0.42);
+    group.add(plate);
+    const hpText = new Text3D(MAT.textWhite, 0.95);
+    hpText.position.set(0, 0.88, 0.47);
+    hpText.scale.z = 0.5;
+    group.add(hpText);
     this.scene.add(group);
-    const w: WallRt = { def, group, sign, hp: def.hp, dead: false, passed: false, shake: 0, scaled: false };
+    const w: WallRt = { def, group, hpText, hp: def.hp, dead: false, passed: false, shake: 0, scaled: false };
     this.drawWall(w);
     this.walls.push(w);
   }
 
   private addBoss(def: BossDef): void {
-    const g = new THREE.Group();
-    const red = new THREE.MeshLambertMaterial({ color: 0xd9283a, flatShading: true });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x7a1020, flatShading: true });
-    const skin = new THREE.MeshLambertMaterial({ color: 0xffc9a0, flatShading: true });
-    const horn = new THREE.MeshLambertMaterial({ color: 0xfff1d6, flatShading: true });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 0.9), red);
-    body.position.y = 1.25;
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.18, 0.94), dark);
-    belt.position.y = 0.75;
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.65, 0.7), dark);
-    legs.position.y = 0.33;
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), skin);
-    head.position.y = 2.15;
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.2), dark);
-    brow.position.set(0, 2.25, 0.35);
-    const hl = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 5), horn);
-    hl.position.set(-0.3, 2.55, 0);
-    hl.rotation.z = 0.35;
-    const hr = hl.clone();
-    hr.position.x = 0.3;
-    hr.rotation.z = -0.35;
-    const mkArm = (sx: number) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(sx * 0.8, 1.7, 0);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.1, 0.38), red);
-      arm.position.y = -0.5;
-      const fist = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 0), skin);
-      fist.position.y = -1.1;
-      pivot.add(arm, fist);
-      return pivot;
-    };
-    const armL = mkArm(-1);
-    const armR = mkArm(1);
-    g.add(body, belt, legs, head, brow, hl, hr, armL, armR);
-    g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
-    g.scale.setScalar(1.9);
+    const src = this.assets.boss;
+    const g = SkeletonUtils.clone(src.scene) as THREE.Group;
+    const mats: THREE.MeshStandardMaterial[] = [];
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.15 });
+      if (old.name === 'Main') m.color.setHex(0xd8192a);
+      else if (old.name === 'Black') {
+        m.color.setHex(0x2a0a0e);
+        m.emissive.setHex(0xffc21a);
+        m.emissiveIntensity = 0.0;
+      } else m.color.setHex(0x2a2c34);
+      m.name = old.name;
+      mesh.material = m;
+      mats.push(m);
+    });
+    const scale = 3.4 / this.assets.bossH;
+    g.scale.setScalar(scale);
     g.position.set(0, 0, def.z);
     this.scene.add(g);
-    this.boss = { def, group: g, armL, armR, hp: def.hp, max: def.hp, kill: def.kill, x: 0, z: def.z, dead: false, active: false, acc: 0, hit: 0, t: 0 };
+    const mixer = new THREE.AnimationMixer(g);
+    const actions: Record<string, THREE.AnimationAction> = {};
+    for (const name of ['Idle', 'Walking', 'Punch', 'Death']) {
+      const clip = THREE.AnimationClip.findByName(src.animations, name);
+      if (clip) actions[name] = mixer.clipAction(clip);
+    }
+    if (actions.Death) {
+      actions.Death.setLoop(THREE.LoopOnce, 1);
+      actions.Death.clampWhenFinished = true;
+    }
+    actions.Idle?.play();
+    this.boss = { def, group: g, mixer, actions, anim: 'Idle', mats, hp: def.hp, max: def.hp, kill: def.kill, x: 0, z: def.z, dead: false, active: false, acc: 0, hit: 0, t: 0, deadT: 0 };
+  }
+
+  private bossAnim(name: string): void {
+    const bo = this.boss;
+    if (!bo || bo.anim === name || !bo.actions[name]) return;
+    const prev = bo.actions[bo.anim];
+    const next = bo.actions[name];
+    next.reset().play();
+    if (prev) next.crossFadeFrom(prev, 0.25, false);
+    bo.anim = name;
   }
 
   // ---------------------------------------------------------------- flow
@@ -674,8 +756,13 @@ export class Game {
     }
     if (this.live()) this.updateBullets(dt, bulletDmg(up.power));
 
+    this.blue.begin();
+    this.red.begin();
     sq.update(dt, this.time);
     for (const h of this.hordes) if (!h.dead) h.crowd.update(dt, this.time);
+    this.blue.end();
+    this.red.end();
+    this.boss?.mixer.update(dt);
     for (const b of this.blocks) {
       if (b.shake > 0) {
         b.shake = Math.max(0, b.shake - dt * 5);
@@ -690,9 +777,15 @@ export class Game {
     }
     for (const g of this.gates) {
       for (let i = 0; i < 2; i++) {
+        const p = g.panels[i];
         if (g.flash[i] > 0) {
-          g.flash[i] = Math.max(0, g.flash[i] - dt * 3);
-          this.drawGate(g.signs[i], g.sides[i], g.flash[i]);
+          g.flash[i] = Math.max(0, g.flash[i] - dt * 2.5);
+          p.mat.emissiveIntensity = 0.45 + g.flash[i] * 2.5;
+        }
+        if (g.pop[i] > 0) {
+          g.pop[i] = Math.max(0, g.pop[i] - dt * 5);
+          const sc = 1 + g.pop[i] * 0.35;
+          p.text.scale.set(sc, sc, 0.6 * sc);
         }
       }
     }
@@ -745,8 +838,9 @@ export class Game {
             s.op = '+';
             s.val = 1;
           }
-          g.flash[side] = 0.55;
-          this.drawGate(g.signs[side], s, 0);
+          g.flash[side] = 0.4;
+          g.pop[side] = 1;
+          this.drawGate(g, side);
         }
         this.particles.burst(b.x, 1.1, g.def.z + 0.1, { count: 2, color: [0xffffff, 0xbfe0ff], speed: 1.5, up: 1.5, size: 0.07, life: 0.25 });
         break;
@@ -809,7 +903,7 @@ export class Game {
       }
     }
     for (const b of this.bullets) {
-      this.m.makeTranslation(b.x, 0.45, b.z);
+      this.m.makeTranslation(b.x, 0.42, b.z);
       this.bulletMesh.setMatrixAt(n++, this.m);
     }
     this.bulletMesh.count = n;
@@ -829,7 +923,9 @@ export class Game {
       const diff = after - before;
       g.flash[side] = 1;
       // fade the other panel
-      (g.signs[1 - side].mesh.material as THREE.MeshBasicMaterial).opacity = 0.35;
+      g.panels[1 - side].mat.opacity = 0.25;
+      g.panels[1 - side].text.visible = false;
+      g.pop[side] = 1;
       if (diff >= 0) {
         sq.setCount(after, sq.x, g.def.z);
         this.sfx.gateGood(s.op === 'x' || diff >= 15);
@@ -978,7 +1074,14 @@ export class Game {
   private updateBoss(dt: number, melee: number): void {
     const bo = this.boss;
     const sq = this.squad;
-    if (!bo || bo.dead) return;
+    if (!bo) return;
+    if (bo.dead) {
+      // death animation, then sink into the road
+      bo.deadT += dt;
+      if (bo.deadT > 1.4) bo.group.position.y = -(bo.deadT - 1.4) * 2.5;
+      if (bo.deadT > 2.6) bo.group.visible = false;
+      return;
+    }
     bo.t += dt;
     if (!bo.active && sq.z - bo.z < 18 && this.phase === 'run') {
       bo.active = true;
@@ -997,19 +1100,15 @@ export class Game {
       this.sfx.horn();
       this.shake(0.3);
     }
-    if (!bo.active) {
-      bo.group.position.y = Math.abs(Math.sin(bo.t * 2)) * 0.05;
-      return;
-    }
+    if (!bo.active) return;
     const gap = sq.z - sq.radius - (bo.z + 2.4);
-    let swing = Math.sin(bo.t * 4) * 0.4;
     if (gap > 0.2) {
       bo.z += 1.6 * dt;
       bo.x += (sq.x - bo.x) * (1 - Math.exp(-0.8 * dt));
-      bo.group.position.y = Math.abs(Math.sin(bo.t * 5)) * 0.15;
+      this.bossAnim('Walking');
     } else {
       // melee
-      swing = Math.sin(bo.t * 9) * 1.1;
+      this.bossAnim('Punch');
       bo.acc += bo.kill * dt;
       const k = Math.min(sq.count, Math.floor(bo.acc));
       if (k > 0) {
@@ -1020,9 +1119,9 @@ export class Game {
       if (Math.sin(bo.t * 9) > 0.97) this.shake(0.12);
       this.damageBoss(Math.min(sq.count, 40) * melee * 0.45 * dt);
     }
-    bo.armL.rotation.x = swing;
-    bo.armR.rotation.x = -swing;
     if (bo.hit > 0) bo.hit = Math.max(0, bo.hit - dt * 6);
+    // hit flash on the eyes/visor
+    for (const m of bo.mats) if (m.name === 'Main') m.emissive.setRGB(bo.hit * 0.6, bo.hit * 0.1, bo.hit * 0.1);
     bo.group.position.x = bo.x + Math.sin(this.time * 70) * bo.hit * 0.06;
     bo.group.position.z = bo.z;
     bo.group.rotation.y = 0;
@@ -1035,7 +1134,7 @@ export class Game {
     bo.hit = 1;
     if (bo.hp <= 0) {
       bo.dead = true;
-      bo.group.visible = false;
+      this.bossAnim('Death');
       this.sfx.boom();
       this.sfx.jackpot();
       this.shake(0.7);
@@ -1103,12 +1202,13 @@ export class Game {
     const key = d * 1000 + fl;
     if (key === this.duskKey) return;
     this.duskKey = key;
-    this.hemi.intensity = 1.4 * (1 - 0.62 * d) + fl * 0.7 * d;
+    this.hemi.intensity = 0.85 * (1 - 0.62 * d) + fl * 0.7 * d;
     this.hemi.color.copy(HEMI_DAY).lerp(HEMI_DUSK, d);
-    this.sun.intensity = 2.6 * (1 - 0.88 * d);
-    this.renderer.toneMappingExposure = 1.05 * (1 - 0.3 * d);
-    (this.scene.background as THREE.Color).copy(this.skyCol).lerp(DUSK_SKY, d);
-    (this.scene.fog as THREE.Fog).color.copy(this.fogCol).lerp(DUSK_FOG, d);
+    this.sun.intensity = 2.5 * (1 - 0.88 * d);
+    this.gfx.renderer.toneMappingExposure = 1 - 0.3 * d;
+    this.scene.backgroundIntensity = 1 - 0.8 * d;
+    this.scene.environmentIntensity = 0.45 * (1 - 0.6 * d);
+    (this.scene.fog as THREE.Fog).color.copy(FOG_DAY).lerp(DUSK_FOG, d);
   }
 
   private updateCamera(dt: number): void {
@@ -1116,9 +1216,9 @@ export class Game {
     const r = sq.radius;
     const pull = Math.min(6, r * 0.8);
     const boss = this.phase === 'boss' ? 3 : 0;
-    const want = this.tmp.set(sq.x * 0.4, 12.5 + pull + boss, sq.z + 10 + pull * 0.8 + boss);
+    const want = this.tmp.set(sq.x * 0.4, 9.8 + pull + boss, sq.z + 8.2 + pull * 0.8 + boss);
     this.camPos.lerp(want, 1 - Math.exp(-4 * dt));
-    this.camLook.lerp(new THREE.Vector3(sq.x * 0.4, 0, sq.z - 7 - boss), 1 - Math.exp(-5 * dt));
+    this.camLook.lerp(this.lookTmp.set(sq.x * 0.4, 0, sq.z - 6.5 - boss), 1 - Math.exp(-5 * dt));
     this.camera.position.copy(this.camPos);
     if (this.shakeT > 0) {
       this.shakeT = Math.max(0, this.shakeT - dt * 2);

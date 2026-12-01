@@ -1,16 +1,26 @@
-// Level scenery: the road, its rails, grass, instanced trees/rocks along the
-// sides, and the finish ladder. Rebuilt per level; everything lives in one
-// group so it can be disposed in one go.
+// Level scenery: a desert canyon road. Terraced sandstone cliffs on both
+// sides, an asphalt road with painted lines, wooden fences, cacti, rocks and
+// grass, a warm sky, plus the finish ladder. Rebuilt per level; everything
+// lives in one group so it can be disposed in one go.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { COLORS, TRACK } from './config';
-import { Sign, bigText, roundRect } from './labels';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { TRACK } from './config';
+import { Text3D } from './text3d';
 import type { LevelDef } from './level';
 
-const LAMBERT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+export const LADDER_STEP = 3;
 
-function colored(g: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0): THREE.BufferGeometry {
-  const ng = g.index ? g.toNonIndexed() : g;
+/** Materials/geometries that outlive a level (never disposed per level). */
+const SHARED = new Set<object>();
+function shared<T extends object>(o: T): T {
+  SHARED.add(o);
+  return o;
+}
+
+function colored(g: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, rz = 0): THREE.BufferGeometry {
+  let ng = g.index ? g.toNonIndexed() : g;
+  if (rx || rz) ng = ng.rotateX(rx).rotateZ(rz);
   ng.translate(x, y, z);
   const c = new THREE.Color(color);
   const n = ng.getAttribute('position').count;
@@ -21,159 +31,306 @@ function colored(g: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0): T
   return ng;
 }
 
-function treeGeo(): THREE.BufferGeometry {
-  const g = mergeGeometries([
-    colored(new THREE.CylinderGeometry(0.16, 0.22, 1, 5), 0x8a5a2e, 0, 0.5, 0),
-    colored(new THREE.IcosahedronGeometry(0.95, 0), 0x58c24a, 0, 1.6, 0),
-    colored(new THREE.IcosahedronGeometry(0.6, 0), 0x8ee05a, 0.3, 2.2, 0.15),
+let PROPS: { cactus: THREE.BufferGeometry; rock: THREE.BufferGeometry; grass: THREE.BufferGeometry; post: THREE.BufferGeometry; bush: THREE.BufferGeometry } | null = null;
+function props() {
+  if (PROPS) return PROPS;
+  const green = 0x3daa4a;
+  const cactus = mergeGeometries([
+    colored(new THREE.CapsuleGeometry(0.28, 1.6, 4, 10), green, 0, 1.05, 0),
+    colored(new THREE.CapsuleGeometry(0.17, 0.55, 4, 8), green, 0.45, 1.25, 0),
+    colored(new THREE.CapsuleGeometry(0.17, 0.5, 4, 8), green, 0.62, 1.6, 0),
+    colored(new THREE.CapsuleGeometry(0.16, 0.45, 4, 8), green, -0.42, 1.0, 0),
+    colored(new THREE.CapsuleGeometry(0.15, 0.4, 4, 8), green, -0.58, 1.3, 0),
   ])!;
-  g.computeVertexNormals();
-  return g;
-}
-function pineGeo(): THREE.BufferGeometry {
-  const g = mergeGeometries([
-    colored(new THREE.CylinderGeometry(0.14, 0.18, 0.7, 5), 0x7a4a26, 0, 0.35, 0),
-    colored(new THREE.ConeGeometry(0.9, 1.4, 6), 0x2f9a5a, 0, 1.2, 0),
-    colored(new THREE.ConeGeometry(0.65, 1.1, 6), 0x3fb56a, 0, 1.9, 0),
+  const rock = colored(new THREE.DodecahedronGeometry(0.8, 1), 0xd98b52, 0, 0.3, 0);
+  {
+    // squash + jitter the rock so it isn't a perfect ball
+    const p = rock.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const n = 1 + Math.sin(x * 5.1 + z * 3.7) * 0.12 + Math.cos(y * 6.3) * 0.08;
+      p.setXYZ(i, x * n * 1.2, y * 0.7 * n, z * n);
+    }
+    rock.computeVertexNormals();
+  }
+  const blades: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    blades.push(colored(new THREE.ConeGeometry(0.06, 0.55, 4), i % 2 ? 0x7cc24a : 0x5aa63c, Math.cos(a) * 0.1, 0.27, Math.sin(a) * 0.1, Math.sin(a) * 0.35, -Math.cos(a) * 0.35));
+  }
+  const grass = mergeGeometries(blades)!;
+  const post = mergeGeometries([
+    colored(new THREE.BoxGeometry(0.16, 0.95, 0.16), 0x9a6237, 0, 0.47, 0),
+    colored(new THREE.ConeGeometry(0.12, 0.14, 4), 0x8a552e, 0, 1.0, 0),
   ])!;
-  g.computeVertexNormals();
-  return g;
-}
-function rockGeo(): THREE.BufferGeometry {
-  const g = colored(new THREE.DodecahedronGeometry(0.7, 0), 0xa3acb8, 0, 0.35, 0);
-  g.computeVertexNormals();
-  return g;
+  const bush = mergeGeometries([
+    colored(new THREE.IcosahedronGeometry(0.45, 1), 0x8fbf4a, 0, 0.3, 0),
+    colored(new THREE.IcosahedronGeometry(0.32, 1), 0xa6cf5a, 0.3, 0.38, 0.1),
+  ])!;
+  for (const g of [cactus, grass, post, bush]) g.computeVertexNormals();
+  PROPS = { cactus: shared(cactus), rock: shared(rock), grass: shared(grass), post: shared(post), bush: shared(bush) };
+  return PROPS;
 }
 
-export const LADDER_STEP = 3;
+const PROP_MAT = shared(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }));
+const CLIFF_MAT = shared(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true }));
+
+let ROAD_TEX: THREE.CanvasTexture | null = null;
+function roadTexture(): THREE.CanvasTexture {
+  if (ROAD_TEX) return ROAD_TEX;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#6b7079';
+  x.fillRect(0, 0, 256, 512);
+  // asphalt grain
+  const img = x.getImageData(0, 0, 256, 512);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 26;
+    img.data[i] += n;
+    img.data[i + 1] += n;
+    img.data[i + 2] += n + 2;
+  }
+  x.putImageData(img, 0, 0);
+  for (let i = 0; i < 40; i++) {
+    x.fillStyle = `rgba(40,42,48,${0.03 + Math.random() * 0.05})`;
+    x.beginPath();
+    x.ellipse(Math.random() * 256, Math.random() * 512, 10 + Math.random() * 30, 6 + Math.random() * 20, Math.random() * 3, 0, Math.PI * 2);
+    x.fill();
+  }
+  // edge lines + dashed centre
+  x.fillStyle = '#f4f1e8';
+  x.fillRect(10, 0, 7, 512);
+  x.fillRect(239, 0, 7, 512);
+  x.fillRect(124, 40, 8, 180);
+  x.fillRect(124, 296, 8, 180);
+  ROAD_TEX = new THREE.CanvasTexture(c);
+  ROAD_TEX.colorSpace = THREE.SRGBColorSpace;
+  ROAD_TEX.wrapS = ROAD_TEX.wrapT = THREE.RepeatWrapping;
+  ROAD_TEX.anisotropy = 8;
+  SHARED.add(ROAD_TEX);
+  return ROAD_TEX;
+}
+
+let SKY_TEX: THREE.CanvasTexture | null = null;
+export function skyTexture(): THREE.CanvasTexture {
+  if (SKY_TEX) return SKY_TEX;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 256;
+  const x = c.getContext('2d')!;
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#5fb4ff');
+  g.addColorStop(0.55, '#a9dcff');
+  g.addColorStop(0.85, '#ffe6c2');
+  g.addColorStop(1, '#ffd9a6');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 4, 256);
+  SKY_TEX = new THREE.CanvasTexture(c);
+  SKY_TEX.colorSpace = THREE.SRGBColorSpace;
+  return SKY_TEX;
+}
+
+/** Sandstone strata by height. */
+const STRATA = [0xf0c38a, 0xe8a56a, 0xd9844c, 0xeeb57a, 0xc8693a, 0xe39a5c, 0xf3c993];
+function cliffColor(h: number, out: THREE.Color): THREE.Color {
+  if (h < 0.15) return out.setHex(0xf2c690);
+  const band = Math.floor(h / 1.15);
+  return out.setHex(STRATA[band % STRATA.length]);
+}
 
 export class World {
   group = new THREE.Group();
-  ladderSigns: Sign[] = [];
   ladderMeshes: THREE.Mesh[] = [];
-  private disposables: { dispose(): void }[] = [];
 
   constructor(
     private scene: THREE.Scene,
     lvl: LevelDef,
   ) {
     scene.add(this.group);
-    const L = lvl.length + 40;
+    const L = lvl.length + 60;
     const half = TRACK.halfW;
-    const zMid = -L / 2 + 20;
-
-    // grass
-    const grassG = new THREE.PlaneGeometry(90, L + 60, 1, 1);
-    grassG.rotateX(-Math.PI / 2);
-    const grass = new THREE.Mesh(grassG, new THREE.MeshLambertMaterial({ color: COLORS.grass }));
-    grass.position.set(0, -0.02, zMid);
-    grass.receiveShadow = true;
-    this.add(grass);
+    const z0 = 30;
+    const zMid = z0 - L / 2;
+    const rnd = mulberry(lvl.seed);
 
     // road
-    const roadG = new THREE.BoxGeometry(half * 2 + 0.4, 0.2, L);
-    const road = new THREE.Mesh(roadG, new THREE.MeshLambertMaterial({ color: COLORS.road }));
-    road.position.set(0, -0.09, zMid);
+    const tex = roadTexture();
+    const roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0 });
+    roadMat.map = tex.clone();
+    roadMat.map.repeat.set(1, L / 9);
+    roadMat.map.needsUpdate = true;
+    const road = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 0.5, 0.3, L), roadMat);
+    road.position.set(0, -0.15, zMid);
     road.receiveShadow = true;
     this.add(road);
+    // curbs
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.7 });
     for (const sx of [-1, 1]) {
-      const railG = new THREE.BoxGeometry(0.35, 0.45, L);
-      const rail = new THREE.Mesh(railG, new THREE.MeshLambertMaterial({ color: COLORS.roadEdge }));
-      rail.position.set(sx * (half + 0.35), 0.12, zMid);
-      rail.castShadow = true;
-      rail.receiveShadow = true;
-      this.add(rail);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, L), curbMat);
+      curb.position.set(sx * (half + 0.36), 0.06, zMid);
+      curb.receiveShadow = true;
+      curb.castShadow = true;
+      this.add(curb);
     }
-    // dashed centre line
-    const dashG = new THREE.PlaneGeometry(0.16, 1.4);
-    dashG.rotateX(-Math.PI / 2);
-    const dashes = Math.floor(L / 4);
-    const dash = new THREE.InstancedMesh(dashG, new THREE.MeshBasicMaterial({ color: 0xe9eef5 }), dashes);
-    const m = new THREE.Matrix4();
-    for (let i = 0; i < dashes; i++) {
-      m.makeTranslation(0, 0.015, 20 - i * 4);
-      dash.setMatrixAt(i, m);
-    }
-    this.add(dash);
 
-    // scenery
-    const rnd = mulberry(lvl.seed);
-    const kinds = [treeGeo(), pineGeo(), rockGeo()];
-    const per = Math.floor(L / 2.2);
-    for (let k = 0; k < kinds.length; k++) {
-      const im = new THREE.InstancedMesh(kinds[k], LAMBERT, per);
-      im.castShadow = true;
-      let n = 0;
-      const q = new THREE.Quaternion();
-      const s = new THREE.Vector3();
-      const p = new THREE.Vector3();
-      for (let i = 0; i < per; i++) {
-        if (rnd() > (k === 2 ? 0.35 : 0.55)) continue;
-        const side = rnd() < 0.5 ? -1 : 1;
-        const x = side * (half + 1.6 + rnd() * 14);
-        const z = 25 - rnd() * (L + 20);
-        const sc = 0.7 + rnd() * 0.8;
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
-        s.set(sc, sc * (0.85 + rnd() * 0.3), sc);
+    // canyon floor + terraced cliffs (one mesh per side)
+    for (const side of [-1, 1]) {
+      const W = 46;
+      const segX = 46;
+      const segZ = Math.max(20, Math.floor(L / 2.2));
+      const g = new THREE.PlaneGeometry(W, L, segX, segZ);
+      g.rotateX(-Math.PI / 2);
+      const pos = g.getAttribute('position');
+      const cliffAt = 3.5 + rnd() * 2;
+      for (let i = 0; i < pos.count; i++) {
+        const lx = pos.getX(i) + W / 2; // 0 at road edge … W far away
+        const z = pos.getZ(i) + zMid;
+        const d = lx - 0.6;
+        const wob = Math.sin(z * 0.11 + side * 2) * 1.6 + Math.sin(z * 0.37) * 0.6;
+        const t = THREE.MathUtils.smoothstep(d, cliffAt + wob, cliffAt + wob + 6);
+        let h = t * (7 + Math.sin(z * 0.05 + side) * 2.5);
+        // terraces
+        if (h > 0.2) {
+          const step = 1.15;
+          const f = h / step;
+          h = (Math.floor(f) + THREE.MathUtils.smoothstep(f - Math.floor(f), 0.75, 1)) * step;
+          h += Math.sin(z * 1.3 + lx) * 0.06;
+        }
+        if (d < 0.2) h = -0.05;
+        pos.setY(i, h);
+        pos.setX(i, side * (half + 0.55 + lx));
+        pos.setZ(i, z);
+      }
+      g.computeVertexNormals();
+      const ng = g.toNonIndexed();
+      g.dispose();
+      const np = ng.getAttribute('position');
+      const cols = new Float32Array(np.count * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < np.count; i += 3) {
+        const hy = (np.getY(i) + np.getY(i + 1) + np.getY(i + 2)) / 3;
+        cliffColor(hy, c);
+        const j = 0.94 + rnd() * 0.08;
+        for (let k = 0; k < 3; k++) cols.set([c.r * j, c.g * j, c.b * j], (i + k) * 3);
+      }
+      ng.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      ng.computeVertexNormals();
+      // the winding flips on the mirrored side
+      if (side < 0) {
+        const idx = ng.getAttribute('position');
+        for (let i = 0; i < idx.count; i += 3) {
+          for (const attr of [ng.getAttribute('position'), ng.getAttribute('color')]) {
+            const a = attr.array as Float32Array;
+            for (let k = 0; k < 3; k++) {
+              const t = a[(i + 1) * 3 + k];
+              a[(i + 1) * 3 + k] = a[(i + 2) * 3 + k];
+              a[(i + 2) * 3 + k] = t;
+            }
+          }
+        }
+        ng.computeVertexNormals();
+      }
+      const mesh = new THREE.Mesh(ng, CLIFF_MAT);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      this.add(mesh);
+    }
+
+    // props: fences along the road, then cacti / rocks / grass / bushes on the canyon floor
+    const P = props();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const scatter = (geo: THREE.BufferGeometry, n: number, place: (i: number) => [number, number, number, number] | null, shadow = true) => {
+      const im = new THREE.InstancedMesh(geo, PROP_MAT, n);
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const r = place(i);
+        if (!r) continue;
+        const [x, z, sc, rot] = r;
+        q.setFromAxisAngle(up, rot);
+        s.setScalar(sc);
         p.set(x, 0, z);
         m.compose(p, q, s);
-        im.setMatrixAt(n++, m);
+        im.setMatrixAt(k++, m);
       }
-      im.count = n;
+      im.count = k;
+      im.castShadow = shadow;
+      im.receiveShadow = true;
       this.add(im);
-      this.disposables.push(kinds[k]);
+    };
+    const posts = Math.floor(L / 2.4);
+    scatter(P.post, posts * 2, (i) => [(i % 2 ? 1 : -1) * (half + 0.95), z0 - Math.floor(i / 2) * 2.4, 1, 0]);
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xa86b3c, roughness: 0.75 });
+    for (const sx of [-1, 1]) for (const y of [0.45, 0.82]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, L), railMat);
+      rail.position.set(sx * (half + 0.95), y, zMid);
+      rail.castShadow = true;
+      this.add(rail);
     }
+    const floorX = () => (rnd() < 0.5 ? -1 : 1) * (half + 1.6 + rnd() * 3.2);
+    const nz = () => z0 - rnd() * L;
+    scatter(P.cactus, Math.floor(L / 7), () => [floorX(), nz(), 0.55 + rnd() * 0.5, rnd() * 6.28]);
+    scatter(P.rock, Math.floor(L / 6), () => [floorX() * (1 + rnd() * 0.3), nz(), 0.35 + rnd() * 0.7, rnd() * 6.28]);
+    scatter(P.grass, Math.floor(L / 1.6), () => [floorX(), nz(), 0.6 + rnd() * 0.8, rnd() * 6.28], false);
+    scatter(P.bush, Math.floor(L / 8), () => [floorX(), nz(), 0.6 + rnd() * 0.6, rnd() * 6.28]);
 
-    // finish ladder: coloured steps with multipliers
-    const stepColors = [0x7ae582, 0x5fd3a0, 0x4cc9f0, 0x4895ef, 0x7b6cff, 0xb14dff, 0xf72585, 0xff5a5f, 0xff9f1c, 0xffd23f];
+    // finish ladder: glossy coloured steps with big multipliers
+    const stepColors = [0x4cd964, 0x2ecf9a, 0x2bb8f0, 0x3b82f6, 0x6366f1, 0x9b5cff, 0xd946ef, 0xff4d8d, 0xff7a1a, 0xffc21a];
+    const textMat = shared(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.12 }));
     for (let i = 0; i < lvl.steps.length; i++) {
       const z = lvl.ladderZ - i * LADDER_STEP - LADDER_STEP / 2;
-      const stepMat = new THREE.MeshLambertMaterial({ color: stepColors[i % stepColors.length] });
-      const step = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.12 + i * 0.06, LADDER_STEP - 0.12), stepMat);
-      step.position.set(0, (0.12 + i * 0.06) / 2 - 0.02, z);
+      const hgt = 0.18 + i * 0.07;
+      const stepMat = new THREE.MeshStandardMaterial({ color: stepColors[i % stepColors.length], roughness: 0.28, metalness: 0.05 });
+      const step = new THREE.Mesh(new RoundedBoxGeometry(half * 2, hgt, LADDER_STEP - 0.15, 3, 0.08), stepMat);
+      step.position.set(0, hgt / 2 - 0.02, z);
       step.receiveShadow = true;
+      step.castShadow = true;
       this.add(step);
       this.ladderMeshes.push(step);
-      const sign = new Sign(3.2, 1.2, 128);
-      sign.draw(`x${lvl.steps[i]}`, (c, W, H) => bigText(c, `×${lvl.steps[i]}`, W / 2, H / 2, H * 0.78));
-      sign.mesh.rotation.x = -Math.PI / 2;
-      sign.mesh.position.set(0, 0.12 + i * 0.06 + 0.01, z);
-      this.add(sign.mesh);
-      this.ladderSigns.push(sign);
-      this.disposables.push(sign);
+      const t = new Text3D(textMat, 1.05, `×${lvl.steps[i]}`);
+      t.rotation.x = -Math.PI / 2;
+      t.position.set(0, hgt + 0.01, z + 0.1);
+      t.scale.z = 0.35;
+      this.add(t);
     }
-    // checkered finish banner
-    const fin = new Sign(half * 2, 1, 64, { transparent: false });
-    fin.draw('finish', (c, W, H) => {
-      const sq = H / 2;
-      for (let x = 0; x < W / sq; x++) for (let y = 0; y < 2; y++) {
-        c.fillStyle = (x + y) % 2 ? '#222' : '#fff';
-        c.fillRect(x * sq, y * sq, sq, sq);
-      }
-    });
-    fin.mesh.rotation.x = -Math.PI / 2;
-    fin.mesh.position.set(0, 0.02, lvl.ladderZ + 0.5);
-    this.add(fin.mesh);
-    this.disposables.push(fin);
+    // checkered finish strip
+    const fc = document.createElement('canvas');
+    fc.width = 256;
+    fc.height = 32;
+    const fx = fc.getContext('2d')!;
+    for (let xx = 0; xx < 16; xx++) for (let yy = 0; yy < 2; yy++) {
+      fx.fillStyle = (xx + yy) % 2 ? '#1d2230' : '#ffffff';
+      fx.fillRect(xx * 16, yy * 16, 16, 16);
+    }
+    const ft = new THREE.CanvasTexture(fc);
+    ft.colorSpace = THREE.SRGBColorSpace;
+    const fin = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, 1), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.6 }));
+    fin.rotation.x = -Math.PI / 2;
+    fin.position.set(0, 0.012, lvl.ladderZ + 0.5);
+    fin.receiveShadow = true;
+    this.add(fin);
 
-    // start banner arch
-    const arch = new Sign(half * 2 + 0.8, 1.1, 96);
-    arch.draw(`lv${lvl.level}`, (c, W, H) => {
-      c.fillStyle = '#2f7bff';
-      roundRect(c, 4, 4, W - 8, H - 8, H * 0.3);
-      c.fill();
-      bigText(c, `LEVEL ${lvl.level}`, W / 2, H / 2, H * 0.62);
-    });
-    arch.mesh.position.set(0, 3.4, -6);
-    arch.mesh.rotation.x = -0.35;
-    this.add(arch.mesh);
-    this.disposables.push(arch);
+    // start arch
+    const archMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.3, metalness: 0.1 });
     for (const sx of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 0.3), new THREE.MeshLambertMaterial({ color: 0x1c4fb8 }));
-      post.position.set(sx * (half + 0.3), 1.7, -6);
+      const post = new THREE.Mesh(new RoundedBoxGeometry(0.5, 3.8, 0.5, 2, 0.12), archMat);
+      post.position.set(sx * (half + 0.45), 1.9, -6);
       post.castShadow = true;
       this.add(post);
     }
+    const beam = new THREE.Mesh(new RoundedBoxGeometry(half * 2 + 1.4, 1.1, 0.55, 2, 0.15), archMat);
+    beam.position.set(0, 3.7, -6);
+    beam.castShadow = true;
+    this.add(beam);
+    const lt = new Text3D(textMat, 0.72, `LEVEL ${lvl.level}`);
+    lt.position.set(0, 3.7, -5.62);
+    lt.scale.z = 0.4;
+    this.add(lt);
   }
 
   private add(o: THREE.Object3D): void {
@@ -184,13 +341,14 @@ export class World {
     this.group.traverse((o) => {
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh) {
-        if (!this.disposables.includes(mesh.geometry)) mesh.geometry.dispose();
-        const mat = mesh.material as THREE.Material;
-        if (mat !== LAMBERT) mat.dispose();
+      if (!mesh.isMesh) return;
+      if (!SHARED.has(mesh.geometry) && !mesh.geometry.userData.glyph) mesh.geometry.dispose();
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!SHARED.has(mat)) {
+        if (mat.map && !SHARED.has(mat.map)) mat.map.dispose();
+        mat.dispose();
       }
     });
-    for (const d of this.disposables) d.dispose();
     this.scene.remove(this.group);
   }
 }

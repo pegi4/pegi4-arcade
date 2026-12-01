@@ -24,7 +24,11 @@ export default function App() {
       }
       if (cancelled || !hostRef.current) return;
       try {
-        g = new Game(hostRef.current, store);
+        g = await Game.create(hostRef.current, store);
+        if (cancelled) {
+          g.dispose();
+          return;
+        }
         g.start();
         setGame(g);
       } catch (e) {
