@@ -1,0 +1,10 @@
+{
+  "name": "Swarm Surge",
+  "short_name": "Swarm Surge",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#9fdcff",
+  "theme_color": "#2f7bff",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
