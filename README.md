@@ -6,7 +6,8 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 
 ## Play
 
-- **Browser:** `npm install && npm run dev -- --host`, then open the printed URL on your phone.
+- **Online:** **https://pegi4.github.io/back-stack/** — works on any phone or desktop, no install. Publish a new build with `./deploy/deploy-pages.sh` (pushes `dist/` to the `gh-pages` branch).
+- **Local dev:** `npm install && npm run dev -- --host`, then open the printed URL on your phone.
 - **Android APK:** grab `back-stack.apk` from the [latest release](../../releases/tag/latest). To build it yourself, run `npm run sync`, then `cd android && ./gradlew assembleDebug` (needs JDK 21 and the Android SDK).
 - **CI:** `ci/android-apk.yml` is a ready-made GitHub Actions workflow that builds the APK on every push. Move it to `.github/workflows/` to turn it on. Pushing workflow files needs a token with the `workflow` scope.
 
