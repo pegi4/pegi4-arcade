@@ -220,6 +220,8 @@ export class Game {
   ) {
     this.container = container;
     this.gfx = new Gfx(container, this.scene, this.camera);
+    // keep firework sprite sizes right when adaptive quality changes the pixel ratio
+    this.gfx.onResize = () => this.fireworks?.setViewport(this.gfx.renderer.domElement.height, this.camera.fov);
 
     this.scene.background = skyTexture();
     this.scene.fog = new THREE.Fog(FOG_DAY.getHex(), 42, 120);
@@ -321,7 +323,6 @@ export class Game {
     this.camera.fov = aspect < 1 ? Math.min(72, (52 / Math.max(0.62, aspect)) * 0.62 + 12) : 46;
     this.camera.updateProjectionMatrix();
     this.gfx.resize(w, h);
-    this.fireworks.setViewport(h * this.gfx.pixelRatio, this.camera.fov);
   };
 
   private frame = (now: number) => {
@@ -759,7 +760,8 @@ export class Game {
     this.blue.begin();
     this.red.begin();
     sq.update(dt, this.time);
-    for (const h of this.hordes) if (!h.dead) h.crowd.update(dt, this.time);
+    // hordes deep in the fog are invisible: skip them (inactive hordes don't move)
+    for (const h of this.hordes) if (!h.dead && (h.active || sq.z - h.crowd.z < 125)) h.crowd.update(dt, this.time);
     this.blue.end();
     this.red.end();
     this.boss?.mixer.update(dt);

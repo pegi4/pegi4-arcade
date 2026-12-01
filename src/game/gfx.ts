@@ -19,6 +19,13 @@ export class Gfx {
   private slowT = 0;
   private fastT = 0;
   private avg = 1 / 60;
+  /** Best recent frame interval: tells a 30 Hz-capped display apart from a slow GPU. */
+  private base = 1 / 60;
+  private clock = 0;
+  private upAt = -1e9;
+  /** Highest level this device has shown it can hold. */
+  private cap = 3;
+  onResize?: () => void;
   /** 3 = everything, 2 = no bloom, 1 = no MSAA, 0 = low resolution. */
   level = 3;
   private w = 1;
@@ -68,6 +75,7 @@ export class Gfx {
     this.composer.setSize(w, h);
     // bloom at half resolution is plenty and much cheaper
     this.bloom.resolution.set((w * this.dpr) / 2, (h * this.dpr) / 2);
+    this.onResize?.();
   }
 
   get pixelRatio(): number {
@@ -85,11 +93,17 @@ export class Gfx {
   }
 
   private adapt(dt: number): void {
+    this.clock += dt;
     this.avg += (dt - this.avg) * 0.05;
-    if (this.avg > 1 / 42) {
+    // rolling minimum that slowly relaxes: ~1/60 on normal displays, ~1/30 when the browser caps rAF
+    if (dt < this.base) this.base = dt;
+    else this.base += (dt - this.base) * 0.002;
+    const slow = Math.max(1 / 42, this.base * 1.25);
+    const fast = Math.min(1 / 50, this.base * 1.08);
+    if (this.avg > slow) {
       this.slowT += dt;
       this.fastT = 0;
-    } else if (this.avg < 1 / 57) {
+    } else if (this.avg < fast) {
       this.fastT += dt;
       this.slowT = 0;
     } else {
@@ -97,16 +111,20 @@ export class Gfx {
       this.fastT = 0;
     }
     if (this.slowT > 2.5 && this.level > 0) {
-      this.slowT = 0;
+      // a step up that didn't hold: never try that level again this session
+      if (this.clock - this.upAt < 20) this.cap = this.level - 1;
       this.setLevel(this.level - 1);
-    } else if (this.fastT > 12 && this.level < 3) {
-      this.fastT = 0;
+    } else if (this.fastT > 12 && this.level < this.cap) {
+      this.upAt = this.clock;
       this.setLevel(this.level + 1);
     }
   }
 
   private setLevel(l: number): void {
     this.level = l;
+    this.avg = this.base;
+    this.slowT = 0;
+    this.fastT = 0;
     this.bloom.enabled = l >= 3;
     this.target.samples = l >= 2 ? 4 : 0;
     const want = l >= 1 ? this.maxDpr : Math.max(1, this.maxDpr * 0.7);

@@ -73,6 +73,7 @@ function props() {
 }
 
 const PROP_MAT = shared(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }));
+const TEXT_MAT = shared(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.12 }));
 const CLIFF_MAT = shared(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true }));
 
 let ROAD_TEX: THREE.CanvasTexture | null = null;
@@ -281,7 +282,7 @@ export class World {
 
     // finish ladder: glossy coloured steps with big multipliers
     const stepColors = [0x4cd964, 0x2ecf9a, 0x2bb8f0, 0x3b82f6, 0x6366f1, 0x9b5cff, 0xd946ef, 0xff4d8d, 0xff7a1a, 0xffc21a];
-    const textMat = shared(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.12 }));
+    const textMat = TEXT_MAT;
     for (let i = 0; i < lvl.steps.length; i++) {
       const z = lvl.ladderZ - i * LADDER_STEP - LADDER_STEP / 2;
       const hgt = 0.18 + i * 0.07;
