@@ -5,6 +5,8 @@ import { BUILDINGS, CUSTOMER_PATH } from '../world/layout';
 import { Humanoid } from '../entities/humanoid';
 import type { Game } from '../Game';
 import { damp } from '../util';
+import { GoldPile } from '../fx/goldpile';
+import { pileShown, pileSlot, pileTop, type Pile } from './piles';
 import { runCraft, splitFlyers, withOverdrive } from './craft';
 
 interface Customer {
@@ -21,9 +23,9 @@ interface Customer {
 
 const SHIRTS = [0x4fa3e0, 0xf2a03d, 0xb36ad6, 0x5cc48a, 0xf07fa8, 0x8fd0f0, 0xffd34d];
 
-export const SAW_IN_PILE = new THREE.Vector3(BUILDINGS.sawmillIn.x + 0.4, 0, BUILDINGS.sawmillIn.z - 2.3);
-export const SAW_OUT_PILE = new THREE.Vector3(BUILDINGS.sawmillOut.x - 2.1, 0, BUILDINGS.sawmillOut.z + 0.1);
-export const COIN_PILE = new THREE.Vector3(BUILDINGS.coins.x + 0.2, 0, BUILDINGS.coins.z - 1.9);
+export const SAW_IN_PILE = new THREE.Vector3(-3.1, 0, -7.6);
+export const SAW_OUT_PILE = new THREE.Vector3(-9.6, 0, -3.6);
+export const COIN_PILE = new THREE.Vector3(BUILDINGS.coinPile.x, 0, BUILDINGS.coinPile.z);
 export const COUNTER = new THREE.Vector3(BUILDINGS.market.x, 1.14, BUILDINGS.market.z);
 export const MASON_IN_PILE = new THREE.Vector3(BUILDINGS.masonIn.x - 0.4, 0, BUILDINGS.mason.z + 0.6);
 export const MASON_OUT_PILE = new THREE.Vector3(BUILDINGS.masonOut.x + 0.5, 0, BUILDINGS.mason.z + 0.6);
@@ -32,8 +34,15 @@ export const JEWEL_IN_PILE = new THREE.Vector3(BUILDINGS.jewelerIn.x - 0.3, 0, B
 export const JEWEL_OUT_PILE = new THREE.Vector3(BUILDINGS.jewelerOut.x + 0.3, 0, BUILDINGS.jeweler.z + 0.8);
 const JEWEL_BENCH = new THREE.Vector3(BUILDINGS.jeweler.x, 1.55, BUILDINGS.jeweler.z + 1.3);
 
-/** Items drawn per pile at most. */
-const PILE_DRAW = 900;
+// the piles (see piles.ts); none is taller than about two units
+const LOGS: Pile = { x: SAW_IN_PILE.x, z: SAW_IN_PILE.z, cols: 3, rows: 5, dx: 0.82, dz: 0.27, y: 0.13, dy: 0.22, layers: 5, stagger: 0.08 };
+const PLANKS: Pile = { x: SAW_OUT_PILE.x, z: SAW_OUT_PILE.z, cols: 4, rows: 2, dx: 0.35, dz: 0.92, y: 0.1, dy: 0.11, layers: 16 };
+/** On the counter, under the awning. */
+const STOCK: Pile = { x: COUNTER.x, z: COUNTER.z + 0.02, cols: 4, rows: 2, dx: 0.9, dz: 0.34, y: COUNTER.y + 0.07, dy: 0.14, layers: 8 };
+const STONES: Pile = { x: MASON_IN_PILE.x, z: MASON_IN_PILE.z, cols: 4, rows: 3, dx: 0.42, dz: 0.42, y: 0.15, dy: 0.26, layers: 7, stagger: 0.08 };
+const BRICKS: Pile = { x: MASON_OUT_PILE.x, z: MASON_OUT_PILE.z, cols: 5, rows: 2, dx: 0.3, dz: 0.56, y: 0.08, dy: 0.16, layers: 11 };
+const CRYSTALS: Pile = { x: JEWEL_IN_PILE.x, z: JEWEL_IN_PILE.z, cols: 4, rows: 3, dx: 0.42, dz: 0.42, y: 0.2, dy: 0.3, layers: 6, stagger: 0.08 };
+const GEMS: Pile = { x: JEWEL_OUT_PILE.x, z: JEWEL_OUT_PILE.z, cols: 4, rows: 3, dx: 0.4, dz: 0.4, y: 0.12, dy: 0.17, layers: 9 };
 
 export class Economy {
   /** 0..1 progress of the log currently on the saw, -1 when idle. */
@@ -48,69 +57,44 @@ export class Economy {
   private pool: Humanoid[] = [];
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
-  constructor(private g: Game) {}
+  /** Uncollected gold. */
+  readonly gold: GoldPile;
+
+  constructor(private g: Game) {
+    this.gold = new GoldPile(g.scene, COIN_PILE.x, COIN_PILE.z);
+  }
 
   get sawIn(): number {
     return this.g.save.sawIn;
   }
 
-  /** World position of the next free/top slot of a pile. */
+  /** Where item number `i` of a pile lands. */
   logPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const perRow = 5;
-    const rows = this.g.caps.sawIn > 60 ? 2 : 1;
-    const perLayer = perRow * rows;
-    const layer = Math.floor(i / perLayer);
-    const k = i % perLayer;
-    const row = Math.floor(k / perRow);
-    const kk = k % perRow;
-    return out.set(SAW_IN_PILE.x + (kk - (perRow - 1) / 2) * 0.26 + (layer % 2) * 0.06, 0.13 + layer * 0.22, SAW_IN_PILE.z - row * 0.85);
+    return pileTop(LOGS, i, this.g.caps.sawIn, out);
   }
 
   plankPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const cols = this.g.caps.sawOut > 60 ? 4 : 2;
-    const col = i % cols;
-    const layer = Math.floor(i / cols);
-    return out.set(SAW_OUT_PILE.x - Math.floor(col / 2) * 0.95, 0.1 + layer * 0.11, SAW_OUT_PILE.z + ((col % 2) - 0.5) * 0.36);
+    return pileTop(PLANKS, i, this.g.caps.sawOut, out);
   }
 
   stockSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const perRow = 4;
-    const rows = this.g.caps.market > 40 ? 2 : 1;
-    const layer = Math.floor(i / (perRow * rows));
-    const k = i % (perRow * rows);
-    const row = Math.floor(k / perRow);
-    return out.set(COUNTER.x - 1.35 + (k % perRow) * 0.9, COUNTER.y + 0.07 + layer * 0.14, COUNTER.z + 0.1 + (row ? -0.32 : 0) + (rows > 1 ? 0.16 : 0));
+    return pileTop(STOCK, i, this.g.caps.market, out);
   }
 
   stonePileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = i % 9;
-    const layer = Math.floor(i / 9);
-    return out.set(MASON_IN_PILE.x + ((k % 3) - 1) * 0.42 + (layer % 2) * 0.08, 0.15 + layer * 0.26, MASON_IN_PILE.z + (Math.floor(k / 3) - 1) * 0.42);
+    return pileTop(STONES, i, this.g.caps.masonIn, out);
   }
 
   brickPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = i % 6;
-    const layer = Math.floor(i / 6);
-    return out.set(MASON_OUT_PILE.x + ((k % 2) - 0.5) * 0.56, 0.08 + layer * 0.16, MASON_OUT_PILE.z + (Math.floor(k / 2) - 1) * 0.3);
+    return pileTop(BRICKS, i, this.g.caps.masonOut, out);
   }
 
   crystalPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = i % 9;
-    const layer = Math.floor(i / 9);
-    return out.set(JEWEL_IN_PILE.x + ((k % 3) - 1) * 0.42 + (layer % 2) * 0.08, 0.2 + layer * 0.3, JEWEL_IN_PILE.z + (Math.floor(k / 3) - 1) * 0.42);
+    return pileTop(CRYSTALS, i, this.g.caps.jewelIn, out);
   }
 
   gemPileSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = i % 9;
-    const layer = Math.floor(i / 9);
-    return out.set(JEWEL_OUT_PILE.x + ((k % 3) - 1) * 0.4, 0.12 + layer * 0.17, JEWEL_OUT_PILE.z + (Math.floor(k / 3) - 1) * 0.4);
-  }
-
-  coinSlot(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const col = i % 6;
-    const layer = Math.floor(i / 6);
-    const a = col * 1.05;
-    return out.set(COIN_PILE.x + Math.cos(a) * 0.34 * (col ? 1 : 0), 0.04 + layer * 0.05, COIN_PILE.z + Math.sin(a) * 0.34 * (col ? 1 : 0));
+    return pileTop(GEMS, i, this.g.caps.jewelOut, out);
   }
 
   /** Finished items fly to their pile; Overdrive may send extra ones along. */
@@ -256,9 +240,7 @@ export class Economy {
     const per = value / coins;
     for (let i = 0; i < coins; i++) {
       const f = new THREE.Vector3(from.x, 1.2, from.z);
-      const idx = Math.floor((s.coinPile + per * i) / 3);
-      this.coinSlot(Math.min(idx, 89), this.tmp);
-      const dest = this.tmp.clone();
+      const dest = this.gold.spot(new THREE.Vector3());
       this.g.pend.coinPile += per;
       this.g.flyers.launch('coin', f, () => dest, () => {
         this.g.pend.coinPile -= per;
@@ -301,15 +283,9 @@ export class Economy {
     const s = this.g.save;
     const items = this.g.items;
     const p = this.tmp;
-    const inN = Math.min(PILE_DRAW, s.sawIn, this.g.caps.sawIn);
-    for (let i = 0; i < inN; i++) {
-      this.logPileSlot(i, p);
-      items.push('log', p.x, p.y, p.z, 0, 0, 0, 1);
-    }
-    for (let i = 0; i < Math.min(PILE_DRAW, s.sawOut, this.g.caps.sawOut); i++) {
-      this.plankPileSlot(i, p);
-      items.push('plank', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
-    }
+    const c = this.g.caps;
+    this.draw(LOGS, 'log', s.sawIn, c.sawIn, 0);
+    this.draw(PLANKS, 'plank', s.sawOut, c.sawOut, Math.PI / 2);
     // log on the saw table
     if (this.sawT >= 0) {
       const f = this.g.world.sawmill.feeder;
@@ -322,35 +298,29 @@ export class Economy {
       items.push(t < 0.6 ? 'log' : 'plank', x, p.y + 0.05, z, 0, Math.PI / 2, 0, 1);
     }
     if (this.g.world.mason) {
-      for (let i = 0; i < Math.min(s.masonIn, this.g.caps.masonIn); i++) {
-        this.stonePileSlot(i, p);
-        items.push('stone', p.x, p.y, p.z, 0, i * 1.3, 0, 1);
-      }
-      for (let i = 0; i < Math.min(s.masonOut, this.g.caps.masonOut); i++) {
-        this.brickPileSlot(i, p);
-        items.push('brick', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
-      }
+      this.draw(STONES, 'stone', s.masonIn, c.masonIn, 0, 1.3);
+      this.draw(BRICKS, 'brick', s.masonOut, c.masonOut, Math.PI / 2);
       if (this.masonT >= 0) items.push(this.masonT < 0.5 ? 'stone' : 'brick', MASON_BENCH.x, MASON_BENCH.y - 0.05, MASON_BENCH.z, 0, 0, 0, 1);
     }
     if (this.g.world.jeweler) {
-      for (let i = 0; i < Math.min(s.jewelIn, this.g.caps.jewelIn); i++) {
-        this.crystalPileSlot(i, p);
-        items.push('crystal', p.x, p.y, p.z, 0, i * 1.1, 0, 1);
-      }
-      for (let i = 0; i < Math.min(s.jewelOut, this.g.caps.jewelOut); i++) {
-        this.gemPileSlot(i, p);
-        items.push('gem', p.x, p.y, p.z, 0, i * 0.9, 0, 1);
-      }
+      this.draw(CRYSTALS, 'crystal', s.jewelIn, c.jewelIn, 0, 1.1);
+      this.draw(GEMS, 'gem', s.jewelOut, c.jewelOut, 0, 0.9);
       if (this.jewelT >= 0) items.push(this.jewelT < 0.5 ? 'crystal' : 'gem', JEWEL_BENCH.x, JEWEL_BENCH.y + 0.1, JEWEL_BENCH.z, 0, this.jewelT * 12, 0, 1.2);
     }
-    for (let i = 0; i < Math.min(PILE_DRAW, s.marketStock.length); i++) {
-      this.stockSlot(i, p);
-      items.push(s.marketStock[i], p.x, p.y, p.z, 0, 0, 0, 0.9);
+    const stock = s.marketStock;
+    const shown = pileShown(STOCK, stock.length, c.market);
+    for (let i = 0; i < shown; i++) {
+      pileSlot(STOCK, i, p);
+      items.push(stock[Math.floor((i * stock.length) / shown)], p.x, p.y, p.z, 0, 0, 0, 0.9);
     }
-    const coinN = Math.min(90, Math.ceil(s.coinPile / 3));
-    for (let i = 0; i < coinN; i++) {
-      this.coinSlot(i, p);
-      items.push('coin', p.x, p.y, p.z, 0, i * 0.7, 0, 1);
+  }
+
+  private draw(pile: Pile, type: CarryType, n: number, cap: number, ry: number, turn = 0): void {
+    const p = this.tmp;
+    const shown = pileShown(pile, Math.min(n, cap), cap);
+    for (let i = 0; i < shown; i++) {
+      pileSlot(pile, i, p);
+      this.g.items.push(type, p.x, p.y, p.z, 0, ry + i * turn, 0, 1);
     }
   }
 }

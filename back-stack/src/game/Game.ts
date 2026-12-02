@@ -46,7 +46,8 @@ import { Nodes, isMineral, nodeItem, nodeLabel, type ResNode } from './systems/n
 import { Player } from './entities/Player';
 import { Pet } from './entities/Pet';
 import { Carrier, Flyers, Pickups } from './systems/stack';
-import { Pad, type PadKind, type PadLine } from './systems/pads';
+import { Pad, overLabels, type PadKind, type PadLine } from './systems/pads';
+import { PadView } from './systems/padview';
 import { COIN_PILE, Economy, SAW_IN_PILE, SAW_OUT_PILE } from './systems/economy';
 import { Worker, Workers } from './systems/workers';
 import { Combat, type Enemy } from './systems/combat';
@@ -81,7 +82,7 @@ import { Trophies } from './systems/trophies';
 import { wheelOdds, wheelPick } from './wheel';
 import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
 import { occludeUniforms, windUniform } from './world/meshes';
-import { angleLerp, clamp, damp, fmt, newId } from './util';
+import { angleLerp, clamp, damp, exact, fmt, newId } from './util';
 import type { IconKind } from './fx/icons';
 
 const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', crystal: 'crystal', gem: 'gem', ore: 'ore', goldbar: 'goldbar', obsidian: 'obsidian', rune: 'rune', pearl: 'pearl', fish: 'fish', gold: 'gold' };
@@ -147,6 +148,7 @@ export class Game {
   crates: Crates;
   private toasts: Toasts;
   pads: Pad[] = [];
+  private padView = new PadView();
   private repairPads = new Map<string, Pad>();
   /** Repair HP still flying towards each wall. */
   private repairIncoming = new Map<string, number>();
@@ -848,6 +850,7 @@ export class Game {
       }
     };
     for (const [cx, cz, cr] of this.colliders) push(cx, cz, cr);
+    push(COIN_PILE.x, COIN_PILE.z, this.economy.gold.radius);
     for (const w of this.walls.list) if (!w.down) for (const [cx, cz, cr] of w.colliders) push(cx, cz, cr);
     this.nodes.collide(p, r);
     if (!this.walkable(p.x, p.z)) {
@@ -1500,6 +1503,7 @@ export class Game {
     if (this.pet) return;
     this.pet = new Pet(this, this.save.upgrades.pet);
     this.pet.placeNear();
+    overLabels(this.pet.group);
     this.scene.add(this.pet.group);
     if (animate) {
       this.pet.group.scale.setScalar(0.01);
@@ -1559,6 +1563,10 @@ export class Game {
     this.crates.update(dt, this.time, this.player.carrier, this.save.meta.chests);
     this.workers.render(this.time);
     this.economy.render();
+    this.economy.gold.update(dt, this.time, this.save.coinPile, this);
+    // it grows: whoever stands at its foot steps back
+    const pp = this.player.pos;
+    if ((pp.x - COIN_PILE.x) ** 2 + (pp.z - COIN_PILE.z) ** 2 < this.economy.gold.radius ** 2) this.moveAgent(pp, pp.x + 1e-3, pp.z, PLAYER.radius, null);
     this.factories.render();
     this.combat.render();
     this.flyers.update(dt, this.items);
@@ -1571,6 +1579,7 @@ export class Game {
     this.flushTally(dt);
 
     this.updateCamera(dt);
+    this.padView.update(dt, this.pads, this.player.pos.x, this.player.pos.z);
     this.updateOverlay(dt);
     this.updateGuide(dt);
     this.orders.update(dt);
@@ -2291,7 +2300,7 @@ export class Game {
     this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
     this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
     this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.factories.built.size ? ['rune', 'goldbar', 'pearl', 'gem', 'fish'] : this.world.jeweler ? ['gem', 'brick', 'plank', 'crystal', 'log'] : this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
-    this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: fmt(Math.floor(s.coinPile)) }]);
+    this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: exact(s.coinPile), wide: true }], 'gold');
     for (const f of FACTORIES) {
       if (!this.factories.built.has(f.id)) continue;
       const st = this.factories.slot(f.id);
@@ -2456,8 +2465,8 @@ export class Game {
         const chunk = Math.max(1, Math.min(Math.floor(s.coinPile), Math.ceil(s.coinPile / 14)));
         s.coinPile -= chunk;
         this.pend.gold += chunk;
-        const idx = Math.min(89, Math.ceil(s.coinPile / 3));
-        const f = this.economy.coinSlot(idx, new THREE.Vector3());
+        const f = this.economy.gold.spot(new THREE.Vector3());
+        this.economy.gold.taken();
         this.flyers.launch('coin', f, () => this.tmp2.set(p.pos.x, 1.3, p.pos.z), () => {
           this.pend.gold -= chunk;
           this.addGold(chunk, null);
@@ -2566,7 +2575,7 @@ export class Game {
       this.camera.position.z += Math.sin(t * 1.3 + 4) * sh * 0.45;
     }
     this.camera.lookAt(this.look);
-    occludeUniforms.uPlayer.value.set(p.pos.x, 1.0 + Math.min(3, stackH * 0.5), p.pos.z);
+    occludeUniforms.uPlayer.value.set(p.pos.x, 1.0 + Math.min(2.4, stackH * 0.5), p.pos.z);
     occludeUniforms.uCam.value.copy(this.camera.position);
     // shadows follow focus, snapped to texels to avoid shimmering
     const texel = 44 / this.sun.shadow.mapSize.x;
@@ -2814,6 +2823,8 @@ export class Game {
 
   // debug helpers for automated tests
   debug = {
+    /** Uncollected gold beside the market. */
+    coins: (n: number) => (this.save.coinPile = n),
     give: (t: CarryType, n: number) => {
       for (let i = 0; i < n; i++) if (this.player.carrier.free > 0) this.player.carrier.push(t);
     },

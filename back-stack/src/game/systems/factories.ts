@@ -8,6 +8,7 @@ import { BUILDINGS } from '../world/layout';
 import { buildRuneforge, buildSmelter, type FactoryMesh } from '../world/meshes';
 import type { Carrier } from './stack';
 import type { Game } from '../Game';
+import { pileShown, pileSlot, pileTop, type Pile } from './piles';
 import { runCraft, splitFlyers, withOverdrive } from './craft';
 
 export type FactoryId = 'smelter' | 'runeforge';
@@ -88,6 +89,8 @@ interface Built {
   t: number;
   incoming: number;
   pendOut: number;
+  inPile: Pile;
+  outPile: Pile;
 }
 
 export class Factories {
@@ -113,7 +116,15 @@ export class Factories {
     mesh.group.position.set(def.b.x, 0, def.b.z);
     this.g.world.group.add(mesh.group);
     if (animate) this.g.world.popIn(mesh.group, 0.1);
-    this.built.set(id, { def, mesh, t: -1, incoming: 0, pendOut: 0 });
+    this.built.set(id, {
+      def,
+      mesh,
+      t: -1,
+      incoming: 0,
+      pendOut: 0,
+      inPile: { x: def.inPad.x - 0.2, z: def.b.z + 2.4, cols: 4, rows: 3, dx: 0.42, dz: 0.42, y: 0.18, dy: 0.28, layers: 6 },
+      outPile: { x: def.outPad.x + 0.2, z: def.b.z + 2.4, cols: 4, rows: 3, dx: 0.42, dz: 0.42, y: 0.1, dy: 0.16, layers: 10 },
+    });
     this.slot(id);
   }
 
@@ -121,16 +132,12 @@ export class Factories {
     return out.copy(b.mesh.bench).add(b.mesh.group.position);
   }
 
-  inSlot(def: FactoryDef, i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = i % 9;
-    const layer = Math.floor(i / 9);
-    return out.set(def.inPad.x - 0.2 + ((k % 3) - 1) * 0.42, 0.18 + layer * 0.28, def.b.z + 2.4 + (Math.floor(k / 3) - 1) * 0.42);
+  inSlot(b: Built, i: number, out: THREE.Vector3): THREE.Vector3 {
+    return pileTop(b.inPile, i, this.caps(b.def).in, out);
   }
 
-  outSlot(def: FactoryDef, i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = i % 9;
-    const layer = Math.floor(i / 9);
-    return out.set(def.outPad.x + 0.2 + ((k % 3) - 1) * 0.42, 0.1 + layer * 0.16, def.b.z + 2.4 + (Math.floor(k / 3) - 1) * 0.42);
+  outSlot(b: Built, i: number, out: THREE.Vector3): THREE.Vector3 {
+    return pileTop(b.outPile, i, this.caps(b.def).out, out);
   }
 
   /** Room for one more input (counting the ones still flying in)? */
@@ -144,7 +151,7 @@ export class Factories {
     const b = this.built.get(id)!;
     const s = this.slot(id);
     b.incoming++;
-    const dest = this.inSlot(b.def, Math.min(s.in + b.incoming - 1, this.caps(b.def).in - 1), new THREE.Vector3());
+    const dest = this.inSlot(b, Math.min(s.in + b.incoming - 1, this.caps(b.def).in - 1), new THREE.Vector3());
     this.g.flyers.launch(b.def.input, from, () => dest, () => {
       b.incoming--;
       s.in++;
@@ -158,7 +165,7 @@ export class Factories {
     const s = this.slot(id);
     if (!b || s.out <= 0 || carrier.free <= 0) return false;
     s.out--;
-    const from = this.outSlot(b.def, s.out, new THREE.Vector3());
+    const from = this.outSlot(b, s.out, new THREE.Vector3());
     this.g.sendToCarrier(b.def.output, from, carrier, 0.34);
     return true;
   }
@@ -192,7 +199,7 @@ export class Factories {
           const from = this.benchWorld(b, this.tmp);
           const n = withOverdrive(done, this.g.overdrive(b.def.id));
           splitFlyers(n, (share, i) => {
-            const dest = this.outSlot(b.def, s.out + b.pendOut + share - 1, new THREE.Vector3());
+            const dest = this.outSlot(b, s.out + b.pendOut + share - 1, new THREE.Vector3());
             b.pendOut += share;
             this.g.flyers.launch(b.def.output, from, () => dest, () => {
               b.pendOut -= share;
@@ -215,12 +222,14 @@ export class Factories {
     for (const b of this.built.values()) {
       const s = this.slot(b.def.id);
       const caps = this.caps(b.def);
-      for (let i = 0; i < Math.min(s.in, caps.in); i++) {
-        this.inSlot(b.def, i, p);
+      const nIn = pileShown(b.inPile, Math.min(s.in, caps.in), caps.in);
+      for (let i = 0; i < nIn; i++) {
+        pileSlot(b.inPile, i, p);
         items.push(b.def.input, p.x, p.y, p.z, 0, i * 1.1, 0, 1);
       }
-      for (let i = 0; i < Math.min(s.out, caps.out); i++) {
-        this.outSlot(b.def, i, p);
+      const nOut = pileShown(b.outPile, Math.min(s.out, caps.out), caps.out);
+      for (let i = 0; i < nOut; i++) {
+        pileSlot(b.outPile, i, p);
         items.push(b.def.output, p.x, p.y, p.z, 0, i * 0.7, 0, 1);
       }
       if (b.t >= 0) {

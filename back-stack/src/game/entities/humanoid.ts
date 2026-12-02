@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { MAT, merge, paint } from '../world/meshes';
 import { COLORS } from '../config';
+import { overLabels } from '../systems/pads';
 
 export interface HumanoidStyle {
   skin: number;
@@ -151,6 +152,7 @@ export class Humanoid {
       this.armR.add(tool);
       this.tool = tool;
     }
+    overLabels(this.root);
   }
 
   flash(): void {

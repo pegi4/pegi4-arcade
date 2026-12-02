@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PLAYER } from '../config';
 import { Humanoid, buildTractor } from './humanoid';
+import { overLabels } from '../systems/pads';
 import { Carrier } from '../systems/stack';
 
 export class Player {
@@ -56,6 +57,7 @@ export class Player {
     this.truck.add(bar);
     this.truck.visible = false;
     this.tractor.add(this.truck);
+    overLabels(this.root);
     scene.add(this.root);
     this.carrier = new Carrier(this.pos, PLAYER.baseCapacity, 1.08, 0.46);
     this.carrier.onCatch = () => {

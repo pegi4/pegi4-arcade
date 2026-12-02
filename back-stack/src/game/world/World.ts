@@ -24,7 +24,7 @@ import {
   treeGeometry,
   tuftGeometry,
 } from './meshes';
-import { BUILDINGS, RIVER, ZONES, ZONE_BY_ID, inRect, type ZoneId } from './layout';
+import { BUILDINGS, RIVER, ZONES, ZONE_BY_ID, hidesPad, inRect, onPadGround, type ZoneId } from './layout';
 
 interface Anim {
   obj: THREE.Object3D;
@@ -40,6 +40,8 @@ interface Anim {
 /** Depth and centre of the ground / river planes (z −112 … 88). */
 const GROUND_D = 200;
 const GROUND_Z = -12;
+
+const inTheWay = (x: number, z: number, h: number, r: number) => onPadGround(x, z) || hidesPad(x, z, h, r);
 
 export class World {
   group = new THREE.Group();
@@ -315,6 +317,8 @@ export class World {
         for (const zn of ZONES) if (inRect(zn.rect, px, pz, -0.6)) zone = zn.id;
         if (zone === 'camp' || zone === 'bridge') continue;
         const p: P = { x: px, z: pz, s: 0.85 + rnd() * 0.7, r: rnd() * 6, pine: rnd() < (pz > 12 || px > 22 ? 0.6 : 0.3), tint: 0.72 + rnd() * 0.3 };
+        // (drawn first, so the rest of the forest stays as it is)
+        if (hidesPad(p.x, p.z, 2.9 * p.s, (p.pine ? 0.75 : 1.05) * p.s)) continue;
         add(zone ?? `outer:${Math.floor(px / 22)}:${Math.floor(pz / 22)}`, p);
       }
     }
@@ -407,16 +411,20 @@ export class World {
     const v = new THREE.Vector3();
     const s = new THREE.Vector3();
     const stal = new THREE.InstancedMesh(new THREE.ConeGeometry(0.35, 1.6, 6).translate(0, 0.8, 0), new THREE.MeshLambertMaterial({ color: 0x8a80a8, flatShading: true }), Math.round((w * d) / 30));
-    for (let i = 0; i < stal.count; i++) {
+    let tall = 0;
+    const stals = stal.count;
+    for (let i = 0; i < stals; i++) {
       // keep them near the edges so paths stay clear
       const edge = rnd() < 0.5;
       v.set(edge ? (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.8 - rnd() * 2) : (rnd() - 0.5) * (w - 2), 0, edge ? (rnd() - 0.5) * (d - 2) : (rnd() < 0.5 ? -1 : 1) * (d / 2 - 0.8 - rnd() * 2));
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6);
       const sc = 0.6 + rnd() * 1.1;
       s.set(sc, sc * (0.8 + rnd() * 0.8), sc);
+      if (inTheWay(v.x + g.position.x, v.z + g.position.z, 1.6 * s.y, 0.35 * sc)) continue;
       m.compose(v, q, s);
-      stal.setMatrixAt(i, m);
+      stal.setMatrixAt(tall++, m);
     }
+    stal.count = tall;
     stal.castShadow = true;
     g.add(stal);
     const shardMat = new THREE.MeshLambertMaterial({ color: 0xb388ff, emissive: 0x4a1fa0, flatShading: true });
@@ -434,6 +442,9 @@ export class World {
 
   private scatter(g: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, n: number, w: number, d: number, rnd: () => number, minS: number, maxS: number, edgeBias = 0, shadow = true): void {
     const im = new THREE.InstancedMesh(geo, mat, n);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox!;
+    let shown = 0;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const v = new THREE.Vector3();
@@ -444,9 +455,12 @@ export class World {
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
       const sc = minS + rnd() * (maxS - minS);
       s.set(sc, sc * (0.8 + rnd() * 0.5), sc);
+      // nothing lies on a pad or in front of one
+      if (inTheWay(v.x + g.position.x, v.z + g.position.z, box.max.y * s.y, box.max.x * sc)) continue;
       m.compose(v, q, s);
-      im.setMatrixAt(i, m);
+      im.setMatrixAt(shown++, m);
     }
+    im.count = shown;
     im.castShadow = shadow;
     im.receiveShadow = true;
     g.add(im);
@@ -506,7 +520,7 @@ export class World {
       for (let k = 0; k < 10; k++) {
         x = (rnd() - 0.5) * (w - 2);
         z = (rnd() - 0.5) * (d - 2);
-        if (Math.hypot(x - cx, z - cz) > L.r + 2.2 && Math.hypot(x + g.position.x - 34, z + g.position.z - 14) > 4) break;
+        if (Math.hypot(x - cx, z - cz) > L.r + 2.2 && Math.hypot(x + g.position.x - 34, z + g.position.z - 14) > 4 && !inTheWay(x + g.position.x, z + g.position.z, 4, 1.4)) break;
       }
       const palm = new THREE.Group();
       const lean = (rnd() - 0.5) * 0.5;

@@ -76,21 +76,29 @@ export const windUniform = { value: 0 };
 export const occludeUniforms = {
   uPlayer: { value: new THREE.Vector3() },
   uCam: { value: new THREE.Vector3() },
+  /** Pads near the player (x, z, radius, strength): whatever stands in front of them dissolves too. */
+  uPads: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
 };
 
-/** Makes a lit material dissolve between the camera and the player (and adds the varying vOccWp: world position). */
+/**
+ * Makes a lit material dissolve where it stands between the camera and the player or a
+ * pad (and adds the varying vOccWp: world position). Screen-door, so it stays cheap and
+ * sort-free.
+ */
 export function addOcclusion(sh: THREE.WebGLProgramParametersWithUniforms): void {
   sh.uniforms.uPlayer = occludeUniforms.uPlayer;
   sh.uniforms.uCam = occludeUniforms.uCam;
+  sh.uniforms.uPads = occludeUniforms.uPads;
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vOccWp;')
     .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_INSTANCING\nvOccWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvOccWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 uPlayer;\nuniform vec3 uCam;\nvarying vec3 vOccWp;')
+    .replace('#include <common>', '#include <common>\nuniform vec3 uPlayer;\nuniform vec3 uCam;\nuniform vec4 uPads[4];\nvarying vec3 vOccWp;')
     .replace(
       '#include <clipping_planes_fragment>',
       `#include <clipping_planes_fragment>
       {
+        float gone = 0.0;
         vec3 seg = uCam - uPlayer;
         float segL = length(seg);
         vec3 dir = seg / segL;
@@ -98,13 +106,25 @@ export function addOcclusion(sh: THREE.WebGLProgramParametersWithUniforms): void
         if (t > 0.6 && t < segL) {
           float d = length(vOccWp - (uPlayer + dir * t));
           float r = 1.5 + t * 0.06;
-          if (d < r) {
-            // screen-door dissolve so it stays cheap & sort-free
-            vec2 g = floor(gl_FragCoord.xy);
-            float dither = fract(dot(g, vec2(0.5, 0.25)) + fract(g.y * 0.5) * 0.5);
-            float k = smoothstep(r, r * 0.55, d) * 0.8;
-            if (dither < k) discard;
+          if (d < r) gone = smoothstep(r, r * 0.55, d) * 0.8;
+        }
+        if (vOccWp.y > 0.45) {
+          // every line of sight to a pad is close to parallel to this one
+          for (int i = 0; i < 4; i++) {
+            vec4 pad = uPads[i];
+            if (pad.w <= 0.0) continue;
+            vec3 to = vOccWp - vec3(pad.x, 0.0, pad.y);
+            vec3 sight = normalize(uCam - vec3(pad.x, 0.0, pad.y));
+            float along = dot(to, sight);
+            if (along < 0.5) continue;
+            float off = length(to - sight * along);
+            gone = max(gone, smoothstep(pad.z, pad.z * 0.8, off) * pad.w);
           }
+        }
+        if (gone > 0.0) {
+          vec2 g = floor(gl_FragCoord.xy);
+          float dither = fract(dot(g, vec2(0.5, 0.25)) + fract(g.y * 0.5) * 0.5);
+          if (dither < gone) discard;
         }
       }`,
     );
@@ -138,6 +158,13 @@ export const MAT = {
         );
     };
     m.customProgramCacheKey = () => 'canopy-sway';
+    return m;
+  })(),
+  /** Buildings, walls, towers: like std, but they dissolve in front of the player and pads. */
+  fade: (() => {
+    const m = makeLambert();
+    m.onBeforeCompile = addOcclusion;
+    m.customProgramCacheKey = () => 'fade';
     return m;
   })(),
   basic: new THREE.MeshBasicMaterial({ vertexColors: true }),
@@ -423,7 +450,7 @@ export function fenceSegment(len: number): THREE.BufferGeometry {
 
 // ---- buildings ------------------------------------------------------------------
 
-function mesh(g: THREE.BufferGeometry, mat: THREE.Material = MAT.std, shadow = true): THREE.Mesh {
+function mesh(g: THREE.BufferGeometry, mat: THREE.Material = MAT.fade, shadow = true): THREE.Mesh {
   const m = new THREE.Mesh(g, mat);
   m.castShadow = shadow;
   m.receiveShadow = true;

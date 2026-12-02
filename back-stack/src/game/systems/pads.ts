@@ -7,10 +7,35 @@ import { CAMERA_YAW } from '../config';
 
 export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'relics' | 'horn' | 'facIn' | 'facOut' | 'spire';
 
+/** Draw order of the x-ray labels; people are drawn later, so they cover them. */
+const GHOST_ORDER = 3;
+const PEOPLE_ORDER = 6;
+
+/** Someone who walks around: never painted over by an x-ray label. */
+export function overLabels(o: THREE.Object3D): void {
+  o.traverse((c) => (c.renderOrder = PEOPLE_ORDER));
+}
+
+/** Blended but in the opaque pass (so draw order counts), and only where hidden. */
+function xray(opts: THREE.MeshBasicMaterialParameters, opacity: number): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    ...opts,
+    opacity,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    depthFunc: THREE.GreaterDepth,
+    depthWrite: false,
+    fog: false,
+  });
+}
+
 export interface PadLine {
   icon: IconKind;
   text: string;
   done?: boolean;
+  /** Just the text, on the whole width (with the icon above). */
+  wide?: boolean;
 }
 
 export class Pad {
@@ -32,6 +57,9 @@ export class Pad {
   private fill: THREE.Mesh;
   private prog: THREE.Mesh | null = null;
   private label: THREE.Mesh;
+  /** X-ray copy of the label, only drawn where something stands in front of it. */
+  readonly ghost = new THREE.Group();
+  private ghostMats: THREE.MeshBasicMaterial[];
   private tex: THREE.CanvasTexture;
   private canvas: HTMLCanvasElement;
   private sig = '';
@@ -91,6 +119,29 @@ export class Pad {
     this.label.position.set(0, 0.01, size * 0.12);
     this.label.renderOrder = 4;
     this.group.add(this.label);
+
+    // Drawn after the world but before anyone who walks on it (see overLabels): goods,
+    // buildings and trees in front never hide the label, people are never painted over.
+    const back = xray({ color: 0x14301a }, 0.42);
+    const text = xray({ map: this.tex }, 0.95);
+    this.ghostMats = [back, text];
+    const gb = new THREE.Mesh(this.fill.geometry, back);
+    gb.position.y = 0.012;
+    gb.renderOrder = GHOST_ORDER;
+    const gt = new THREE.Mesh(lg, text);
+    gt.position.copy(this.label.position);
+    gt.renderOrder = GHOST_ORDER + 1;
+    this.ghost.add(gb, gt);
+    this.ghost.visible = false;
+    this.group.add(this.ghost);
+  }
+
+  /** How strongly the label shows through what hides it (0: not at all). */
+  setGhost(k: number): void {
+    this.ghost.visible = k > 0.02;
+    if (!this.ghost.visible) return;
+    this.ghostMats[0].opacity = 0.42 * k;
+    this.ghostMats[1].opacity = 0.95 * k;
   }
 
   /** Redraw label only when its content signature changes. */
@@ -130,11 +181,12 @@ export class Pad {
       // long numbers shrink until they fit next to their icon
       let px = 48;
       ctx.font = font(px);
-      while (px > 30 && ctx.measureText(l.text).width > 180) ctx.font = font((px -= 2));
+      while (px > 24 && ctx.measureText(l.text).width > (l.wide ? W - 14 : 180)) ctx.font = font((px -= 2));
       const tw = ctx.measureText(l.text).width;
-      const total = 52 + 10 + tw;
-      const x0 = W / 2 - total / 2;
-      drawIcon(ctx, l.icon, x0 + 26, y, 56);
+      const total = l.wide ? tw : 52 + 10 + tw;
+      // (the text is centred at x0 + 62 + half its width)
+      const x0 = W / 2 - total / 2 - (l.wide ? 62 : 0);
+      if (!l.wide) drawIcon(ctx, l.icon, x0 + 26, y, 56);
       ctx.lineWidth = 8;
       ctx.strokeStyle = 'rgba(30,50,25,0.85)';
       ctx.strokeText(l.text, x0 + 62 + tw / 2, y + 2);

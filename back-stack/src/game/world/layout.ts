@@ -68,18 +68,20 @@ export interface UnlockDef {
   towerSlot?: number;
 }
 
+// Build pads stand where nothing between them and the camera (it looks from +x +z)
+// can hide them: see `hidesPad` below. A wall's repair pad is on its build pad.
 export const UNLOCKS: UnlockDef[] = [
   { id: 'north', label: 'North Woods', x: 0, z: -10.2, cost: { gold: 25 }, kind: 'zone' },
-  { id: 'tower0', label: 'Arrow Tower', x: -3, z: -9.2, cost: { log: 10, stone: 4 }, kind: 'tower', tower: 'arrow', towerSlot: 0, requires: 'north' },
+  { id: 'tower0', label: 'Arrow Tower', x: -5.2, z: -10.2, cost: { log: 10, stone: 4 }, kind: 'tower', tower: 'arrow', towerSlot: 0, requires: 'north' },
   { id: 'quarry', label: 'Bridge & Quarry', x: 10.2, z: 0, cost: { plank: 16, stone: 6 }, kind: 'zone', requires: 'north' },
   { id: 'tower1', label: 'Arrow Tower', x: 9.5, z: 3.2, cost: { log: 16, stone: 10 }, kind: 'tower', tower: 'arrow', towerSlot: 1, requires: 'quarry' },
   { id: 'west', label: 'West Grove', x: -10.2, z: 0, cost: { gold: 160 }, kind: 'zone', requires: 'quarry' },
   { id: 'tower2', label: 'Catapult', x: -9.4, z: 3.2, cost: { plank: 24, stone: 20 }, kind: 'tower', tower: 'catapult', towerSlot: 2, requires: 'west' },
   { id: 'south', label: 'Pine Ridge', x: 0, z: 10.2, cost: { gold: 450 }, kind: 'zone', requires: 'west' },
   { id: 'tower3', label: 'Catapult', x: 3.1, z: 9.3, cost: { plank: 36, stone: 30 }, kind: 'tower', tower: 'catapult', towerSlot: 3, requires: 'south' },
-  { id: 'wallN', label: 'North Wall', x: 2.6, z: -8.6, cost: { plank: 20, log: 15 }, kind: 'wall', requires: 'north' },
+  { id: 'wallN', label: 'North Wall', x: 1.9, z: -9.7, cost: { plank: 20, log: 15 }, kind: 'wall', requires: 'north' },
   { id: 'wallE', label: 'Bridge Gate', x: 8.9, z: -0.3, cost: { plank: 16, log: 10 }, kind: 'wall', requires: 'quarry' },
-  { id: 'wallW', label: 'West Wall', x: -9.4, z: -3.3, cost: { plank: 24, log: 15 }, kind: 'wall', requires: 'west' },
+  { id: 'wallW', label: 'West Wall', x: -9.2, z: -0.7, cost: { plank: 24, log: 15 }, kind: 'wall', requires: 'west' },
   { id: 'wallS', label: 'South Wall', x: -3.4, z: 9.7, cost: { plank: 28, log: 20 }, kind: 'wall', requires: 'south' },
   { id: 'mason', label: 'Stonemason', x: 29.5, z: -4.7, cost: { gold: 500, plank: 30, stone: 20 }, kind: 'building', requires: 'south' },
   { id: 'monument', label: 'Golden Statue', x: 0, z: 21.6, cost: { gold: 5000, brick: 60, plank: 80 }, kind: 'monument', requires: 'mason' },
@@ -122,11 +124,13 @@ export const UNLOCK_BY_ID = Object.fromEntries(UNLOCKS.map((u) => [u.id, u])) as
 export const BUILDINGS = {
   campfire: { x: 0, z: 0 },
   sawmill: { x: -6.5, z: -5.5 },
-  sawmillIn: { x: -3.6, z: -5.5 },
+  sawmillIn: { x: -2.5, z: -5.1 },
   sawmillOut: { x: -6.5, z: -2.5 },
   market: { x: 6, z: -6.2 },
   marketIn: { x: 6, z: -3.6 },
   coins: { x: 9.1, z: -3.6 },
+  /** The gold mound: beside the market, up-screen and to the right of its pad, with nothing behind it. */
+  coinPile: { x: 10, z: -7.4 },
   upgrade: { x: -6.2, z: 6.3 },
   upgradePad: { x: -3.7, z: 6.3 },
   hut: { x: 6.3, z: 6.6 },
@@ -203,12 +207,48 @@ export const STATIC_COLLIDERS: Array<[number, number, number]> = [
   [BUILDINGS.lagoon.x, BUILDINGS.lagoon.z, BUILDINGS.lagoon.r],
 ];
 
+/** Ammo pads that can't sit 2.3 m towards the camp centre (something would hide them there). */
+export const AMMO_PADS: Record<number, { x: number; z: number }> = {
+  0: { x: -2.2, z: -10.3 },
+  1: { x: 9.4, z: 5.9 },
+};
+
+/** Ammo pad of a tower: towards the camp centre unless it has its own spot. */
+export function ammoPad(slot: number, x: number, z: number): { x: number; z: number } {
+  const own = AMMO_PADS[slot];
+  if (own) return own;
+  const l = Math.hypot(x, z) || 1;
+  return { x: x - (x / l) * 2.3, z: z - (z / l) * 2.3 };
+}
+
+/**
+ * Where pads used to be. The seeded node layout was drawn around these spots, so
+ * they stay what it is drawn around: every tree that does not have to move (see
+ * `hidesPad`) is where it always was.
+ */
+const SEEDED: Record<string, { x: number; z: number }> = {
+  sawmillIn: { x: -3.6, z: -5.5 },
+  tower0: { x: -3, z: -9.2 },
+  wallN: { x: 2.6, z: -8.6 },
+  wallW: { x: -9.4, z: -3.3 },
+};
+
 /** Points where trees / rocks must never spawn (x, z, r). */
 export function exclusionCircles(): Array<[number, number, number]> {
-  const out: Array<[number, number, number]> = [
+  const out = buildGround();
+  for (const u of UNLOCKS) {
+    const at = SEEDED[u.id] ?? u;
+    out.push([at.x, at.z, u.kind === 'tower' ? 2.8 : 2.2]);
+  }
+  return out;
+}
+
+/** The part of it that is buildings, ways and gates. */
+export function buildGround(): Array<[number, number, number]> {
+  return [
     [0, 0, 5],
     [BUILDINGS.sawmill.x, BUILDINGS.sawmill.z, 4.6],
-    [BUILDINGS.sawmillIn.x, BUILDINGS.sawmillIn.z, 2],
+    [SEEDED.sawmillIn.x, SEEDED.sawmillIn.z, 2],
     [BUILDINGS.sawmillOut.x, BUILDINGS.sawmillOut.z, 2],
     [BUILDINGS.market.x, BUILDINGS.market.z, 4],
     [BUILDINGS.marketIn.x, BUILDINGS.marketIn.z, 2],
@@ -244,8 +284,50 @@ export function exclusionCircles(): Array<[number, number, number]> {
     [BUILDINGS.runeforge.x, BUILDINGS.runeforge.z + 2, 6],
     [BUILDINGS.starShop.x, BUILDINGS.starShop.z, 1.8],
   ];
-  for (const u of UNLOCKS) out.push([u.x, u.z, u.kind === 'tower' ? 2.8 : 2.2]);
-  return out;
+}
+
+// ---- Clear view ------------------------------------------------------------
+
+/** Every spot a pad can be at. */
+export const PAD_SPOTS: ReadonlyArray<{ x: number; z: number }> = (() => {
+  const B = BUILDINGS;
+  return [
+    B.sawmillIn, B.sawmillOut, B.marketIn, B.coins, B.upgradePad, B.masonIn, B.masonOut, B.prestige, B.jewelerIn, B.jewelerOut, B.smelterIn, B.smelterOut,
+    B.runeforgeIn, B.runeforgeOut, B.wheel, B.starShop, B.relics, B.horn, B.spirePad,
+    ...UNLOCKS,
+    ...UNLOCKS.filter((u) => u.kind === 'tower').map((u) => ammoPad(u.towerSlot!, u.x, u.z)),
+  ].map(({ x, z }) => ({ x, z }));
+})();
+
+/** Spots nothing may grow on: pads, piles and the gold mound with elbow room (x, z, r). */
+const NO_GROW: ReadonlyArray<readonly [number, number, number]> = [
+  ...PAD_SPOTS.map((p) => [p.x, p.z, 1.9] as const),
+  ...UNLOCKS.filter((u) => u.kind === 'tower').map((u) => [u.x, u.z, 2.5] as const),
+  [-3.1, -7.6, 2],
+  [-9.6, -3.6, 2],
+  [BUILDINGS.coinPile.x, BUILDINGS.coinPile.z, 2.8],
+];
+
+/**
+ * Something `height` tall and `radius` wide at (x, z) would hide a pad: the camera
+ * looks down at 52 degrees from +x +z, so it covers the ground up to 0.78 x height
+ * behind it.
+ */
+export function hidesPad(x: number, z: number, height: number, radius: number): boolean {
+  for (const p of PAD_SPOTS) {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    const along = (dx + dz) * Math.SQRT1_2;
+    if (along < -0.5 || along > 0.8 + height * 0.78 + radius) continue;
+    if (Math.abs(dx - dz) * Math.SQRT1_2 < 1.15 + radius) return true;
+  }
+  return false;
+}
+
+/** On a pad, a pile or the gold mound. */
+export function onPadGround(x: number, z: number): boolean {
+  for (const [px, pz, r] of NO_GROW) if ((x - px) ** 2 + (z - pz) ** 2 < r * r) return true;
+  return false;
 }
 
 // ---- Navigation -----------------------------------------------------------

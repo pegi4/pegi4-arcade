@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CLAM, CRYSTAL, FISH, OBSIDIAN, ORE, ROCK, TREE, type CarryType } from '../config';
 import { MAT, clamGeometry, crystalGeometry, fishspotGeometry, obsidianGeometry, oreGeometry, rockGeometry, stumpGeometry, treeGeometry, type TreeKind } from '../world/meshes';
-import { BUILDINGS, ZONES, exclusionCircles, inRect, type ZoneId } from '../world/layout';
+import { BUILDINGS, SPIRE_CLEAR, ZONES, ZONE_BY_ID, buildGround, exclusionCircles, hidesPad, inRect, onPadGround, type ZoneId } from '../world/layout';
 import { clamp, easeIn, easeOutBack, easeOutElastic, mulberry32 } from '../util';
 
 export type NodeKind = TreeKind | 'rock' | 'crystal' | 'ore' | 'obsidian' | 'clam' | 'fishspot';
@@ -111,6 +111,26 @@ const OBSIDIAN_MAT = (() => {
   return m;
 })();
 
+/** Height and radius of a standing node. */
+function bulk(n: ResNode): [number, number] {
+  const s = n.size;
+  switch (n.kind) {
+    case 'round':
+      return [2.75 * s, 1.05 * s];
+    case 'roundBig':
+      return [3.6 * s, 1.4 * s];
+    case 'pine':
+      return [2.9 * s, 0.7 * s];
+    case 'pineBig':
+      return [3.8 * s, 0.95 * s];
+    case 'crystal':
+    case 'obsidian':
+      return [1.9 * s, 0.6 * s];
+    default:
+      return [1.2 * s, 0.75 * s];
+  }
+}
+
 export class Nodes {
   list: ResNode[] = [];
   private meshes = new Map<NodeKind, THREE.InstancedMesh>();
@@ -185,6 +205,7 @@ export class Nodes {
         }
       }
     }
+    this.clearPads();
     for (const n of this.list) {
       n.index = counts.get(n.kind) ?? 0;
       counts.set(n.kind, n.index + 1);
@@ -209,6 +230,44 @@ export class Nodes {
     this.stumps.count = 0;
     scene.add(this.stumps);
     for (const n of this.list) n.dirty = true;
+  }
+
+  /** Nodes that stand on a pad or would hide one move to the nearest free spot of their region. */
+  private clearPads(): void {
+    const excl = buildGround();
+    for (const n of this.list) {
+      if (n.kind === 'fishspot') continue;
+      const [h, r] = bulk(n);
+      const bad = (x: number, z: number) => onPadGround(x, z) || hidesPad(x, z, h, r);
+      if (!bad(n.x, n.z)) continue;
+      const rect = ZONE_BY_ID[n.zone].rect;
+      const free = (x: number, z: number, gap: number, margin: number, heart: number) =>
+        inRect(rect, x, z, margin) &&
+        !bad(x, z) &&
+        // the heart of the camp and its ways stay open
+        !(n.zone === 'camp' && (Math.min(Math.abs(x), Math.abs(z)) < 1.7 || Math.hypot(x, z) < heart)) &&
+        !excl.some(([ex, ez, er]) => (ex - x) ** 2 + (ez - z) ** 2 < er * er) &&
+        !SPIRE_CLEAR.some(([ex, ez, er]) => (ex - x) ** 2 + (ez - z) ** 2 < er * er) &&
+        !this.list.some((o) => o !== n && o.zone === n.zone && (o.x - x) ** 2 + (o.z - z) ** 2 < gap * gap);
+      // with the usual room around it, else squeezed in (the camp is crowded)
+      for (const [gap, margin, heart] of [[isMineral(n.kind) ? 2.4 : 1.75, 1.4, 5], [1.3, 0.9, 5]]) {
+        if (!bad(n.x, n.z)) break;
+        search: for (let ring = 0.6; ring < 26; ring += 0.6) {
+          const steps = Math.ceil(ring * 6);
+          for (let i = 0; i < steps; i++) {
+            const a = n.yaw + (i / steps) * Math.PI * 2;
+            const x = n.x + Math.cos(a) * ring;
+            const z = n.z + Math.sin(a) * ring;
+            if (!free(x, z, gap, margin, heart)) continue;
+            n.x = x;
+            n.z = z;
+            break search;
+          }
+        }
+      }
+      // no room left for it
+      if (bad(n.x, n.z)) n.blocked = true;
+    }
   }
 
   private make(id: number, kind: NodeKind, x: number, z: number, zone: ZoneId, rnd: () => number): ResNode {

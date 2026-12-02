@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BOSS, DRAGON, ITEM_HEIGHT, KILL_COINS, TOWER, waveChest, type CarryType, type TowerKind } from '../config';
 import { COIN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 import { Humanoid } from '../entities/humanoid';
-import { BUILDINGS, ZONES, findPath } from '../world/layout';
+import { BUILDINGS, ZONES, ammoPad, findPath } from '../world/layout';
 import { buildTower } from '../world/meshes';
 import type { Wall } from './walls';
 import type { Game } from '../Game';
@@ -108,7 +108,7 @@ const RAID_SPOT: Record<RaidKind, { x: number; z: number }> = {
   sawOut: approach(SAW_OUT_PILE.x, SAW_OUT_PILE.z),
   sawIn: approach(SAW_IN_PILE.x, SAW_IN_PILE.z, 1.6),
   market: { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z - 0.4 },
-  coins: approach(COIN_PILE.x, COIN_PILE.z, 1.1),
+  coins: approach(COIN_PILE.x, COIN_PILE.z, 2.6),
   masonOut: { x: MASON_OUT_PILE.x, z: MASON_OUT_PILE.z + 1.6 },
   fire: { x: BUILDINGS.campfire.x, z: BUILDINGS.campfire.z },
 };
@@ -266,10 +266,7 @@ export class Combat {
     built.group.position.set(x, 0, z);
     built.group.rotation.y = Math.atan2(-x, -z);
     this.g.scene.add(built.group);
-    // ammo pad sits towards the camp centre
-    const l = Math.hypot(x, z) || 1;
-    const padX = x - (x / l) * 2.3;
-    const padZ = z - (z / l) * 2.3;
+    const { x: padX, z: padZ } = ammoPad(slot, x, z);
     const t: Tower = { slot, kind, group: built.group, head: built.head, arm: built.arm, x, z, cooldown: 0, fireAnim: 0, padX, padZ };
     this.towers.push(t);
     this.g.addCollider(x, z, kind === 'arrow' ? 1.0 : 1.1);

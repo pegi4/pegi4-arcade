@@ -159,7 +159,7 @@ export class Walls {
         lp.push(paint(T(new THREE.BoxGeometry(leaf, 0.14, 0.18), 0.12 + leaf / 2, 0.5), COLORS.woodDark, 0.05, seed));
         lp.push(paint(T(new THREE.BoxGeometry(leaf, 0.14, 0.18), 0.12 + leaf / 2, 1.45), COLORS.woodDark, 0.05, seed));
         if (stone) lp.push(paint(T(new THREE.BoxGeometry(leaf, 0.08, 0.2), 0.12 + leaf / 2, 0.98), 0x5a6270, 0.05, seed));
-        const m = new THREE.Mesh(merge(lp), MAT.std);
+        const m = new THREE.Mesh(merge(lp), MAT.fade);
         m.castShadow = true;
         pivot.add(m);
         // closed: leaf points along the wall towards the gap centre
@@ -175,7 +175,7 @@ export class Walls {
         w.doors.push({ pivot, closed, open, cur: 0, cx, cz });
       }
     }
-    const mesh = new THREE.Mesh(merge(parts), MAT.std);
+    const mesh = new THREE.Mesh(merge(parts), MAT.fade);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     w.group.add(mesh);
