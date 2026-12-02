@@ -227,6 +227,8 @@ export function buildingCaps(u: Record<UpgradeId, number>) {
     sawTime: SAWMILL.processTime * Math.pow(0.84, u.sawmill),
     market: MARKET.stockCap + u.market * 25,
     serve: MARKET.serveTime * Math.pow(0.85, u.market),
+    /** Seconds between two customers: shorter once serving is faster than they can walk up. */
+    buyerGap: 0.75 * Math.pow(0.93, Math.max(0, u.market - 20)),
     queue: Math.min(10, MARKET.maxQueue + Math.ceil(u.market / 2)),
     masonIn: MASON.inputCap + u.mason * 20,
     masonOut: MASON.outputCap + u.mason * 20,

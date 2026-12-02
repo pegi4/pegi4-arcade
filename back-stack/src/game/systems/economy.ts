@@ -5,6 +5,7 @@ import { BUILDINGS, CUSTOMER_PATH } from '../world/layout';
 import { Humanoid } from '../entities/humanoid';
 import type { Game } from '../Game';
 import { damp } from '../util';
+import { runCraft, splitFlyers, withOverdrive } from './craft';
 
 interface Customer {
   rig: Humanoid;
@@ -112,85 +113,71 @@ export class Economy {
     return out.set(COIN_PILE.x + Math.cos(a) * 0.34 * (col ? 1 : 0), 0.04 + layer * 0.05, COIN_PILE.z + Math.sin(a) * 0.34 * (col ? 1 : 0));
   }
 
-  /** One finished item flies to its pile; Overdrive may send a second one along. */
-  private craft(id: OverdriveId, type: CarryType, key: 'sawOut' | 'masonOut' | 'jewelOut', from: THREE.Vector3, dur: number, arc: number): void {
+  /** Finished items fly to their pile; Overdrive may send extra ones along. */
+  private finish(id: OverdriveId, type: CarryType, key: 'sawOut' | 'masonOut' | 'jewelOut', done: number, from: THREE.Vector3, dur: number, arc: number): void {
     const g = this.g;
     const s = g.save;
-    const n = Math.random() < g.overdrive(id) ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      const at = s[key] + g.pend[key];
+    const n = withOverdrive(done, g.overdrive(id));
+    splitFlyers(n, (share, i) => {
+      const at = s[key] + g.pend[key] + share - 1;
       const dest = new THREE.Vector3();
       if (key === 'sawOut') this.plankPileSlot(at, dest);
       else if (key === 'masonOut') this.brickPileSlot(at, dest);
       else this.gemPileSlot(at, dest);
-      g.pend[key]++;
+      g.pend[key] += share;
       g.flyers.launch(type, from, () => dest, () => {
-        g.pend[key]--;
-        s[key]++;
+        g.pend[key] -= share;
+        s[key] += share;
         g.sfx.drop();
       }, dur + i * 0.12, arc + i * 0.5);
-    }
-    if (n > 1) g.feel.overdrive(from);
+    });
+    if (n > done) g.feel.overdrive(from);
   }
 
   update(dt: number, time: number): void {
     const s = this.g.save;
     // --- sawmill
-    if (this.sawT < 0 && s.sawIn > 0 && s.sawOut + this.g.pend.sawOut < this.g.caps.sawOut) {
-      s.sawIn--;
-      this.sawT = 0;
-    }
-    if (this.sawT >= 0) {
-      this.sawT += dt / this.g.caps.sawTime;
+    const saw = runCraft(this.sawT, dt / this.g.caps.sawTime, s.sawIn, this.g.caps.sawOut - s.sawOut - this.g.pend.sawOut);
+    this.sawT = saw.t;
+    s.sawIn -= saw.used;
+    if (saw.t >= 0 || saw.done) {
       this.bladeSpin = Math.min(1, this.bladeSpin + dt * 4);
       if (this.sawT > 0.45 && this.sawT < 0.9 && Math.random() < dt * 30) {
         this.g.world.sawmill.blade.getWorldPosition(this.tmp);
         this.g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 2, color: [0xf0c98e, 0xe8b877], speed: 2.5, up: 2.5, size: 0.07, life: 0.5 });
       }
-      if (this.sawT >= 1) {
-        this.sawT = -1;
+      if (saw.done) {
         this.g.world.sawmill.blade.getWorldPosition(this.tmp2);
-        this.craft('sawmill', 'plank', 'sawOut', this.tmp2, 0.35, 0.8);
+        this.finish('sawmill', 'plank', 'sawOut', saw.done, this.tmp2, 0.35, 0.8);
       }
     } else this.bladeSpin = Math.max(0, this.bladeSpin - dt * 1.5);
     this.g.world.sawmill.blade.rotation.z -= dt * 30 * this.bladeSpin;
 
     // --- stonemason
     if (this.g.world.mason) {
-      const pendOut = this.g.pend.masonOut;
-      if (this.masonT < 0 && s.masonIn > 0 && s.masonOut + pendOut < this.g.caps.masonOut) {
-        s.masonIn--;
-        this.masonT = 0;
-      }
-      if (this.masonT >= 0) {
-        this.masonT += dt / this.g.caps.masonTime;
+      const mason = runCraft(this.masonT, dt / this.g.caps.masonTime, s.masonIn, this.g.caps.masonOut - s.masonOut - this.g.pend.masonOut);
+      this.masonT = mason.t;
+      s.masonIn -= mason.used;
+      if (mason.t >= 0 || mason.done) {
         this.g.world.masonWork = 1;
         if (Math.random() < dt * 14) {
           this.g.particles.burst(MASON_BENCH.x, MASON_BENCH.y, MASON_BENCH.z, { count: 2, color: [0xd6dde4, 0x9aa3ad, 0xffffff], speed: 2.2, up: 2.5, size: 0.07, life: 0.45 });
         }
-        if (this.masonT >= 1) {
-          this.masonT = -1;
-          this.craft('mason', 'brick', 'masonOut', MASON_BENCH, 0.4, 0.9);
-        }
+        if (mason.done) this.finish('mason', 'brick', 'masonOut', mason.done, MASON_BENCH, 0.4, 0.9);
       } else this.g.world.masonWork = 0;
     }
 
     // --- jeweler
     if (this.g.world.jeweler) {
-      if (this.jewelT < 0 && s.jewelIn > 0 && s.jewelOut + this.g.pend.jewelOut < this.g.caps.jewelOut) {
-        s.jewelIn--;
-        this.jewelT = 0;
-      }
-      if (this.jewelT >= 0) {
-        this.jewelT += dt / this.g.caps.jewelTime;
+      const jewel = runCraft(this.jewelT, dt / this.g.caps.jewelTime, s.jewelIn, this.g.caps.jewelOut - s.jewelOut - this.g.pend.jewelOut);
+      this.jewelT = jewel.t;
+      s.jewelIn -= jewel.used;
+      if (jewel.t >= 0 || jewel.done) {
         this.g.world.jewelWork = 1;
         if (Math.random() < dt * 10) {
           this.g.particles.burst(JEWEL_BENCH.x, JEWEL_BENCH.y, JEWEL_BENCH.z, { count: 2, color: [0xb388ff, 0xff4fd8, 0xffffff], speed: 2, up: 2.6, size: 0.07, life: 0.5 });
         }
-        if (this.jewelT >= 1) {
-          this.jewelT = -1;
-          this.craft('jeweler', 'gem', 'jewelOut', JEWEL_BENCH, 0.45, 0.9);
-        }
+        if (jewel.done) this.finish('jeweler', 'gem', 'jewelOut', jewel.done, JEWEL_BENCH, 0.45, 0.9);
       } else this.g.world.jewelWork = 0;
     }
 
@@ -199,7 +186,7 @@ export class Economy {
     let queueing = 0;
     for (const c of this.customers) if (c.state !== 'leave') queueing++;
     if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < this.g.caps.queue) {
-      this.spawnT = 0.75;
+      this.spawnT = this.g.caps.buyerGap;
       this.spawnCustomer();
     }
     // assign queue slots in order
@@ -239,8 +226,9 @@ export class Economy {
       // front customer gets served
       if (c.state === 'queue' && c.slot === 0 && d < 0.3) {
         c.serveT -= dt;
-        if (c.serveT <= 0 && s.marketStock.length > 0) {
-          c.serveT = this.g.caps.serve;
+        // as many items as the time allows (never owed time while the shelves are empty)
+        while (c.serveT <= 0 && s.marketStock.length > 0 && c.got < c.wants) {
+          c.serveT += this.g.caps.serve;
           const t = s.marketStock.pop()!;
           this.stockSlot(s.marketStock.length, this.tmp);
           const from = this.tmp.clone();
@@ -252,8 +240,9 @@ export class Economy {
             c.rig.squash = 1;
             this.payCoins(c.pos, this.g.priceOf(t));
           }, 0.3, 0.8);
-          if (c.got >= c.wants) c.state = 'leave';
         }
+        if (c.got >= c.wants) c.state = 'leave';
+        else if (c.serveT < 0) c.serveT = 0;
       }
       c.rig.root.position.copy(c.pos);
       c.rig.root.rotation.y = c.yaw;

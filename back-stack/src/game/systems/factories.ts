@@ -8,6 +8,7 @@ import { BUILDINGS } from '../world/layout';
 import { buildRuneforge, buildSmelter, type FactoryMesh } from '../world/meshes';
 import type { Carrier } from './stack';
 import type { Game } from '../Game';
+import { runCraft, splitFlyers, withOverdrive } from './craft';
 
 export type FactoryId = 'smelter' | 'runeforge';
 
@@ -176,35 +177,32 @@ export class Factories {
     for (const b of this.built.values()) {
       const s = this.slot(b.def.id);
       const caps = this.caps(b.def);
-      if (b.t < 0 && s.in > 0 && s.out + b.pendOut < caps.out) {
-        s.in--;
-        b.t = 0;
-      }
+      const c = runCraft(b.t, dt / caps.time, s.in, caps.out - s.out - b.pendOut);
+      const done = c.done;
+      b.t = c.t;
+      s.in -= c.used;
       let work = 0;
-      if (b.t >= 0) {
+      if (b.t >= 0 || done) {
         work = 1;
-        b.t += dt / caps.time;
         if (Math.random() < dt * 10) {
           this.benchWorld(b, this.tmp);
           this.g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 2, color: b.def.sparks, speed: 2.2, up: 2.6, size: 0.07, life: 0.5 });
         }
-        if (b.t >= 1) {
-          b.t = -1;
+        if (done) {
           const from = this.benchWorld(b, this.tmp);
-          // Overdrive: sometimes two come out
-          const n = Math.random() < this.g.overdrive(b.def.id) ? 2 : 1;
-          for (let i = 0; i < n; i++) {
-            const dest = this.outSlot(b.def, s.out + b.pendOut, new THREE.Vector3());
-            b.pendOut++;
+          const n = withOverdrive(done, this.g.overdrive(b.def.id));
+          splitFlyers(n, (share, i) => {
+            const dest = this.outSlot(b.def, s.out + b.pendOut + share - 1, new THREE.Vector3());
+            b.pendOut += share;
             this.g.flyers.launch(b.def.output, from, () => dest, () => {
-              b.pendOut--;
-              s.out++;
-              if (b.def.output === 'goldbar') this.g.save.stats.bars++;
-              else if (b.def.output === 'rune') this.g.save.stats.runes++;
+              b.pendOut -= share;
+              s.out += share;
+              if (b.def.output === 'goldbar') this.g.save.stats.bars += share;
+              else if (b.def.output === 'rune') this.g.save.stats.runes += share;
               this.g.sfx.drop();
             }, 0.45 + i * 0.12, 0.9 + i * 0.5);
-          }
-          if (n > 1) this.g.feel.overdrive(from);
+          });
+          if (n > done) this.g.feel.overdrive(from);
         }
       }
       b.mesh.update(work, time);
