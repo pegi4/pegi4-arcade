@@ -250,6 +250,7 @@ function Trophies({ list, game }: { list: NonNullable<HudState['achievements']>;
         <p className="shop-avail">
           {done} / {list.length}
         </p>
+        <p className="modal-foot">Yours forever once earned. “In one season” counts start over with each New Season.</p>
         <div className="ach-list">
           {sorted.map((a) => (
             <div key={a.id} className={`ach ${a.done ? 'done' : ''}`}>
