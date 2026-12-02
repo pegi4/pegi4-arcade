@@ -5,10 +5,12 @@ import { iconUrl, type IconKind } from '../fx/icons';
 import { fmt } from '../util';
 import { Kingdom } from './Kingdom';
 import { LuckyWheel } from './LuckyWheel';
+import { NewSeason } from './NewSeason';
 import { RegionLine } from './Regions';
 import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
 import { SpireCard } from './Spire';
+import { StarShop } from './StarShop';
 import { SiegeBar, SiegeEnd } from './War';
 
 function useHud(store: HudStore): HudState {
@@ -333,52 +335,6 @@ function Advisor({ adv, game }: { adv: NonNullable<HudState['advisor']>; game: G
   );
 }
 
-function StarShop({ shop, game }: { shop: NonNullable<HudState['shop']>; game: Game }) {
-  return (
-    <div className="modal-bg" data-ui onClick={() => game.closeShop()}>
-      <div className="modal shop" onClick={(e) => e.stopPropagation()}>
-        <h3>Star Shop</h3>
-        <p className="shop-avail">
-          <img src={iconUrl('star', 48)} alt="" /> {shop.avail} to spend
-        </p>
-        <p className="modal-foot">Perks last forever, through every New Season. Spending stars keeps their gold & speed bonus.</p>
-        <div className="perks">
-          {shop.perks.map((p) => {
-            const maxed = p.level >= p.max;
-            const afford = shop.avail >= p.cost;
-            return (
-              <button key={p.id} className={`perk ${maxed ? 'maxed' : afford ? 'afford' : 'poor'}`} disabled={maxed} onClick={() => game.buyPerk(p.id)}>
-                <span className="perk-ico">{p.icon}</span>
-                <span className="perk-body">
-                  <b>
-                    {p.label} <i>
-                      {p.level}/{p.max}
-                    </i>
-                  </b>
-                  <small>{p.desc}</small>
-                </span>
-                <span className="perk-cost">
-                  {maxed ? (
-                    'MAX'
-                  ) : (
-                    <>
-                      <img src={iconUrl('star', 32)} alt="" />
-                      {p.cost}
-                    </>
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <button className="btn" onClick={() => game.closeShop()}>
-          Close
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const s = useHud(store);
   const [menu, setMenu] = useState(false);
@@ -439,7 +395,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         {s.stars > 0 && (
           <div className="stars-pill" title="Stars: permanent bonuses">
             <img src={iconUrl('star', 40)} alt="" />
-            {s.stars}
+            {fmt(s.stars)}
           </div>
         )}
         {s.region && !splash && <RegionLine r={s.region} />}
@@ -519,10 +475,15 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
               {s.stars > 0 && (
                 <>
                   {' · '}
-                  <img src={iconUrl('star', 40)} alt="" /> {s.stars} stars (+{s.stars * 25}% gold)
+                  <img src={iconUrl('star', 40)} alt="" /> {fmt(s.stars)} stars (+{fmt(s.starPct)}% gold)
                 </>
               )}
             </p>
+            {s.vows && (
+              <p className="modal-stats">
+                {s.vows.icons} {s.vows.labels}: stars x{s.vows.mul.toFixed(2)}
+              </p>
+            )}
             <button
               className="btn"
               onClick={() => {
@@ -548,33 +509,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         </div>
       )}
 
-      {prestige && !splash && !menu && (
-        <div className="modal-bg" data-ui onClick={() => game.dismissPrestige()}>
-          <div className="modal prestige" onClick={(e) => e.stopPropagation()}>
-            <img className="prestige-star" src={iconUrl('star', 128)} alt="" />
-            <h3>New Season</h3>
-            <p className="prestige-gain">
-              +{prestige.gain} <img src={iconUrl('star', 40)} alt="" /> → {prestige.total} stars
-            </p>
-            <p className="prestige-txt">
-              You earned <b>{fmt(prestige.earned)}</b> gold this season. Your camp, upgrades and buildings reset, but stars are forever.
-            </p>
-            <ul className="prestige-perks">
-              <li className="perk-head">Every star gives you</li>
-              <li>+25% gold from every sale</li>
-              <li>+4% move speed (up to +40%)</li>
-              <li>+60 starting gold</li>
-            </ul>
-            <p className="modal-foot">🌋 Starting a season unleashes the ELDER DRAGON on your town. Slay it for bonus stars!</p>
-            <button className="btn primary" onClick={() => game.prestige()}>
-              Start New Season
-            </button>
-            <button className="btn" onClick={() => game.dismissPrestige()}>
-              Not yet
-            </button>
-          </div>
-        </div>
-      )}
+      {prestige && !splash && !menu && <NewSeason p={prestige} game={game} />}
 
       {trophies && !splash && !menu && <Trophies list={trophies} game={game} />}
       {advisor && !splash && !menu && <Advisor adv={advisor} game={game} />}
@@ -583,7 +518,8 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {s.dragon && (
         <div className={`dragon-bar ${s.dragon.elder ? 'elder' : ''}`}>
-          <span>{s.dragon.elder ? `🌋 ELDER DRAGON ${s.dragon.secs ?? ''}s` : '🐉 DRAGON'}</span>
+          <span>{s.dragon.elder ? `🌋 ELDER${s.dragon.tier ? ` ${s.dragon.tier}` : ' DRAGON'} · ${s.dragon.secs ?? ''}s` : '🐉 DRAGON'}
+            {!!s.dragon.roar && <b className="roar"> HIT x{s.dragon.roar}!</b>}</span>
           <div className="dragon-track">
             <div className="dragon-fill" style={{ transform: `scaleX(${Math.max(0, s.dragon.hp / s.dragon.max)})` }} />
           </div>

@@ -40,6 +40,10 @@ export function nodeLabel(k: NodeKind): { name: string; verb: string } {
 export function respawnOf(k: NodeKind): number {
   return !isMineral(k) ? TREE.respawn : k === 'crystal' ? CRYSTAL.respawn : k === 'ore' ? ORE.respawn : k === 'obsidian' ? OBSIDIAN.respawn : k === 'clam' ? CLAM.respawn : k === 'fishspot' ? FISH.respawn : ROCK.respawn;
 }
+/** A felled node grows back in `secs`; the shortest wait wins. */
+export function quicken(n: ResNode, secs: number): void {
+  n.quick = n.quick ? Math.min(n.quick, secs) : secs;
+}
 /** All respawn bonuses together never go below this. */
 const RESPAWN_FLOOR = 0.5;
 /** Chance that a node grows back golden. */
@@ -72,8 +76,8 @@ export interface ResNode {
   delay: number;
   /** Rare jackpot node: tinted gold, sparkles, pays out big. */
   golden: boolean;
-  /** Seismic Pick: this one regrows almost at once. */
-  quick: boolean;
+  /** This one regrows in so many seconds (0 = as usual). */
+  quick: number;
   /** Ancient Node (Region Renown): what it goes back to once it has been felled. */
   ancient: { hp: number; size: number; radius: number } | null;
   /** Seconds since it turned golden (it fades back after a while). */
@@ -219,7 +223,7 @@ export class Nodes {
       claimedBy: -1,
       radius: kind === 'fishspot' ? 0.5 : kind === 'clam' ? 0.6 : crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: kind === 'clam' ? 1 : crystal ? 2 : isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: false, ancient: null, blocked: false,
+      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: 0, ancient: null, blocked: false,
     };
   }
 
@@ -255,7 +259,8 @@ export class Nodes {
     n.t = 0;
     n.delay = 0;
     n.claimedBy = -1;
-    n.golden = n.quick = false;
+    n.golden = false;
+    n.quick = 0;
     n.dirty = true;
   }
 
@@ -345,8 +350,8 @@ export class Nodes {
           break;
         case 'stump':
           n.t += dt;
-          if (n.t >= (n.quick ? 1 : respawnOf(n.kind) * Math.max(RESPAWN_FLOOR, this.respawnMul(n)))) {
-            n.quick = false;
+          if (n.t >= (n.quick || respawnOf(n.kind) * Math.max(RESPAWN_FLOOR, this.respawnMul(n)))) {
+            n.quick = 0;
             n.state = 'growing';
             n.golden = Math.random() < GOLDEN_REGROW * this.goldenMul(n);
             n.goldenAge = 0;

@@ -2,12 +2,15 @@
 // A fixed early/mid-game sequence, then an endless rotation that keeps
 // scaling so there is always something to chase.
 import type { SaveData } from './state';
+import type { VowId } from './vows';
 
 export interface GoalDef {
   text: string;
   need: number;
   reward: number;
   metric: (s: SaveData) => number;
+  /** This vow makes it impossible: skipped. */
+  vow?: VowId;
 }
 
 const done = (id: string) => (s: SaveData) => (s.unlocks[id]?.done ? 1 : 0);
@@ -24,12 +27,12 @@ const FIXED: GoalDef[] = [
   { text: 'Survive wave 4', need: 4, reward: 250, metric: (s) => s.wave },
   { text: 'Unlock the West Grove', need: 1, reward: 300, metric: done('west') },
   { text: 'Unlock Pine Ridge', need: 1, reward: 400, metric: done('south') },
-  { text: 'Build all 4 towers', need: 4, reward: 500, metric: towers },
+  { text: 'Build all 4 towers', need: 4, reward: 500, metric: towers, vow: 'noTowers' },
   { text: 'Build 2 camp walls', need: 2, reward: 500, metric: (s) => ['wallN', 'wallE', 'wallW', 'wallS'].filter((w) => s.unlocks[w]?.done).length },
   { text: 'Build the Stonemason', need: 1, reward: 600, metric: done('mason') },
   { text: 'Sell 40 bricks', need: 40, reward: 900, metric: (s) => s.stats.bricks },
   { text: 'Earn 10,000 gold', need: 10000, reward: 1000, metric: (s) => s.stats.earned },
-  { text: 'Hire 2 miners', need: 2, reward: 1200, metric: miners },
+  { text: 'Hire 2 miners', need: 2, reward: 1200, metric: miners, vow: 'thin' },
   { text: 'Defeat the Goblin King', need: 1, reward: 1500, metric: (s) => s.stats.bosses },
   { text: 'Build the Golden Statue', need: 1, reward: 3000, metric: done('monument') },
   // Frontier update

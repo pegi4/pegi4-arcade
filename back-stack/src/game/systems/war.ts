@@ -45,7 +45,7 @@ export class War {
   }
 
   get maxRush(): number {
-    return CALL.maxRush;
+    return CALL.maxRush + this.g.atlas.rush;
   }
 
   /** CALL: the next wave comes now; calling early builds Rush. */
@@ -79,9 +79,9 @@ export class War {
   /** A wave ended: what it pays (dust goes into the save here) and what it does to the Rush. */
   settleWave(clean: boolean, elites: number): { chestMul: number; dust: number } {
     const s = this.g.save;
-    const chestMul = 1 + s.rush * CALL.chestPerRush;
+    const chestMul = (1 + s.rush * CALL.chestPerRush) * this.g.atlas.chest;
     if (!clean) s.rush = Math.floor(s.rush / 2);
-    const dust = eliteDust(elites) + rushDust(s.rush);
+    const dust = eliteDust(elites) * this.g.atlas.eliteDust + rushDust(s.rush);
     s.meta.dust = Math.min(1e9, s.meta.dust + dust);
     this.lock();
     return { chestMul, dust };
@@ -106,9 +106,9 @@ export class War {
   private val(id: ForgeId): number {
     return FORGE_BY_ID[id].at(this.g.save.meta.siege.forge[id]);
   }
-  /** Player damage to enemies, bosses and dragons (never nodes). */
+  /** Player damage to enemies, bosses and dragons (never nodes), Elder tiers included. */
   blade(): number {
-    return this.val('blade');
+    return this.val('blade') * this.g.season.damage;
   }
   armor(): number {
     return this.val('armor');

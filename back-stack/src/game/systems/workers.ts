@@ -423,7 +423,10 @@ export class Workers {
           }
           if (s.marketStock.length + g.marketIncoming >= g.caps.market) break;
           const item = w.carrier.take(CARRY_TYPES, this.tmp);
-          if (item) g.depositToMarket(item, this.tmp);
+          if (item) {
+            g.depositToMarket(item, this.tmp);
+            if (w.kind === 'carrier') g.atlas.tip(item);
+          }
           break;
         }
       }

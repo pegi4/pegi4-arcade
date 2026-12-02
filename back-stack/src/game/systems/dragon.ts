@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../world/layout';
 import { DRAGON, ELDER } from '../config';
+import { elderHpMul, elderLife } from '../vows';
+import { ElderTricks } from './elder';
 import type { Game } from '../Game';
 
 type DState = 'off' | 'arrive' | 'circle' | 'dive' | 'landed' | 'takeoff' | 'leave' | 'dying';
@@ -43,6 +45,7 @@ export class Dragon {
   private mats: THREE.MeshLambertMaterial[] = [];
   /** Season-finale Elder Dragon: bigger, golden-black, burns the town. */
   elder = false;
+  readonly tricks: ElderTricks;
   private onEnd: ((slain: boolean) => void) | null = null;
   private burnT = 0;
   private baseCols: number[] = [];
@@ -50,6 +53,7 @@ export class Dragon {
   private tmp = new THREE.Vector3();
 
   constructor(private g: Game) {
+    this.tricks = new ElderTricks(g, this);
     const body = m(0xc0202f);
     const belly = m(0xffc66a);
     const dark = m(0x6a0f1c);
@@ -185,18 +189,19 @@ export class Dragon {
     g.hud.set({ dragon: { hp: this.hp, max: this.maxHp } });
   }
 
-  /** The New Season finale: an Elder Dragon attacks the town. */
-  spawnElder(wave: number, onEnd: (slain: boolean) => void): void {
+  /** The New Season finale: an Elder Dragon attacks the town (`onEnd` runs as soon as it falls). */
+  spawnElder(wave: number, tier: number, onEnd: (slain: boolean) => void): void {
     if (this.active) this.reset();
     const g = this.g;
     this.elder = true;
+    this.tricks.start(tier);
     this.onEnd = onEnd;
     this.wave = Math.max(10, wave);
     this.biteT = 0;
     this.burnT = 0;
     // tough but beatable in ~2 landings: scaled to the player's own damage (plus tower help)
     // ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers
-    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20));
+    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * elderHpMul(tier));
     this.hp = this.maxHp;
     this.state = 'arrive';
     this.t = 0;
@@ -212,9 +217,20 @@ export class Dragon {
     this.group.visible = true;
     g.sfx.horn();
     this.roar();
-    g.toast('🌋 The ELDER DRAGON attacks the town! Slay it for bonus stars!');
+    g.toast(`🌋 The ELDER DRAGON${tier ? ` (tier ${tier})` : ''} attacks the town! Slay it for bonus stars!`);
     g.shake(0.9);
-    g.hud.set({ dragon: { hp: this.hp, max: this.maxHp, elder: true, secs: ELDER.life } });
+    this.show();
+  }
+
+  /** The bar at the top. */
+  private show(): void {
+    const t = this.tricks;
+    this.g.hud.set({ dragon: this.elder ? { hp: Math.ceil(this.hp), max: this.maxHp, elder: true, secs: Math.max(0, Math.ceil(elderLife(t.tier) - this.life)), tier: t.tier, roar: t.left } : { hp: Math.ceil(this.hp), max: this.maxHp } });
+  }
+
+  heal(n: number): void {
+    this.hp = Math.min(this.maxHp, this.hp + n);
+    this.show();
   }
 
   private roar(): void {
@@ -225,21 +241,30 @@ export class Dragon {
   damage(dmg: number, fromPlayer: boolean, crit = false): void {
     if (!this.active || this.state === 'dying' || this.state === 'leave') return;
     const g = this.g;
+    if (this.elder) dmg = this.tricks.limit(dmg, fromPlayer);
     this.hp -= dmg;
     this.flash = 1;
     if (fromPlayer) g.shake(0.15);
     this.aim(this.tmp);
     g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 8, color: [0xffe14a, 0xffffff, 0xc0202f], speed: 4, up: 3, size: 0.12, life: 0.5 });
     if (this.hp <= 0) this.die(fromPlayer, crit);
-    else g.hud.set({ dragon: { hp: Math.ceil(this.hp), max: this.maxHp, elder: this.elder, secs: this.elder ? Math.max(0, Math.ceil(ELDER.life - this.life)) : undefined } });
+    else {
+      if (this.elder) this.tricks.onHit(fromPlayer);
+      this.show();
+    }
   }
 
   private die(byPlayer: boolean, crit: boolean): void {
     const g = this.g;
     this.state = 'dying';
     this.t = 0;
-    if (this.elder) g.save.meta.elders++;
-    else {
+    if (this.elder) {
+      // counted, paid and saved here: a reload in the next seconds takes nothing away
+      g.save.meta.elders++;
+      const cb = this.onEnd;
+      this.onEnd = null;
+      cb?.(true);
+    } else {
       g.save.stats.dragons++;
       // paid here, not with the hoard: that one only drops 1.6 s later
       g.relics.grant(1);
@@ -310,8 +335,11 @@ export class Dragon {
     const cz = this.elder ? 0 : p.z * 0.5;
     if (this.elder) {
       this.updateBurning(dt);
-      if (this.state !== 'dying' && Math.floor(this.life) !== Math.floor(this.life - dt)) g.hud.set({ dragon: { hp: Math.ceil(this.hp), max: this.maxHp, elder: true, secs: Math.max(0, Math.ceil(ELDER.life - this.life)) } });
-      if (this.life > ELDER.life && this.state !== 'dying' && this.state !== 'leave') {
+      if (this.state !== 'dying' && this.state !== 'leave') {
+        this.tricks.update(dt);
+        if (Math.floor(this.life) !== Math.floor(this.life - dt)) this.show();
+      }
+      if (this.life > elderLife(this.tricks.tier) && this.state !== 'dying' && this.state !== 'leave') {
         // the town burns: the season ends without the bonus
         this.state = 'leave';
         this.t = 0;
@@ -408,11 +436,7 @@ export class Dragon {
         speed = 10;
         this.group.rotation.z = Math.min(1.4, this.t * 1.2);
         if (this.t > 1.6 && this.t - dt <= 1.6) {
-          if (this.elder) {
-            const cb = this.onEnd;
-            this.onEnd = null;
-            cb?.(true);
-          } else this.hoard();
+          if (!this.elder) this.hoard();
         }
         if (this.t > 3.2) {
           const s = Math.max(0.01, (this.elder ? 2 : 1.25) * (1 - (this.t - 3.2) / 0.8));
@@ -492,7 +516,7 @@ export class Dragon {
     const g = this.g;
     this.burnT -= dt;
     if (this.burnT > 0) return;
-    const heat = Math.min(1, this.life / ELDER.life);
+    const heat = Math.min(1, this.life / elderLife(this.tricks.tier));
     this.burnT = 0.35 - heat * 0.2;
     const spots = [BUILDINGS.sawmill, BUILDINGS.market, BUILDINGS.hut, BUILDINGS.upgrade, BUILDINGS.campfire];
     const n = 1 + Math.floor(heat * 3);

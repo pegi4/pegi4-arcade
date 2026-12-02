@@ -64,11 +64,17 @@ export class Siege {
 
   constructor(private g: Game) {}
 
+  /** Two arrow towers (nobody asks for them in a No Towers season). */
+  private get towersOk(): boolean {
+    const u = this.g.save.unlocks;
+    return this.g.season.vow('noTowers') || (!!u.tower0?.done && !!u.tower1?.done);
+  }
+
   /** The horn stands: two arrow towers, the North Wall, and waves survived. */
   get available(): boolean {
     const s = this.g.save;
     const u = s.unlocks;
-    return !!u.tower0?.done && !!u.tower1?.done && !!u.wallN?.done && (s.meta.siege.best > 0 || Math.max(s.wave, s.meta.bestWave) >= SIEGE.minWave);
+    return this.towersOk && !!u.wallN?.done && (s.meta.siege.best > 0 || Math.max(s.wave, s.meta.bestWave) >= SIEGE.minWave);
   }
 
   /** The War tab: stays once there is something in it, season after season. */
@@ -94,7 +100,7 @@ export class Siege {
 
   blocked(): string | null {
     const g = this.g;
-    if (!this.available) return g.save.unlocks.wallN?.done && g.save.unlocks.tower1?.done ? `Survive wave ${SIEGE.minWave} first` : 'Build two arrow towers and the North Wall';
+    if (!this.available) return g.save.unlocks.wallN?.done && this.towersOk ? `Survive wave ${SIEGE.minWave} first` : g.season.vow('noTowers') ? 'Build the North Wall' : 'Build two arrow towers and the North Wall';
     if (this.active) return 'A siege is on';
     if (g.finale) return 'Not during the Elder Dragon';
     if (g.dragon.active) return 'Not while a dragon is here';

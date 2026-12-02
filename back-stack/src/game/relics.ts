@@ -106,6 +106,18 @@ export const CHEST_ODDS: ReadonlyArray<readonly number[]> = [
   [0, 0, 68, 25, 7],
   [0, 0, 0, 79, 21],
 ];
+/** The same odds with Legendaries `mul` times as likely (taken from the commonest rarity). */
+export function chestOdds(tier: number, mul = 1): readonly number[] {
+  const base = CHEST_ODDS[tier];
+  if (mul === 1) return base;
+  const out = [...base];
+  const top = out.length - 1;
+  const from = out.findIndex((p) => p > 0);
+  const more = Math.min(out[from], out[top] * (mul - 1));
+  out[top] += more;
+  out[from] -= more;
+  return out;
+}
 /** Every Nth chest without an Epic (or Legendary) holds one for sure. */
 export const PITY_EPIC = 12;
 export const PITY_LEGENDARY = 50;
@@ -123,8 +135,8 @@ export interface ChestRoll {
 type RollMeta = Pick<Meta, 'relics' | 'dust' | 'pityEpic' | 'pityLeg'>;
 
 /** Open one chest: rolls it and applies the result (and the guarantees) to `m`. */
-export function rollChest(m: RollMeta, tier: number, rnd: () => number): ChestRoll {
-  const odds = CHEST_ODDS[tier];
+export function rollChest(m: RollMeta, tier: number, rnd: () => number, legMul = 1): ChestRoll {
+  const odds = chestOdds(tier, legMul);
   let r = rnd() * 100;
   let rarity = 4;
   for (let i = 0; i < odds.length; i++) {

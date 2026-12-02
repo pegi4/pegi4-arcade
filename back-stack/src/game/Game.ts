@@ -7,18 +7,15 @@ import {
   COLORS,
   HIRE_ORDER,
   MASTERY,
-  ELDER,
   PERKS,
   PET,
   WHEEL,
-  WORKER,
   WORKER_KINDS,
   MASTERY_FREE,
   OFFLINE_RATE,
   STARS,
   UPGRADE_REQUIRES,
   speedBonus,
-  starsForSeason,
   ITEM_HEIGHT,
   ITEM_VALUE,
   costText,
@@ -57,16 +54,20 @@ import { WALL_REPAIR, Walls } from './systems/walls';
 import { Dragon } from './systems/dragon';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
-import { HudStore, STAT_KEYS, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
+import { HudStore, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
 import { Feel, type Tier } from './systems/feel';
 import { Hub, unopened } from './systems/hub';
 import { Relics } from './systems/relics';
 import { Renown } from './systems/renown';
 import { Spire } from './systems/spire';
+import { Atlas } from './systems/atlas';
+import { Season } from './systems/season';
 import { War } from './systems/war';
 import { Siege } from './systems/siege';
 import { Crates } from './fx/crates';
 import { Toasts } from './toasts';
+import { FX, type AtlasId } from './atlas';
+import type { VowId } from './vows';
 import { RELICS } from './relics';
 import type { RegionId } from './renown';
 import { AFFIX, SIEGE, type Affix } from './war';
@@ -127,6 +128,8 @@ export class Game {
   relics: Relics;
   renown: Renown;
   spire: Spire;
+  atlas: Atlas;
+  season: Season;
   war: War;
   siege: Siege;
   crates: Crates;
@@ -239,9 +242,12 @@ export class Game {
     this.nodes = new Nodes(this.scene);
     for (const c of SPIRE_CLEAR) this.nodes.blockArea(...c);
     this.nodes.onFelled = (n) => this.onFelled(n);
-    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n) * this.spire.regrow;
+    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n) * this.spire.regrow * this.atlas.regrow * this.season.regrow;
     this.nodes.goldenMul = (n) => this.relics.goldenOften() * this.renown.golden(n);
     this.crates = new Crates(this.scene);
+    this.atlas = new Atlas(this);
+    this.season = new Season(this);
+    this.season.remember();
     this.player = new Player(this.scene);
     this.economy = new Economy(this);
     this.workers = new Workers(this);
@@ -283,6 +289,8 @@ export class Game {
         sessionStorage.removeItem('bs-new-season');
         this.addTimer(1.2, () => {
           this.toast(`Season ${this.save.meta.seasons + 1} begins! ⭐ x${this.save.meta.stars}`);
+          const vows = this.season.vows;
+          if (vows) this.toast(`${vows.icons} Vows: season stars x${vows.mul.toFixed(2)}`);
           this.react(5, 'season');
         });
       }
@@ -424,14 +432,19 @@ export class Game {
 
   applyUpgrades(): void {
     const u = this.save.upgrades;
-    this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0) + (u.truck ? 40 : 0) + this.relics.capacity() + this.spire.capacity;
+    this.player.carrier.capacity = this.capacityAt(u.capacity);
     this.caps = buildingCaps(u);
     for (const w of this.workers.list) w.carrier.capacity = Worker.baseCapacity(w.kind) + this.crewCap;
   }
 
-  /** Sale price multiplier: Better Prices upgrade x prestige stars. */
+  private capacityAt(level: number): number {
+    const u = this.save.upgrades;
+    return Math.floor((PLAYER.baseCapacity + level * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0) + (u.truck ? 40 : 0) + this.relics.capacity() + this.spire.capacity) * this.season.back);
+  }
+
+  /** Sale price multiplier: Better Prices upgrade x stars x everything permanent. */
   get valueMul(): number {
-    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar) * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel) * this.relics.priceMul * this.spire.price;
+    return (1 + this.save.upgrades.value * 0.1) * this.season.price * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel) * this.relics.priceMul * this.spire.price;
   }
   /** What the market pays for one item right now. */
   priceOf(t: CarryType): number {
@@ -442,7 +455,7 @@ export class Game {
     return this.padById.get(id)!;
   }
   get maxHp(): number {
-    return PLAYER.maxHp + this.relics.maxHp() + this.war.armor();
+    return PLAYER.maxHp + this.relics.maxHp() + this.war.armor() + this.atlas.hp;
   }
   /** Star Shop perk level. */
   perk(id: PerkId): number {
@@ -467,7 +480,7 @@ export class Game {
   }
 
   private overdriveAt(id: OverdriveId, level: number): number {
-    return overdriveChance(id, level) + this.relics.double();
+    return overdriveChance(id, level, this.atlas.overdrive) + this.relics.double();
   }
 
   ammoCap(kind: TowerKind): number {
@@ -482,7 +495,7 @@ export class Game {
     return PLAYER.basePower + this.save.upgrades.power * PLAYER.powerPerLevel;
   }
   get reach(): number {
-    return PLAYER.baseReach + this.save.upgrades.power * PLAYER.reachPerLevel + (this.save.upgrades.tractor ? 0.35 : 0);
+    return PLAYER.baseReach + this.save.upgrades.power * PLAYER.reachPerLevel + (this.save.upgrades.tractor ? 0.35 : 0) + this.atlas.reach;
   }
 
   // ---------------------------------------------------------------------------
@@ -623,39 +636,22 @@ export class Game {
 
   /** Stars a New Season would award right now. */
   prestigeGain(): number {
-    return starsForSeason(this.save.stats.earned, this.relics.stars());
+    return this.season.gain();
   }
 
   /** The Elder Dragon finale is raging (the season ends when it's over). */
   finale = false;
 
-  /** "Start New Season": first the Elder Dragon attacks the town, then the reset. */
+  /** "Start New Season" (see systems/season.ts). */
   prestige(): void {
-    const s = this.save;
-    if (!s.unlocks.monument?.done || this.finale || this.siege.active) return;
-    this.finale = true;
+    this.season.begin();
+    if (!this.finale) return;
     this.prestigeDismissed = true;
     this.hud.set({ prestige: null });
-    // committed: a reload from here on finishes the season (no retrying for the bonus)
-    s.meta.finaleState = 1;
-    s.meta.finaleBonus = 0;
-    this.persist();
-    this.dragon.spawnElder(s.wave, (slain) => {
-      const bonus = slain ? Math.max(1, Math.round(this.prestigeGain() * ELDER.bonusStarFrac)) : 0;
-      s.meta.finaleState = 2;
-      s.meta.finaleBonus = bonus;
-      if (slain) this.relics.addChest(2);
-      this.persist();
-      if (slain) this.relics.announce(2);
-      if (slain) this.toast(`🌋 +${bonus} bonus stars for slaying the Elder Dragon!`);
-      if (slain) this.react(5, 'elder');
-      // let the moment land, then roll over into the new season
-      this.addTimer(slain ? 4.5 : 3, () => this.finishSeason(bonus));
-    });
   }
 
   /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
-  private finishSeason(bonus: number): void {
+  finishSeason(bonus: number): void {
     const s = this.save;
     // settle achievements still waiting in the celebration queue (or crossed this very second)
     for (const a of ACHIEVEMENTS) {
@@ -666,29 +662,7 @@ export class Game {
       }
     }
     this.achQueue.length = 0;
-    s.meta.finaleState = 0;
-    s.meta.finaleBonus = 0;
-    const gain = this.prestigeGain() + bonus;
-    const next = defaultSave();
-    next.meta = {
-      ...s.meta,
-      stars: s.meta.stars + gain,
-      seasons: s.meta.seasons + 1,
-      lifetimeEarned: s.meta.lifetimeEarned + s.stats.earned,
-      bestWave: Math.max(s.meta.bestWave, s.wave),
-      perks: { ...s.meta.perks },
-      life: { ...s.meta.life },
-      // goods still flying to the Spire arrive in the new season
-      spire: this.spire.snapshot(),
-    };
-    // the season's counters live on in the all-time totals
-    for (const k of STAT_KEYS) next.meta.life[k] = (next.meta.life[k] ?? 0) + s.stats[k];
-    next.muted = s.muted;
-    next.gold = next.meta.stars * STARS.startGoldPerStar + this.perk('headstart') * 400;
-    // Head Start: the season opens with helpers already hired
-    const helpers = Math.min(WORKER.max, this.perk('headstart'));
-    next.workers = HIRE_ORDER.slice(0, helpers);
-    next.upgrades.workers = helpers;
+    const next = this.season.next(bonus);
     this.leaving = true;
     this.stop();
     writeSave(next);
@@ -906,8 +880,8 @@ export class Game {
   // ---------------------------------------------------------------------------
   // harvesting & item flow
 
-  /** Shared hit logic for player and workers. */
-  hitNode(n: ResNode, dmg: number, from: THREE.Vector3, hitter: Player | Worker): void {
+  /** Shared hit logic for player and workers (`soft`: one of many at once, without the shake). */
+  hitNode(n: ResNode, dmg: number, from: THREE.Vector3, hitter: Player | Worker, soft = false): void {
     const isTree = !isMineral(n.kind);
     const crystal = n.kind === 'crystal';
     const near = Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 14;
@@ -917,15 +891,15 @@ export class Game {
     }
     const h = isTree ? 1.0 : crystal ? 1.0 : 0.6;
     this.particles.burst(n.x, h, n.z, {
-      count: isTree ? 8 : 9,
+      count: soft ? 4 : isTree ? 8 : 9,
       color: isTree ? [0xc58a4e, 0xf0c98e, 0x8a5a2e] : crystal ? [0xb388ff, 0xd7c2ff, 0xffffff] : n.kind === 'fishspot' ? [0x9fe8ff, 0xffffff, 0x3fd0d4] : [0x9aa3ad, 0x6f7884, 0xd6dde4],
       speed: 3.5,
       up: 3.5,
       size: 0.1,
       life: 0.6,
     });
-    if (isTree) this.particles.burst(n.x, 2.2, n.z, { count: 5, color: [0x58c24a, 0x8ee05a, 0x3f9a3a], speed: 2, up: 1, size: 0.13, life: 1.1, gravity: 3, drag: 2.5 });
-    if (hitter === this.player) this.shake(0.15);
+    if (isTree && !soft) this.particles.burst(n.x, 2.2, n.z, { count: 5, color: [0x58c24a, 0x8ee05a, 0x3f9a3a], speed: 2, up: 1, size: 0.13, life: 1.1, gravity: 3, drag: 2.5 });
+    if (hitter === this.player && !soft) this.shake(0.15);
     this.nodes.hit(n, dmg, from.x, from.z, hitter);
   }
 
@@ -959,6 +933,7 @@ export class Game {
       this.chargeFrenzy();
       this.relics.onFelled(n);
     }
+    this.atlas.onFelled(n, byPlayer);
     const extra = Math.min(MAX_EXTRA_YIELD, (byPlayer ? this.relics.extraYield(n) : 0) + this.renown.extraYield(n, byPlayer));
     // an Ancient pays its own amount: nothing multiplies it
     const ancient = !!n.ancient;
@@ -1159,7 +1134,7 @@ export class Game {
       const pad = this.padById.get(u.id)!;
       const done = this.save.unlocks[u.id]?.done;
       const ready = !u.requires || this.save.unlocks[u.requires]?.done;
-      if (done) {
+      if (done || (u.kind === 'tower' && this.season.vow('noTowers'))) {
         if (pad.visible) pad.hide(animate);
         continue;
       }
@@ -1308,6 +1283,7 @@ export class Game {
       const req = UPGRADE_REQUIRES[id];
       let locked = req && !this.save.unlocks[req]?.done ? `Build the ${UNLOCK_BY_ID[req].label}` : undefined;
       if (id === 'walls' && !this.walls.list.length) locked = 'Build a camp wall first';
+      if (lvl < UPGRADE_MAX[id]) locked ??= this.season.locked(id);
       list.push({ id, level: lvl, max: UPGRADE_MAX[id], cost: upgradeCost(id, lvl), label, desc, next, locked, endless: id === 'mastery' });
     };
     // endless Mastery: shows up (first) once everything else is maxed, and stays
@@ -1322,7 +1298,7 @@ export class Game {
     const pw = this.power;
     mk('power', 'Chop Power', `${pw} dmg · ${num(this.reach)}m`, `${pw + PLAYER.powerPerLevel} dmg · ${num(this.reach + PLAYER.reachPerLevel)}m`);
     const cap = this.player.carrier.capacity;
-    mk('capacity', 'Back Capacity', `${cap} items`, `${cap + PLAYER.capacityPerLevel} items`);
+    mk('capacity', 'Back Capacity', `${cap} items`, `${this.capacityAt(u.capacity + 1)} items`);
     const nextHire = HIRE_ORDER[u.workers] ?? 'lumberjack';
     mk('workers', nextHire === 'carrier' ? 'Hire Carrier' : 'Hire Lumberjack', `${u.workers} helpers`, nextHire === 'carrier' ? 'hauls planks → market' : 'chops trees → sawmill');
     const c = this.caps;
@@ -1364,7 +1340,7 @@ export class Game {
     const u = this.save.upgrades;
     if (u[id] >= UPGRADE_MAX[id]) return false;
     const req = UPGRADE_REQUIRES[id];
-    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length) || (id === 'mastery' && !this.masteryOpen) || (id === 'truck' && !u.tractor)) {
+    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length) || (id === 'mastery' && !this.masteryOpen) || (id === 'truck' && !u.tractor) || this.season.locked(id)) {
       this.sfx.deny();
       return false;
     }
@@ -1406,6 +1382,7 @@ export class Game {
       } else this.pet?.setLevel(u.pet);
     }
     if (id === 'mastery') {
+      this.season.remember();
       this.toast(`👑 Mastery ${u.mastery}! +${Math.round(u.mastery * MASTERY.valuePerLevel * 100)}% gold`);
       this.react(3, 'mastery');
     }
@@ -1441,7 +1418,7 @@ export class Game {
   /** Every finite upgrade is at its cap (Mastery takes over). Later additions don't count. */
   allMaxed(): boolean {
     const u = this.save.upgrades;
-    return (Object.keys(UPGRADE_MAX) as UpgradeId[]).every((k) => MASTERY_FREE.has(k) || u[k] >= UPGRADE_MAX[k]);
+    return (Object.keys(UPGRADE_MAX) as UpgradeId[]).every((k) => MASTERY_FREE.has(k) || u[k] >= UPGRADE_MAX[k] || this.season.excused(k));
   }
 
   /** Mastery can be bought; once owned it never hides again. */
@@ -1496,12 +1473,14 @@ export class Game {
     this.nodes.update(dt);
     this.renown.update(dt);
     this.spire.update(dt);
+    this.atlas.update(dt);
     this.world.update(dt, this.time);
 
     // pickups: player auto-collects nearby items & coins
     if (this.player.dead <= 0) {
-      this.collectPickups(this.player.pos, this.player.carrier, 1.7 + this.relics.v('magnet'), CARRY_TYPES);
-      this.collectPickups(this.player.pos, this.player.carrier, 3.6 + this.relics.v('magnet'), COIN_ONLY);
+      const pull = this.relics.v('magnet') + this.atlas.magnet;
+      this.collectPickups(this.player.pos, this.player.carrier, 1.7 + pull, CARRY_TYPES);
+      this.collectPickups(this.player.pos, this.player.carrier, 3.6 + pull, COIN_ONLY);
     }
 
     // render dynamic items
@@ -1602,7 +1581,7 @@ export class Game {
       if (enemy) this.swingTarget = { enemy };
       else if (this.dragon.landed && this.dragon.alt < 1 && Math.hypot(this.dragon.pos.x - p.pos.x, this.dragon.pos.z - p.pos.z) < reach + 2.2) this.swingTarget = { dragon: true };
       else {
-        const stoneOk = this.stoneNeeded() || p.carrier.countOf('stone') < 10;
+        const stoneOk = this.wantsStone();
         // an Ancient is worth a swing even with a full back (the rest is paid in gold)
         const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden || !!n.ancient) : this.nodes.nearest(p.pos.x, p.pos.z, reach, isAncient);
         this.swingTarget = node ? { node } : null;
@@ -1640,7 +1619,7 @@ export class Game {
   /** One swing lands; the Echo Axe may repeat it a moment later (the echo never echoes). */
   private swing(reach: number): void {
     const echo = this.relics.onSwing();
-    this.playerStrike(reach);
+    this.playerStrike(reach, false, this.atlas.onSwing());
     this.relics.afterStrike();
     if (!echo) return;
     this.addTimer(0.11, () => {
@@ -1651,40 +1630,58 @@ export class Game {
     });
   }
 
-  private playerStrike(reach: number, echo = false): void {
+  /** A stone is worth taking along. */
+  wantsStone(): boolean {
+    return this.stoneNeeded() || this.player.carrier.countOf('stone') < 10;
+  }
+
+  /** Damage factor of the player's hits on a dragon. */
+  dragonHit(): number {
+    return 2 * this.relics.bane() * this.war.blade() * (this.frenzyT > 0 ? this.atlas.rage(1.5) : 1);
+  }
+
+  private playerStrike(reach: number, echo = false, whirl = false): void {
     const p = this.player;
+    // a Whirlwind hits everything around you, whatever it is
+    if (whirl) {
+      reach += FX.whirl.reach;
+      this.atlas.whirlFx(reach);
+    }
     const cleave = 1 + Math.floor(this.save.upgrades.power / 4);
     // enemies in reach
     const enemies = this.combat.enemies
       .filter((e) => e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < reach + 0.9)
       .sort((a, b) => Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) - Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z))
-      .slice(0, cleave + 1);
+      .slice(0, whirl ? Infinity : cleave + 1);
     if (enemies.length) {
+      const rage = this.frenzyT > 0 ? this.atlas.rage(1) : 1;
       for (const e of enemies) {
         const crit = this.critRoll(e.pos, true);
-        this.combat.damage(e, this.power * crit * (e.kind === 'boss' ? this.relics.bane() : 1), p.pos.x, p.pos.z, true, crit > 1);
+        this.combat.damage(e, this.power * crit * rage * (e.kind === 'boss' ? this.relics.bane() : 1), p.pos.x, p.pos.z, true, crit > 1);
       }
       if (!echo) this.chargeFrenzy();
-      return;
+      if (!whirl) return;
     }
     const dr = this.dragon;
     if (dr.landed && dr.alt < 1 && Math.hypot(dr.pos.x - p.pos.x, dr.pos.z - p.pos.z) < reach + 2.4) {
       const crit = this.critRoll(dr.pos, true);
-      dr.damage(this.power * 2 * crit * this.relics.bane() * this.war.blade() * (this.frenzyT > 0 ? 1.5 : 1), true, crit > 1);
+      dr.damage(this.power * crit * this.dragonHit(), true, crit > 1);
       if (!echo) this.chargeFrenzy();
-      return;
+      if (!whirl) return;
     }
     const nodes = this.nodes.list
       .filter((n) => n.state === 'alive' && (n.ancient || p.carrier.free > 0) && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
       .sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))
-      .slice(0, cleave);
-    for (const n of nodes) this.hitNode(n, this.power * this.critRoll(this.tmp2.set(n.x, 0.4, n.z)), p.pos, p);
+      .slice(0, whirl ? Infinity : cleave);
+    this.atlas.strikeStart();
+    nodes.forEach((n, i) => this.hitNode(n, this.power * this.critRoll(this.tmp2.set(n.x, 0.4, n.z)), p.pos, p, i >= cleave));
+    this.atlas.strikeEnd();
     if (nodes.length && !echo) this.chargeFrenzy();
   }
 
   /** 15% chance (30% in FRENZY) of a 3x critical strike, with fanfare. */
   private critRoll(at: THREE.Vector3, foe = false): number {
-    if (Math.random() >= (this.frenzyT > 0 ? 0.3 : 0.15)) return 1;
+    if (Math.random() >= (this.frenzyT > 0 ? 0.3 : 0.15) + this.atlas.crit) return 1;
     this.save.stats.crits++;
     this.sfx.crit();
     this.shake(0.28);
@@ -1867,7 +1864,7 @@ export class Game {
   /** Every so often a tree or rock near you turns golden. */
   private updateGolden(dt: number): void {
     this.goldenT -= dt;
-    let anyGolden = false;
+    let goldens = 0;
     for (const n of this.nodes.list) {
       if (!n.golden || n.state !== 'alive') continue;
       // unclaimed gold fades after a while so a new one can show up somewhere better
@@ -1877,17 +1874,17 @@ export class Game {
         n.dirty = true;
         continue;
       }
-      anyGolden = true;
+      goldens++;
       if (Math.random() < dt * 7) {
         const h = isMineral(n.kind) ? 0.4 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4;
         this.particles.burst(n.x + (Math.random() - 0.5) * 1.4, h, n.z + (Math.random() - 0.5) * 1.4, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.4, up: 1.4, size: 0.12, life: 0.9, gravity: -0.6 });
       }
     }
     if (this.goldenT > 0) return;
-    this.goldenT = (45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35) / this.relics.goldenOften();
-    if (anyGolden) return;
+    this.goldenT = ((45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35) / this.relics.goldenOften()) * this.atlas.goldenWait;
+    if (goldens >= this.atlas.goldens) return;
     const p = this.player.pos;
-    const cands = this.nodes.list.filter((n) => n.state === 'alive' && !n.ancient && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
+    const cands = this.nodes.list.filter((n) => n.state === 'alive' && !n.golden && !n.ancient && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
     if (!cands.length) return;
     const n = cands[(Math.random() * cands.length) | 0];
     n.golden = true;
@@ -1900,12 +1897,13 @@ export class Game {
 
   /** Back-to-back sales build a combo that pays bonus gold on the spot. */
   private saleCombo(t: CarryType, priceFactor = 1): void {
-    this.comboN = this.time - this.lastSaleT < 0.9 + this.relics.v('longCombo') + this.spire.combo ? this.comboN + 1 : 1;
+    const running = this.time - this.lastSaleT < 0.9 + this.relics.v('longCombo') + this.spire.combo + this.atlas.window;
+    this.comboN = (running ? this.comboN : this.atlas.kept(this.comboN)) + 1;
     this.lastSaleT = this.time;
     this.record('combo', this.comboN);
     const level = Math.floor(this.comboN / 8);
     const price = this.priceOf(t) * priceFactor;
-    const mult = Math.min(3 + this.relics.v('goldScale'), 1 + level * 0.25);
+    const mult = Math.min(3 + this.relics.v('goldScale') + this.atlas.combo, 1 + level * 0.25);
     const bell = this.relics.bellBonus();
     this.record('bestSale', price * (mult + bell));
     if (bell) {
@@ -1932,7 +1930,7 @@ export class Game {
     if (awaySec < 90 || !s.workers.length) return;
     const secs = Math.min(awaySec, (8 + this.perk('offline') * 2) * 3600);
     const perSec = s.workers.reduce((a, k) => a + (OFFLINE_RATE[k] ?? OFFLINE_RATE.lumberjack), 0);
-    const rate = perSec * this.valueMul * (1 + s.upgrades.market * 0.05) * this.crewSpeed * (1 + this.perk('offline') * 0.25);
+    const rate = perSec * this.valueMul * (1 + s.upgrades.market * 0.05) * this.crewSpeed * (1 + this.perk('offline') * 0.25) * this.atlas.away;
     const gold = Math.round(rate * secs * 0.4);
     if (gold <= 0) return;
     this.addGold(gold, null);
@@ -1958,7 +1956,6 @@ export class Game {
 
   private updatePads(dt: number): void {
     const p = this.player;
-    const s = this.save;
     let onUpgrade = false;
     let onPrestige = false;
     let onShop = false;
@@ -2009,12 +2006,16 @@ export class Game {
       pad.acc += dt;
       const interval = Math.max(0.03, 0.11 - pad.stay * 0.025);
       const most = pad.kind === 'spire' ? this.spire.ticks : 4;
+      const hands = pad.kind === 'spire' ? this.spire.hands(this.atlas.hands(pad.stay)) : this.atlas.hands(pad.stay);
       let n = 0;
       while (pad.acc >= interval && n < most) {
         pad.acc -= interval;
         n++;
-        if (!this.transfer(pad)) {
+        for (let k = 0; k < hands; k++) {
+          if (this.transfer(pad)) continue;
+          // nothing left to move
           pad.acc = 0;
+          n = most;
           break;
         }
       }
@@ -2029,7 +2030,7 @@ export class Game {
     const offer = onPrestige && !this.prestigeDismissed && !this.finale && !this.siege.active;
     if (offer && !this.hud.state.prestige) {
       this.sfx.pop();
-      this.hud.set({ prestige: { gain: this.prestigeGain(), total: s.meta.stars + this.prestigeGain(), earned: Math.floor(s.stats.earned) } });
+      this.hud.set({ prestige: this.season.view() });
     } else if (!offer && this.hud.state.prestige) this.hud.set({ prestige: null });
     // Star Shop
     if (!onShop) this.shopDismissed = false;
@@ -2078,7 +2079,13 @@ export class Game {
     return {
       avail: m.stars - m.starsSpent,
       perks: PERKS.map((d) => ({ id: d.id, label: d.label, desc: d.desc, icon: d.icon, level: m.perks[d.id] ?? 0, max: d.max, cost: d.cost(m.perks[d.id] ?? 0) })),
+      atlas: this.atlas.unlocked ? this.atlas.view() : null,
     };
+  }
+
+  /** Rebuild the Star Shop while it is open. */
+  refreshShop(): void {
+    if (this.hud.state.shop) this.hud.set({ shop: this.shopState() });
   }
 
   buyPerk(id: PerkId): void {
@@ -2132,7 +2139,7 @@ export class Game {
 
   private wheelGold(big: boolean): number {
     const base = (120 + this.save.wave * 40 + Math.sqrt(Math.max(0, this.save.stats.earned)) * 6) * this.valueMul;
-    return Math.round(base * (big ? 4 : 1) * (1 + this.perk('luck') * 0.25));
+    return Math.round(base * (big ? 4 : 1) * (1 + this.perk('luck') * 0.25) * this.atlas.wheel);
   }
 
   private wheelGems(): number {
@@ -2399,8 +2406,8 @@ export class Game {
         return this.spire.transfer();
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
-          // stock is full: a trader buys the rest on the spot at 70% (Merchant's Seal: more)
-          const seal = this.relics.traderPays();
+          // stock is full: a trader buys the rest on the spot at 70% (Merchant's Seal, Haggler: more)
+          const seal = this.atlas.trader(this.relics.traderPays());
           const t = c.take(['meat', 'stone', 'log', 'fish', 'plank', 'crystal', 'ore', 'brick', 'obsidian', 'gem', 'pearl', 'goldbar', 'rune'], from);
           if (!t) return false;
           const v = this.priceOf(t) * seal;
@@ -2631,7 +2638,7 @@ export class Game {
     if (!statueWantsBricks && (bricks >= 6 || (bricks > 0 && c.full))) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: `Sell bricks at the Market (${fmt(Math.round(this.priceOf('brick')))} gold each!)` };
     if (this.world.mason && s.masonOut >= 8 && c.free >= 4 && c.count === 0 && Math.hypot(this.player.pos.x - BUILDINGS.masonOut.x, this.player.pos.z - BUILDINGS.masonOut.z) < 16)
       return { x: BUILDINGS.masonOut.x, z: BUILDINGS.masonOut.z, hint: 'Pick up the fresh bricks' };
-    if (s.unlocks.monument?.done && !this.hud.state.prestige && s.stats.earned >= 8000 && Math.hypot(this.player.pos.x, this.player.pos.z) < 14 && c.count === 0)
+    if (s.unlocks.monument?.done && !this.finale && !this.hud.state.prestige && s.stats.earned >= 8000 && Math.hypot(this.player.pos.x, this.player.pos.z) < 14 && c.count === 0)
       return { x: BUILDINGS.prestige.x, z: BUILDINGS.prestige.z, hint: `Ready for a New Season: +${this.prestigeGain()} stars` };
     // late game: point at the next big build when hands are free (or carrying what it needs)
     // crystals on your back: the Jeweler (or its build pad) wants them
@@ -2760,6 +2767,8 @@ export class Game {
       maxHp: this.maxHp,
       fps: this.showFps ? this.fps : 0,
       stars: s.meta.stars,
+      starPct: this.season.starPct,
+      vows: this.season.vows,
       season: s.meta.seasons + 1,
       frenzy: Math.round(this.frenzyMeter * 40) / 40,
       frenzyT: Math.ceil(this.frenzyT),
@@ -2783,6 +2792,8 @@ export class Game {
     if (this.goalT > 0) return;
     this.goalT = 0.5;
     const s = this.save;
+    // a vow made this one impossible: on to the next
+    while (goalAt(s.goal).vow && this.season.vow(goalAt(s.goal).vow!) && goalAt(s.goal).metric(s) < goalAt(s.goal).need) s.goal++;
     const goal = goalAt(s.goal);
     const have = goal.metric(s);
     if (have >= goal.need) {
@@ -2806,7 +2817,7 @@ export class Game {
 
   /** Waves interval exported for HUD progress. */
   get waveInterval(): number {
-    return this.save.wave === 0 ? WAVES.firstDelay : WAVES.interval;
+    return this.save.wave === 0 ? WAVES.firstDelay : WAVES.interval * this.season.interval;
   }
 
   // debug helpers for automated tests
@@ -2854,6 +2865,15 @@ export class Game {
     spire: (n: number) => this.spire.debugStage(n),
     /** The Ancient is due now. */
     ancient: (id: RegionId, secs = 0) => (this.save.meta.ancientT[id] = secs),
+    stars: (n: number) => (this.save.meta.stars = Math.max(0, this.save.meta.stars + n)),
+    /** Own these Atlas nodes (a number: the first tiers of every branch). */
+    atlas: (ids: AtlasId[] | number) => this.atlas.debugOwn(typeof ids === 'number' ? Atlas.upTo(ids) : ids),
+    vows: (list: VowId[]) => this.season.debugVows(list),
+    /** Highest Elder tier slain. */
+    elderTier: (n: number) => {
+      this.save.meta.elders = Math.max(1, this.save.meta.elders);
+      this.save.meta.elderTier = n;
+    },
     dust: (n: number) => (this.save.meta.dust = Math.max(0, this.save.meta.dust + n)),
     migrate: () => {
       this.save.meta.gifted = 0;

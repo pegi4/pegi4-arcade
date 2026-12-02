@@ -5,10 +5,10 @@ import { CARRY_TYPES, CHESTS, type CarryType } from '../config';
 import { lifetime } from '../state';
 import {
   BULK_AFTER, FULL_BONUS, PITY_EPIC, PITY_LEGENDARY, RELICS, RELIC_BY_ID, SETS, SLOT_AT,
-  describe, levelCost, rollChest, trimWorn, wearSlots,
+  chestOdds, describe, levelCost, rollChest, trimWorn, wearSlots,
   type RelicDef, type RelicSet,
 } from '../relics';
-import { isMineral, type ResNode } from './nodes';
+import { isMineral, quicken, type ResNode } from './nodes';
 import { PICKUP_CAP } from './stack';
 import type { Game } from '../Game';
 
@@ -38,6 +38,8 @@ export interface RelicsView {
   slotAt: number[];
   worn: HudRelic[];
   sets: Array<{ id: RelicSet; name: string; icon: string; bonus: string; have: number; done: boolean; relics: HudRelic[] }>;
+  /** Percent per chest tier and rarity. */
+  odds: ReadonlyArray<readonly number[]>;
   /** Chests until the guaranteed Epic / Legendary. */
   epicIn: number;
   legIn: number;
@@ -206,7 +208,7 @@ export class Relics {
       return false;
     }
     m.chests[tier]--;
-    const r = rollChest(m, tier, Math.random);
+    const r = rollChest(m, tier, Math.random, g.atlas.legendary);
     g.save.stats.chests++;
     this.refresh();
     g.persist();
@@ -226,7 +228,7 @@ export class Relics {
     for (let tier = 0; tier < m.chests.length; tier++) {
       while (m.chests[tier] > 0) {
         m.chests[tier]--;
-        const r = rollChest(m, tier, Math.random);
+        const r = rollChest(m, tier, Math.random, g.atlas.legendary);
         opened++;
         dust += r.dust;
         top = tier;
@@ -347,6 +349,7 @@ export class Relics {
       slotAt: SLOT_AT.filter((n) => owned < n),
       worn: m.worn.map((id) => this.hudRelic(RELIC_BY_ID[id]!)),
       sets: [...SETS.map((d) => set(d.id, d.name, d.icon, d.bonus)), { ...set('legend', 'Legendary', '👑', ''), bonus: `All ${RELICS.length} relics: ${FULL_BONUS}`, done: this.complete }],
+      odds: CHESTS.map((_, i) => chestOdds(i, this.g.atlas.legendary)),
       epicIn: PITY_EPIC - m.pityEpic,
       legIn: PITY_LEGENDARY - m.pityLeg,
       bulk: lifetime(s, 'chests') >= BULK_AFTER,
@@ -463,7 +466,7 @@ export class Relics {
     if (isMineral(n.kind)) {
       if (this.vals.seismicPick && ++this.mined >= this.vals.seismicPick) {
         this.mined = 0;
-        n.quick = true;
+        quicken(n, 1);
         g.overlayText(this.tmp.set(n.x, 0, n.z), 'Rumble!', 'info', 1.8);
       }
       return;

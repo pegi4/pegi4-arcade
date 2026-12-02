@@ -9,6 +9,10 @@ import { type SpireMeta, cleanSpire, defaultSpire } from './spire';
 import type { HudSpire } from './systems/spire';
 import { type RegionNums, cleanAncientT, cleanRenown, cleanRenownPaid } from './renown';
 import type { HudRegion } from './systems/renown';
+import { MEMORY, NORTH, STAR_K, type AtlasOwned, cleanAtlas } from './atlas';
+import { MAX_TIER, MAX_VOW, VOWS, VOW_IDS, type VowId } from './vows';
+import type { AtlasView } from './systems/atlas';
+import type { HudPrestige } from './systems/season';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
 
 /** Season counters; folded into meta.life when a New Season starts. */
@@ -61,6 +65,9 @@ export interface SaveData {
   rush: number;
   /** Waves past this one get stronger without end. */
   scaleFrom: number;
+  /** Vows of this season, and those already chosen for the next one (the finale is on). */
+  vows: VowId[];
+  nextVows: VowId[];
   px: number;
   pz: number;
   muted: boolean;
@@ -131,6 +138,20 @@ export interface Meta {
   ancientT: RegionNums;
   /** The Great Spire. */
   spire: SpireMeta;
+  /** Star Atlas nodes owned, North Star level. */
+  atlas: AtlasOwned;
+  northStar: number;
+  /** Stars up to here count in full; set once. */
+  starK: number;
+  /** Best Mastery ever (up to 100). */
+  bestMastery: number;
+  /** Season (1 …) the Atlas was last refunded in. */
+  respecSeason: number;
+  /** Highest Elder tier slain, tier of the finale chosen last. */
+  elderTier: number;
+  finaleTier: number;
+  /** Most vow points a season was cleared with. */
+  vowBest: number;
 }
 
 export function reducedMotion(): boolean {
@@ -151,7 +172,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0 };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -184,6 +205,8 @@ export function defaultSave(): SaveData {
     waveTimer: WAVES.firstDelay,
     rush: 0,
     scaleFrom: SCALE_FROM,
+    vows: [],
+    nextVows: [],
     px: 0,
     pz: 2.5,
     muted: false,
@@ -237,6 +260,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   renownPaid: cleanRenownPaid,
   ancientT: cleanAncientT,
   spire: cleanSpire,
+  atlas: cleanAtlas,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -258,6 +282,14 @@ function cleanMeta(raw: unknown): Meta {
   m.pityEpic = clampNum(m.pityEpic, 0, PITY_EPIC - 1, true, 0);
   m.pityLeg = clampNum(m.pityLeg, 0, PITY_LEGENDARY - 1, true, 0);
   m.treasureN = clampNum(m.treasureN, 0, 1e9, true, 0);
+  m.northStar = clampNum(m.northStar, 0, NORTH.max, true, 0);
+  // saves from before the Atlas: every star they own keeps counting in full
+  m.starK = clampNum(src.starK, STAR_K, 1e15, false, Math.max(STAR_K, m.stars));
+  m.bestMastery = clampNum(m.bestMastery, 0, MEMORY.max, true, 0);
+  m.respecSeason = clampNum(m.respecSeason, 0, 1e6, true, 0);
+  m.elderTier = clampNum(m.elderTier, 0, MAX_TIER, true, 0);
+  m.finaleTier = clampNum(m.finaleTier, 0, MAX_TIER, true, 0);
+  m.vowBest = clampNum(m.vowBest, 0, MAX_VOW, true, 0);
   return m;
 }
 
@@ -287,6 +319,8 @@ function parseSave(raw: string): SaveData {
   if (isObj(parsed.unlocks)) {
     for (const [k, u] of Object.entries(parsed.unlocks as Record<string, unknown>)) if (isObj(u)) merged.unlocks[k] = { paid: numMap(u.paid, null, 0, 1e12, false), done: !!u.done };
   }
+  merged.vows = strList(parsed.vows, VOW_IDS, VOWS.length, true);
+  merged.nextVows = strList(parsed.nextVows, VOW_IDS, VOWS.length, true);
   merged.walls = numMap(parsed.walls, null, 0, 1e9, false);
   merged.wallsDown = {};
   if (isObj(parsed.wallsDown)) for (const [k, v] of Object.entries(parsed.wallsDown)) merged.wallsDown[k] = !!v;
@@ -462,6 +496,10 @@ export interface HudState {
   toasts: HudToast[];
   fps: number;
   stars: number;
+  /** Price bonus of the stars, percent. */
+  starPct: number;
+  /** Vows of this season. */
+  vows: HudVows | null;
   season: number;
   goal: HudGoal | null;
   /** FRENZY: meter 0..1 while charging, seconds left while active. */
@@ -472,13 +510,13 @@ export interface HudState {
   /** Camp walls that exist, for the wall-health panel. */
   walls: HudWall[];
   /** Set while the player stands on the New Season pad. */
-  prestige: { gain: number; total: number; earned: number } | null;
+  prestige: HudPrestige | null;
   /** Star Shop modal (stars available to spend). */
-  shop: { avail: number; perks: HudPerk[] } | null;
+  shop: { avail: number; perks: HudPerk[]; atlas: AtlasView | null } | null;
   /** Lucky Wheel modal. */
   wheel: HudWheel | null;
   /** Dragon HP while one is in the sky (elder = the New Season finale). */
-  dragon: { hp: number; max: number; elder?: boolean; secs?: number } | null;
+  dragon: HudDragon | null;
   /** Achievements list while the trophy room is open. */
   achievements: HudAchievement[] | null;
   achCount: number;
@@ -502,6 +540,23 @@ export interface HudState {
   siege: HudSiege | null;
   /** How the last siege ended (its reward is already in the save). */
   siegeEnd: HudSiegeEnd | null;
+}
+
+export interface HudDragon {
+  hp: number;
+  max: number;
+  elder?: boolean;
+  secs?: number;
+  tier?: number;
+  /** Hits left to break its healing roar. */
+  roar?: number;
+}
+
+export interface HudVows {
+  icons: string;
+  labels: string;
+  points: number;
+  mul: number;
 }
 
 export interface HudToast {
@@ -554,6 +609,8 @@ export class HudStore {
     toasts: [],
     fps: 0,
     stars: 0,
+    starPct: 0,
+    vows: null,
     season: 1,
     goal: null,
     prestige: null,

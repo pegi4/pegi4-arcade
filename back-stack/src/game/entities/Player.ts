@@ -22,6 +22,8 @@ export class Player {
   private truck = new THREE.Group();
   hasTruck = false;
   speed01 = 0;
+  /** Whirlwind: one turn, 1 to 0. */
+  spin = 0;
 
   constructor(scene: THREE.Scene) {
     this.rig = new Humanoid({
@@ -86,6 +88,8 @@ export class Player {
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
     this.carrier.yaw = this.yaw;
+    if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / 0.35);
+    this.rig.root.rotation.y = this.spin * Math.PI * 2;
     if (this.swingT >= 0) this.rig.swing = this.swingT;
     else this.rig.swing = -1;
     this.rig.animate(dt, this.hasTractor ? 0 : this.speed01, time);

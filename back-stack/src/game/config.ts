@@ -277,8 +277,9 @@ export function buildingCaps(u: Record<UpgradeId, number>) {
 export const OVERDRIVE = { perLevel: 0.025, max: 0.25, start: { sawmill: 18, mason: 8, jeweler: 6, smelter: 6, runeforge: 6 } };
 export type OverdriveId = keyof typeof OVERDRIVE.start;
 
-export function overdriveChance(id: OverdriveId, level: number, cap = OVERDRIVE.max): number {
-  return Math.min(cap, OVERDRIVE.perLevel * Math.max(0, level - OVERDRIVE.start[id]));
+/** `k` stretches the whole ramp, its top included. */
+export function overdriveChance(id: OverdriveId, level: number, k = 1): number {
+  return k * Math.min(OVERDRIVE.max, OVERDRIVE.perLevel * Math.max(0, level - OVERDRIVE.start[id]));
 }
 
 /** Chest tiers, in meta.chests order. */

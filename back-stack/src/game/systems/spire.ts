@@ -120,6 +120,10 @@ export class Spire {
   get regrow(): number {
     return this.m.stage >= 75 ? 0.9 : 1;
   }
+  /** Pad ticks' worth of items (Fast Hands) that still fit its own limit. */
+  hands(n: number): number {
+    return Math.max(1, Math.floor(n / padRate(this.m.stage).items));
+  }
   get ticks(): number {
     return padRate(this.m.stage).ticks;
   }

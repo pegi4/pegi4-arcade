@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { Game } from '../Game';
 import { CHESTS } from '../config';
-import { BULK_AFTER, CHEST_ODDS, MAX_LEVEL, RARITIES, PITY_EPIC, PITY_LEGENDARY, SLOT_AT } from '../relics';
+import { BULK_AFTER, MAX_LEVEL, RARITIES, PITY_EPIC, PITY_LEGENDARY, SLOT_AT } from '../relics';
 import type { HudRelic, HudReveal, RelicsView } from '../systems/relics';
 import { fmt } from '../util';
 
@@ -99,9 +99,9 @@ function Odds({ view, onBack }: { view: RelicsView; onBack: () => void }) {
           {RARITIES.map((r, i) => (
             <tr key={r.name} style={tint(i)}>
               <th scope="row">{r.name}</th>
-              {CHEST_ODDS.map((o, k) => (
+              {view.odds.map((o, k) => (
                 <td key={k} className={o[i] ? '' : 'zero'}>
-                  {o[i] ? `${o[i]}%` : '-'}
+                  {o[i] ? `${Math.round(o[i] * 100) / 100}%` : '-'}
                 </td>
               ))}
             </tr>
