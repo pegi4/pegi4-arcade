@@ -16,6 +16,7 @@ import type { HudGoal } from './systems/orders';
 import type { HudTrophies } from './systems/trophies';
 import type { AtlasView } from './systems/atlas';
 import type { HudPrestige } from './systems/season';
+import { type CampKind, cleanResting } from './crew';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
 
 /** Season counters; folded into meta.life when a New Season starts. */
@@ -160,6 +161,8 @@ export interface Meta {
   /** Most vow points a season was cleared with. */
   vowBest: number;
   orders: OrdersMeta;
+  /** Helpers sent to rest (Crew tab). */
+  resting: CampKind[];
 }
 
 export function reducedMotion(): boolean {
@@ -180,7 +183,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders(), resting: [] };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -271,6 +274,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   spire: cleanSpire,
   atlas: cleanAtlas,
   orders: cleanOrders,
+  resting: cleanResting,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -501,8 +505,8 @@ export interface HudWall {
 
 export interface HudState {
   gold: number;
-  wood: number;
-  stone: number;
+  /** What is on your back, most valuable first (same array while nothing changed). */
+  carry: HudCarry[];
   carried: number;
   capacity: number;
   waveActive: boolean;
@@ -531,6 +535,8 @@ export interface HudState {
   offline: { gold: number; secs: number } | null;
   /** Camp walls that exist, for the wall-health panel. */
   walls: HudWall[];
+  /** The full list of what is on your back. */
+  carryList: HudCarryList | null;
   /** Set while the player stands on the New Season pad. */
   prestige: HudPrestige | null;
   /** Star Shop modal (stars available to spend). */
@@ -580,6 +586,18 @@ export interface HudDragon {
   roar?: number;
 }
 
+export interface HudCarry {
+  t: CarryType;
+  n: number;
+}
+
+export interface HudCarryList {
+  rows: Array<HudCarry & { name: string; price: number; total: number }>;
+  count: number;
+  capacity: number;
+  worth: number;
+}
+
 export interface HudVows {
   icons: string;
   labels: string;
@@ -608,8 +626,7 @@ type Listener = (s: HudState) => void;
 export class HudStore {
   state: HudState = {
     gold: 0,
-    wood: 0,
-    stone: 0,
+    carry: [],
     carried: 0,
     capacity: 0,
     waveActive: false,
@@ -629,6 +646,7 @@ export class HudStore {
     vows: null,
     season: 1,
     goal: null,
+    carryList: null,
     prestige: null,
     frenzy: 0,
     frenzyT: 0,

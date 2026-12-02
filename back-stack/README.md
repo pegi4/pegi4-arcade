@@ -46,10 +46,18 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Diggers** mine ore and obsidian, and carriers haul bars and runes to the market first.
   - The **Monster Truck** gives +40 capacity and +15% speed.
   - Higher caps on the classic upgrades, with a steeper "tier 2" price past the old caps.
-- **Achievements (🏆):** 122 trophies, kept forever. Season trophies (chopping, fighting, earning, crafting, exploring, seasons) pay gold, the hardest permanent stars; counts marked "in one season" start over each season. Lifetime and feature trophies pay dust and chests. Trophies of systems you haven't met stay hidden, and **Almost there** lists the three closest.
+- **Achievements (🏆):** 125 trophies, kept forever. Season trophies (chopping, fighting, earning, crafting, exploring, seasons) pay gold, the hardest permanent stars; counts marked "in one season" start over each season. Lifetime and feature trophies pay dust and chests. Trophies of systems you haven't met stay hidden, and **Almost there** lists the three closest.
 - **Advisor (💡):** instant tips from your current game state. **Ask Claude** sends a compact summary of your save to Claude (`claude-opus-5-5`, low effort, streamed) and returns personal advice in your language. It uses your own Anthropic API key, which stays in this browser's localStorage and is sent only to api.anthropic.com. Server-side refusal fallbacks are enabled.
 - **Elder Dragon finale:** starting a New Season unleashes a giant golden-black Elder Dragon that sets the camp on fire for 50 seconds. Slay it for +50% bonus stars, or watch the town burn.
 - **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold). Up to four **Fishers** (Upgrades pad) do it for you and carry the catch to the market.
+- **Camp hands and the Crew tab (🏰 Kingdom):** six more kinds of helper keep the camp going. The tab lists every helper's job, count, hire price and why it is waiting, and each kind of camp hand has a switch that sends it to rest. Mastery does not wait for them, they reset with the season, and they earn nothing while you are away.
+  - **Suppliers** (up to 4, once a tower stands) keep towers loaded. They take only spare logs and stones (a pile keeps 20), otherwise they gather their own.
+  - **Menders** (2, once a wall stands) repair and rebuild walls without any goods.
+  - **Guards** (6, once a wall stands) stand watch at the gates and fight raiders there and in camp.
+  - **Bankers** (2, after Pine Ridge) carry the gold mound to your wallet.
+  - **Gardeners** (4, after Pine Ridge) work near you: everything within 6 m regrows 30% faster, never faster than half the usual time.
+  - **Spire Porters** (4, from Great Spire stage 5) take finished goods to the Spire, except those a build still needs.
+- **Carry list:** the top bar shows every kind of item on your back with its count, most valuable first. Tap it for the full list with prices and the total worth.
 - **Nothing hides a pad:** piles are at most about two units tall (the exact count is on the pad), a full back gets denser instead of endless, trees keep out of the sight lines, buildings dissolve in front of nearby pads, and labels show through whatever stands in front of them.
 - **Treasure mound:** uncollected gold grows from loose coins to stacks, sacks, chests, bars and a crowned mound.
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
@@ -85,6 +93,7 @@ Progress auto-saves to `localStorage`.
 ## Tech notes
 
 - Plain Three.js runs inside a React shell; React only renders the HUD.
+- Helpers are one instanced draw call per kind; their limbs are posed in the vertex shader.
 - `InstancedMesh` draws trees, rocks, every carried, flying or piled item, particles and the backdrop forest. The forest is chunked so frustum culling also trims the shadow pass.
 - Spring physics bend the back stack, and items fly in quadratic Bezier arcs.
 - Canopies between the camera and the player dissolve with a screen-door pattern, so trees never hide you.

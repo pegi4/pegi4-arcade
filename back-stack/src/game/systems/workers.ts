@@ -1,27 +1,38 @@
 // Autonomous helpers: lumberjacks chop & deliver logs to the sawmill, miners
 // break rocks for the stonemason, carriers haul goods to the market, fishers work
-// the lagoon (see fishers.ts).
+// the lagoon (see fishers.ts), camp hands keep everything going (see crew.ts).
 import * as THREE from 'three';
 import { CARRY_TYPES, WORKER, type CarryType, type WorkerKind } from '../config';
-import { Humanoid, type HumanoidStyle } from '../entities/humanoid';
+import type { HumanoidStyle } from '../entities/humanoid';
+import { CrewPose, CrewRenderer } from '../fx/crew';
+import { CAMP, isCamp } from '../crew';
 import { BUILDINGS, findPath } from '../world/layout';
 import type { Game } from '../Game';
 import { isMineral, type NodeKind, type ResNode } from './nodes';
 import { Carrier } from './stack';
+import { Crew, type Step } from './crew';
+import type { Enemy } from './combat';
+import type { Wall } from './walls';
 import { CATCH, aroundLagoon, catchScore, catchSpot, isCatch } from './fishers';
 import { FACTORIES, type FactoryDef, type FactoryId } from './factories';
 import { angleLerp, damp } from '../util';
 import { JEWEL_IN_PILE, JEWEL_OUT_PILE, MASON_IN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 
-type WState = 'seek' | 'walk' | 'chop' | 'deliver' | 'unload' | 'toSaw' | 'load' | 'toMarket' | 'sell' | 'idle';
+type WState = 'seek' | 'walk' | 'chop' | 'deliver' | 'unload' | 'toSaw' | 'load' | 'toMarket' | 'sell' | 'idle' | 'go' | 'do';
 
-const LOOK: Record<WorkerKind, Pick<HumanoidStyle, 'shirt' | 'pants' | 'hat' | 'hatKind' | 'tool'>> = {
-  lumberjack: { shirt: 0xff9f1c, pants: 0x5b4636, hat: 0xffd23f, hatKind: 'helmet', tool: 'axe' },
-  carrier: { shirt: 0x2ec4b6, pants: 0x5b4636, hat: 0xffffff, hatKind: 'cap', tool: 'none' },
-  miner: { shirt: 0x7d8796, pants: 0x3c4a66, hat: 0xff7b39, hatKind: 'helmet', tool: 'pick' },
-  prospector: { shirt: 0x8f5bff, pants: 0x3c4a66, hat: 0xff4fd8, hatKind: 'helmet', tool: 'pick' },
-  digger: { shirt: 0x3a2f36, pants: 0x3c4a66, hat: 0xffc21a, hatKind: 'helmet', tool: 'pick' },
-  fisher: { shirt: 0x2f6fd0, pants: 0xf2b632, hat: 0xf0d58a, hatKind: 'straw', tool: 'rod' },
+const LOOK: Record<WorkerKind, Omit<HumanoidStyle, 'skin'>> = {
+  lumberjack: { backpack: true, shirt: 0xff9f1c, pants: 0x5b4636, hat: 0xffd23f, hatKind: 'helmet', tool: 'axe' },
+  carrier: { backpack: true, shirt: 0x2ec4b6, pants: 0x5b4636, hat: 0xffffff, hatKind: 'cap', tool: 'none' },
+  miner: { backpack: true, shirt: 0x7d8796, pants: 0x3c4a66, hat: 0xff7b39, hatKind: 'helmet', tool: 'pick' },
+  prospector: { backpack: true, shirt: 0x8f5bff, pants: 0x3c4a66, hat: 0xff4fd8, hatKind: 'helmet', tool: 'pick' },
+  digger: { backpack: true, shirt: 0x3a2f36, pants: 0x3c4a66, hat: 0xffc21a, hatKind: 'helmet', tool: 'pick' },
+  fisher: { backpack: true, shirt: 0x2f6fd0, pants: 0xf2b632, hat: 0xf0d58a, hatKind: 'straw', tool: 'rod' },
+  supplier: { backpack: true, shirt: 0x3f9a52, pants: 0x4a5a2e, hat: 0x2f7d46, hatKind: 'hood', tool: 'none' },
+  mender: { shirt: 0xc9703a, pants: 0x3c4a66, hat: 0xf4f1e6, hatKind: 'helmet', tool: 'hammer' },
+  banker: { backpack: true, shirt: 0x2d2a4a, pants: 0x2b2b35, hat: 0x26233c, hatKind: 'tophat', tool: 'none' },
+  guard: { shirt: 0xc03a3a, pants: 0x3c4450, hat: 0xb9c3cf, hatKind: 'knight', tool: 'sword', shield: true },
+  gardener: { shirt: 0x8ccf4d, pants: 0x3a6ea5, hat: 0xe8d28a, hatKind: 'straw', tool: 'can' },
+  porter: { backpack: true, shirt: 0x7a4fd0, pants: 0x3a2f5a, hat: 0xffc93c, hatKind: 'cap', tool: 'none' },
 };
 
 /** Loose goods a harvester picks up around it (diggers: whatever their factory takes). */
@@ -32,10 +43,20 @@ const LOOSE: Record<WorkerKind, readonly CarryType[]> = {
   prospector: ['crystal'],
   digger: ['ore'],
   fisher: CATCH,
+  supplier: [],
+  mender: [],
+  banker: [],
+  guard: [],
+  gardener: [],
+  porter: [],
 };
 
+/** What a Supplier picks up while it gathers. */
+const PICK: Partial<Record<CarryType, readonly CarryType[]>> = { log: ['log'], stone: ['stone'] };
+const NONE: readonly CarryType[] = [];
+
 export class Worker {
-  rig: Humanoid;
+  pose = new CrewPose();
   pos: THREE.Vector3;
   yaw = 0;
   carrier: Carrier;
@@ -53,19 +74,33 @@ export class Worker {
   lastZ = 0;
   /** Where a carrier is currently loading from. */
   src: 'saw' | 'mason' | 'jeweler' | FactoryId = 'saw';
-  constructor(public id: number, public kind: WorkerKind, scene: THREE.Scene, x: number, z: number, bonusCap: number) {
-    this.rig = new Humanoid({ skin: 0xffd2a8, backpack: true, scale: 0.86, ...LOOK[kind] });
-    scene.add(this.rig.root);
+  // --- camp hands (crew.ts)
+  step: Step = 'rest';
+  /** Why it has nothing to do. */
+  why = '';
+  /** Seconds on this errand; seconds until it thinks again. */
+  errand = 0;
+  think = 0;
+  /** Where it works. */
+  at = { x: 0, z: 0 };
+  want: CarryType | null = null;
+  tower = -1;
+  wall: Wall | null = null;
+  foe: Enemy | null = null;
+  /** Gold in a Banker's sack. */
+  cash = 0;
+
+  constructor(public id: number, public kind: WorkerKind, x: number, z: number, bonusCap: number) {
     this.pos = new THREE.Vector3(x, 0, z);
     this.carrier = new Carrier(this.pos, Worker.baseCapacity(kind) + bonusCap, 1.08, 0.46, 0.86);
-    this.carrier.onCatch = () => (this.rig.squash = 1);
+    this.carrier.onCatch = () => (this.pose.squash = 1);
     this.state = kind === 'carrier' ? 'toSaw' : 'seek';
     this.lastX = x;
     this.lastZ = z;
   }
 
   static baseCapacity(kind: WorkerKind): number {
-    return WORKER.capacity + (kind === 'carrier' ? 3 : 0);
+    return WORKER.capacity + (kind === 'carrier' || kind === 'supplier' ? 3 : kind === 'porter' ? 5 : 0);
   }
 
   get harvester(): boolean {
@@ -75,26 +110,39 @@ export class Worker {
 
 export class Workers {
   list: Worker[] = [];
+  readonly crew: Crew;
   private nextId = 1;
   private tmp = new THREE.Vector3();
-  constructor(private g: Game) {}
+  private bodies: CrewRenderer;
+
+  constructor(private g: Game) {
+    this.crew = new Crew(g, this);
+    this.bodies = new CrewRenderer(g.scene, LOOK);
+  }
+
+  countOf(kind: WorkerKind): number {
+    let n = 0;
+    for (const w of this.list) if (w.kind === kind) n++;
+    return n;
+  }
 
   hire(kind: WorkerKind, animate: boolean): Worker {
-    const w = new Worker(this.nextId++, kind, this.g.scene, BUILDINGS.hut.x - 1.5 + Math.random(), BUILDINGS.hut.z - 2.2, this.g.crewCap);
+    const w = new Worker(this.nextId++, kind, BUILDINGS.hut.x - 1.5 + Math.random(), BUILDINGS.hut.z - 2.2, this.g.crewCap);
     this.list.push(w);
+    this.crew.recruited();
     if (animate) {
       this.g.particles.burst(w.pos.x, 1, w.pos.z, { count: 24, color: [0xffffff, 0xffe14a, 0x9dff8a], speed: 4, up: 5, size: 0.12 });
-      w.rig.squash = 1;
+      w.pose.squash = 1;
     }
     return w;
   }
 
-  private go(w: Worker, x: number, z: number): void {
+  go(w: Worker, x: number, z: number): void {
     w.path = aroundLagoon(w.pos.x, w.pos.z, findPath(w.pos.x, w.pos.z, x, z));
   }
 
   /** Take the load to the market stall (fishers queue on the other side). */
-  private goSell(w: Worker): void {
+  goSell(w: Worker): void {
     w.state = 'toMarket';
     this.go(w, BUILDINGS.marketIn.x + (w.kind === 'fisher' ? 1.3 : -1.3), BUILDINGS.marketIn.z + 0.4);
   }
@@ -133,11 +181,12 @@ export class Workers {
       w.waited += 1.5;
       w.state = 'idle';
       w.timer = 1.5;
+      w.why = 'Waiting for the next catch';
     }
   }
 
   /** Follows the path; returns true once at the final waypoint. */
-  private follow(w: Worker, dt: number, arrive = 0.35): boolean {
+  follow(w: Worker, dt: number, arrive = 0.35): boolean {
     if (!w.path.length) return true;
     const wp = w.path[0];
     const dx = wp.x - w.pos.x;
@@ -148,7 +197,7 @@ export class Workers {
       w.path.shift();
       return w.path.length === 0;
     }
-    const sp = WORKER.speed * this.g.crewSpeed * dt;
+    const sp = WORKER.speed * this.g.crewSpeed * dt * (w.kind === 'guard' ? CAMP.guard.pace : 1);
     const nx = w.pos.x + (dx / d) * Math.min(sp, d);
     const nz = w.pos.z + (dz / d) * Math.min(sp, d);
     this.g.moveAgent(w.pos, nx, nz, 0.32, w.target);
@@ -228,6 +277,10 @@ export class Workers {
           if (w.timer <= 0) w.state = w.harvester ? 'seek' : 'toSaw';
           break;
         case 'seek': {
+          if (isCamp(w.kind)) {
+            this.crew.plan(w);
+            break;
+          }
           if (w.kind === 'fisher') {
             this.seekCatch(w);
             break;
@@ -236,6 +289,7 @@ export class Workers {
           if ((w.kind === 'miner' && !g.world.mason) || (w.kind === 'prospector' && !g.world.jeweler) || (w.kind === 'digger' && !this.digFactory(w))) {
             w.state = 'idle';
             w.timer = 2;
+            w.why = 'Its building is not built yet';
             break;
           }
           // reassigned digger still holding the other factory's input: drop it off there first
@@ -275,6 +329,7 @@ export class Workers {
             } else {
               w.state = 'idle';
               w.timer = 1.5;
+              w.why = wantRock ? 'Waiting for rocks to grow back' : wantCrystal ? 'Waiting for crystals to grow back' : fac ? `Waiting for ${fac.input === 'ore' ? 'gold ore' : fac.input} to grow back` : 'Waiting for trees to grow back';
             }
             break;
           }
@@ -285,6 +340,10 @@ export class Workers {
           w.state = 'walk';
           break;
         }
+        case 'go':
+        case 'do':
+          this.crew.update(w, dt);
+          break;
         case 'walk': {
           const t = w.target;
           if (!t || t.state !== 'alive') {
@@ -431,7 +490,9 @@ export class Workers {
         }
       }
       // harvesters vacuum up loose logs / stones nearby
-      if (w.harvester && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, w.kind === 'digger' ? [this.digFactory(w)?.input ?? 'ore'] : LOOSE[w.kind]);
+      if (w.kind === 'supplier') {
+        if ((w.state === 'walk' || w.state === 'chop') && w.want && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, PICK[w.want] ?? NONE);
+      } else if (w.harvester && !isCamp(w.kind) && w.carrier.free > 0) g.collectPickups(w.pos, w.carrier, 1.4, w.kind === 'digger' ? [this.digFactory(w)?.input ?? 'ore'] : LOOSE[w.kind]);
 
       // stuck detection while walking: re-path
       if (w.speed01 > 0) {
@@ -446,6 +507,7 @@ export class Workers {
             if (w.target && w.target.claimedBy === w.id) w.target.claimedBy = -1;
             w.target = null;
             w.path = [];
+            w.why = '';
             if (w.harvester) w.state = 'seek';
             else if (w.carrier.count > 0) this.goSell(w);
             else w.state = 'toSaw';
@@ -455,18 +517,22 @@ export class Workers {
       w.lastX = w.pos.x;
       w.lastZ = w.pos.z;
 
-      w.rig.root.position.copy(w.pos);
-      w.rig.root.rotation.y = w.yaw;
-      w.rig.swing = w.swingT;
+      w.pose.swing = w.swingT;
       w.carrier.yaw = w.yaw;
       const vx = Math.sin(w.yaw) * w.speed01 * WORKER.speed * g.crewSpeed;
       const vz = Math.cos(w.yaw) * w.speed01 * WORKER.speed * g.crewSpeed;
       w.carrier.update(dt, vx, vz);
-      w.rig.animate(dt, w.speed01, time);
+      w.pose.animate(dt, w.speed01, time);
     }
   }
 
   render(time: number): void {
-    for (const w of this.list) w.carrier.render(this.g.items, time, this.tmp);
+    this.bodies.begin(this.g.camera);
+    for (const w of this.list) {
+      this.bodies.push(w.kind, w.pos, w.yaw, w.pose);
+      w.carrier.render(this.g.items, time, this.tmp);
+      if (w.cash > 0) this.crew.renderCash(w, time);
+    }
+    this.bodies.end();
   }
 }

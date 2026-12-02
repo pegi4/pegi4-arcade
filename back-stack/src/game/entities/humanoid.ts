@@ -1,5 +1,5 @@
-// Chibi low-poly character rig shared by the player, workers, customers and
-// goblins. Each rig is ~7 draw calls; limbs pivot at the joints.
+// Chibi low-poly character rig shared by the player, customers and goblins
+// (helpers are drawn from the same parts, see fx/crew.ts). Each rig is ~7 draw calls; limbs pivot at the joints.
 import * as THREE from 'three';
 import { MAT, merge, paint } from '../world/meshes';
 import { COLORS } from '../config';
@@ -10,9 +10,10 @@ export interface HumanoidStyle {
   shirt: number;
   pants: number;
   hat?: number | null;
-  hatKind?: 'cap' | 'helmet' | 'hood' | 'crown' | 'straw' | 'none';
+  hatKind?: 'cap' | 'helmet' | 'hood' | 'crown' | 'straw' | 'tophat' | 'knight' | 'none';
   ears?: boolean;
-  tool?: 'axe' | 'club' | 'pick' | 'rod' | 'none' | 'sack';
+  tool?: 'axe' | 'club' | 'pick' | 'rod' | 'hammer' | 'sword' | 'can' | 'none' | 'sack';
+  shield?: boolean;
   backpack?: boolean;
   scale?: number;
   belly?: boolean;
@@ -23,6 +24,133 @@ function T(g: THREE.BufferGeometry, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0,
   const sc = Array.isArray(s) ? new THREE.Vector3(...s) : new THREE.Vector3(s, s, s);
   m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), sc);
   return g.applyMatrix4(m);
+}
+
+/** Geometry of every part, each around its own joint. */
+export interface HumanoidParts {
+  torso: THREE.BufferGeometry;
+  head: THREE.BufferGeometry;
+  armL: THREE.BufferGeometry;
+  armR: THREE.BufferGeometry;
+  leg: THREE.BufferGeometry;
+  /** Held in the right hand (around the same joint as the arm). */
+  tool: THREE.BufferGeometry | null;
+}
+
+/** Where the joints are. */
+export const JOINT = { head: 1.25, armX: 0.32, armY: 0.96, legX: 0.13, legY: 0.44 };
+
+export function humanoidParts(style: HumanoidStyle): HumanoidParts {
+  // torso (+ optional backpack frame)
+  const torso: THREE.BufferGeometry[] = [
+    paint(T(new THREE.BoxGeometry(0.5, 0.55, 0.34), 0, 0.72, 0), style.shirt, 0.08, 1),
+    paint(T(new THREE.BoxGeometry(0.52, 0.1, 0.36), 0, 0.47, 0), style.pants, 0.05, 2),
+  ];
+  if (style.belly) torso.push(paint(T(new THREE.SphereGeometry(0.24, 7, 5), 0, 0.66, 0.1, 0, 0, 0, [1, 0.9, 0.8]), style.shirt, 0.06));
+  if (style.backpack) {
+    torso.push(paint(T(new THREE.BoxGeometry(0.08, 0.8, 0.08), -0.2, 0.85, -0.28), COLORS.woodDark));
+    torso.push(paint(T(new THREE.BoxGeometry(0.08, 0.8, 0.08), 0.2, 0.85, -0.28), COLORS.woodDark));
+    torso.push(paint(T(new THREE.BoxGeometry(0.62, 0.07, 0.42), 0, 1.02, -0.38), COLORS.wood, 0.05));
+    torso.push(paint(T(new THREE.BoxGeometry(0.5, 0.06, 0.06), 0, 0.6, -0.28), COLORS.wood));
+    torso.push(paint(T(new THREE.BoxGeometry(0.06, 0.55, 0.06), -0.16, 0.75, 0.18, 0.2, 0, 0), 0x6b4226));
+    torso.push(paint(T(new THREE.BoxGeometry(0.06, 0.55, 0.06), 0.16, 0.75, 0.18, 0.2, 0, 0), 0x6b4226));
+  }
+  if (style.tool === 'sack') torso.push(paint(T(new THREE.SphereGeometry(0.22, 6, 5), 0, 0.78, -0.3), 0xd8c08f, 0.1));
+
+  // head
+  const headParts: THREE.BufferGeometry[] = [paint(new THREE.IcosahedronGeometry(0.27, 1), style.skin, 0.04, 3)];
+  headParts.push(paint(T(new THREE.SphereGeometry(0.045, 5, 4), -0.1, 0.03, 0.24), 0x2b2b2b));
+  headParts.push(paint(T(new THREE.SphereGeometry(0.045, 5, 4), 0.1, 0.03, 0.24), 0x2b2b2b));
+  if (style.ears) {
+    headParts.push(paint(T(new THREE.ConeGeometry(0.09, 0.32, 4), -0.32, 0.05, 0, 0, 0, Math.PI / 2.4), style.skin, 0.05));
+    headParts.push(paint(T(new THREE.ConeGeometry(0.09, 0.32, 4), 0.32, 0.05, 0, 0, 0, -Math.PI / 2.4), style.skin, 0.05));
+    headParts.push(paint(T(new THREE.ConeGeometry(0.05, 0.1, 4), 0, -0.02, 0.3, Math.PI / 2, 0, 0), style.skin));
+  } else {
+    headParts.push(paint(T(new THREE.SphereGeometry(0.05, 5, 4), 0, -0.04, 0.27), 0xffb08a));
+  }
+  const hk = style.hatKind ?? 'none';
+  if (hk === 'cap' && style.hat != null) {
+    headParts.push(paint(T(new THREE.SphereGeometry(0.29, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.06, 0), style.hat, 0.05));
+    headParts.push(paint(T(new THREE.BoxGeometry(0.36, 0.04, 0.22), 0, 0.08, 0.25), style.hat, 0.05));
+  } else if (hk === 'helmet' && style.hat != null) {
+    headParts.push(paint(T(new THREE.SphereGeometry(0.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.05, 0), style.hat, 0.05));
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 10), 0, 0.06, 0), style.hat, 0.05));
+  } else if (hk === 'hood' && style.hat != null) {
+    headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));
+  } else if (hk === 'straw' && style.hat != null) {
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.2, 0.52, 0.12, 12), 0, 0.15, 0), style.hat, 0.07));
+    headParts.push(paint(T(new THREE.ConeGeometry(0.27, 0.24, 10), 0, 0.32, 0), style.hat, 0.07));
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.245, 0.27, 0.06, 10), 0, 0.22, 0), 0xe8483a));
+  } else if (hk === 'tophat' && style.hat != null) {
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 10), 0, 0.17, 0), style.hat, 0.05));
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.23, 0.21, 0.36, 10), 0, 0.36, 0), style.hat, 0.05));
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.235, 0.235, 0.08, 10), 0, 0.23, 0), 0xffc93c));
+  } else if (hk === 'knight' && style.hat != null) {
+    headParts.push(paint(T(new THREE.SphereGeometry(0.31, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.03, -0.01), style.hat, 0.06));
+    headParts.push(paint(T(new THREE.BoxGeometry(0.06, 0.26, 0.05), 0, 0.02, 0.3), style.hat, 0.06));
+    headParts.push(paint(T(new THREE.BoxGeometry(0.07, 0.22, 0.4), 0, 0.38, -0.06, 0.2, 0, 0), 0xe8483a, 0.08));
+  } else if (hk === 'crown' && style.hat != null) {
+    headParts.push(paint(T(new THREE.CylinderGeometry(0.24, 0.26, 0.12, 8), 0, 0.27, 0), style.hat, 0.05));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      headParts.push(paint(T(new THREE.ConeGeometry(0.06, 0.18, 4), Math.cos(a) * 0.2, 0.41, Math.sin(a) * 0.2), style.hat, 0.05));
+    }
+    headParts.push(paint(T(new THREE.OctahedronGeometry(0.06, 0), 0, 0.29, 0.25), 0xe8483a));
+  }
+  // limbs
+  const arm = () => [paint(T(new THREE.BoxGeometry(0.14, 0.42, 0.14), 0, -0.2, 0), style.shirt, 0.06), paint(T(new THREE.SphereGeometry(0.085, 5, 4), 0, -0.44, 0), style.skin)];
+  const armL = arm();
+  if (style.shield) {
+    armL.push(paint(T(new THREE.CylinderGeometry(0.27, 0.27, 0.06, 8), -0.1, -0.36, 0.1, 0, 0, Math.PI / 2), 0xb3bcc6, 0.05));
+    armL.push(paint(T(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 8), -0.11, -0.36, 0.1, 0, 0, Math.PI / 2), style.shirt, 0.05));
+    armL.push(paint(T(new THREE.SphereGeometry(0.06, 5, 4), -0.16, -0.36, 0.1), 0xffc93c));
+  }
+  const leg = merge([paint(T(new THREE.BoxGeometry(0.17, 0.42, 0.18), 0, -0.21, 0), style.pants, 0.06), paint(T(new THREE.BoxGeometry(0.19, 0.08, 0.26), 0, -0.42, 0.04), 0x5a3a22)]);
+
+  let tool: THREE.BufferGeometry | null = null;
+  if (style.tool && style.tool !== 'none' && style.tool !== 'sack') {
+    const parts =
+      style.tool === 'pick'
+        ? [
+            paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
+            paint(T(new THREE.BoxGeometry(0.06, 0.08, 0.5), 0, 0.22, 0.04, 0.25, 0, 0), 0xb3bcc6, 0.05),
+          ]
+        : style.tool === 'rod'
+        ? [
+            // thin pole, reel, and a line with a red float hanging from the tip
+            paint(T(new THREE.CylinderGeometry(0.018, 0.04, 1.7, 5), 0, 0.5, 0), 0x8a5a2e, 0.05),
+            paint(T(new THREE.CylinderGeometry(0.08, 0.08, 0.07, 8), 0, -0.02, 0.07, 0, 0, Math.PI / 2), 0xdfe6ee),
+            paint(T(new THREE.CylinderGeometry(0.012, 0.012, 0.6, 3), 0, 1.33, 0.3, Math.PI / 2, 0, 0), 0xffffff),
+            paint(T(new THREE.SphereGeometry(0.07, 6, 5), 0, 1.33, 0.62), 0xff4a3c),
+          ]
+        : style.tool === 'hammer'
+        ? [
+            paint(T(new THREE.BoxGeometry(0.06, 0.62, 0.06), 0, -0.08, 0), COLORS.woodDark),
+            paint(T(new THREE.BoxGeometry(0.16, 0.16, 0.34), 0, 0.22, 0.02), 0x8b95a1, 0.06),
+          ]
+        : style.tool === 'sword'
+        ? [
+            paint(T(new THREE.BoxGeometry(0.06, 0.2, 0.06), 0, -0.1, 0), 0x6b4226),
+            paint(T(new THREE.BoxGeometry(0.08, 0.06, 0.28), 0, 0.02, 0), 0xffc93c),
+            paint(T(new THREE.BoxGeometry(0.04, 0.62, 0.12), 0, 0.34, 0), 0xe8eef4, 0.05),
+            paint(T(new THREE.ConeGeometry(0.06, 0.14, 4), 0, 0.72, 0, 0, Math.PI / 4, 0), 0xffffff),
+          ]
+        : style.tool === 'can'
+        ? [
+            paint(T(new THREE.CylinderGeometry(0.15, 0.17, 0.28, 8), 0, -0.04, 0.06, -Math.PI / 2, 0, 0), 0x3fb0c8, 0.06),
+            paint(T(new THREE.CylinderGeometry(0.03, 0.05, 0.36, 5), 0, 0.2, -0.02, 0.5, 0, 0), 0x2f93aa),
+            paint(T(new THREE.CylinderGeometry(0.09, 0.05, 0.06, 7), 0, 0.37, 0.07, 0.5, 0, 0), 0xdfe6ee),
+          ]
+        : style.tool === 'axe'
+        ? [
+            paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
+            paint(T(new THREE.BoxGeometry(0.06, 0.2, 0.26), 0, 0.2, 0.13), 0xdfe6ee, 0.05),
+            paint(T(new THREE.BoxGeometry(0.07, 0.22, 0.05), 0, 0.2, 0.27), 0xffffff),
+          ]
+        : [paint(T(new THREE.CylinderGeometry(0.1, 0.05, 0.75, 6), 0, 0.05, 0), 0x8a5a2e, 0.1), paint(T(new THREE.DodecahedronGeometry(0.13, 0), 0, 0.38, 0), 0x6b4226)];
+    tool = merge(parts).rotateX(Math.PI / 2).translate(0, -0.42, 0.08);
+  }
+  return { torso: merge(torso), head: merge(headParts), armL: merge(armL), armR: merge(arm()), leg, tool };
 }
 
 export class Humanoid {
@@ -49,108 +177,26 @@ export class Humanoid {
     this.root.scale.setScalar(s);
     this.root.add(this.body);
 
-    // torso (+ optional backpack frame)
-    const torso: THREE.BufferGeometry[] = [
-      paint(T(new THREE.BoxGeometry(0.5, 0.55, 0.34), 0, 0.72, 0), style.shirt, 0.08, 1),
-      paint(T(new THREE.BoxGeometry(0.52, 0.1, 0.36), 0, 0.47, 0), style.pants, 0.05, 2),
-    ];
-    if (style.belly) torso.push(paint(T(new THREE.SphereGeometry(0.24, 7, 5), 0, 0.66, 0.1, 0, 0, 0, [1, 0.9, 0.8]), style.shirt, 0.06));
-    if (style.backpack) {
-      torso.push(paint(T(new THREE.BoxGeometry(0.08, 0.8, 0.08), -0.2, 0.85, -0.28), COLORS.woodDark));
-      torso.push(paint(T(new THREE.BoxGeometry(0.08, 0.8, 0.08), 0.2, 0.85, -0.28), COLORS.woodDark));
-      torso.push(paint(T(new THREE.BoxGeometry(0.62, 0.07, 0.42), 0, 1.02, -0.38), COLORS.wood, 0.05));
-      torso.push(paint(T(new THREE.BoxGeometry(0.5, 0.06, 0.06), 0, 0.6, -0.28), COLORS.wood));
-      torso.push(paint(T(new THREE.BoxGeometry(0.06, 0.55, 0.06), -0.16, 0.75, 0.18, 0.2, 0, 0), 0x6b4226));
-      torso.push(paint(T(new THREE.BoxGeometry(0.06, 0.55, 0.06), 0.16, 0.75, 0.18, 0.2, 0, 0), 0x6b4226));
-    }
-    if (style.tool === 'sack') torso.push(paint(T(new THREE.SphereGeometry(0.22, 6, 5), 0, 0.78, -0.3), 0xd8c08f, 0.1));
-    const torsoMesh = new THREE.Mesh(merge(torso), mat);
+    const parts = humanoidParts(style);
+    const torsoMesh = new THREE.Mesh(parts.torso, mat);
     torsoMesh.castShadow = true;
     this.body.add(torsoMesh);
-
-    // head
-    const headParts: THREE.BufferGeometry[] = [paint(new THREE.IcosahedronGeometry(0.27, 1), style.skin, 0.04, 3)];
-    headParts.push(paint(T(new THREE.SphereGeometry(0.045, 5, 4), -0.1, 0.03, 0.24), 0x2b2b2b));
-    headParts.push(paint(T(new THREE.SphereGeometry(0.045, 5, 4), 0.1, 0.03, 0.24), 0x2b2b2b));
-    if (style.ears) {
-      headParts.push(paint(T(new THREE.ConeGeometry(0.09, 0.32, 4), -0.32, 0.05, 0, 0, 0, Math.PI / 2.4), style.skin, 0.05));
-      headParts.push(paint(T(new THREE.ConeGeometry(0.09, 0.32, 4), 0.32, 0.05, 0, 0, 0, -Math.PI / 2.4), style.skin, 0.05));
-      headParts.push(paint(T(new THREE.ConeGeometry(0.05, 0.1, 4), 0, -0.02, 0.3, Math.PI / 2, 0, 0), style.skin));
-    } else {
-      headParts.push(paint(T(new THREE.SphereGeometry(0.05, 5, 4), 0, -0.04, 0.27), 0xffb08a));
-    }
-    const hk = style.hatKind ?? 'none';
-    if (hk === 'cap' && style.hat != null) {
-      headParts.push(paint(T(new THREE.SphereGeometry(0.29, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.06, 0), style.hat, 0.05));
-      headParts.push(paint(T(new THREE.BoxGeometry(0.36, 0.04, 0.22), 0, 0.08, 0.25), style.hat, 0.05));
-    } else if (hk === 'helmet' && style.hat != null) {
-      headParts.push(paint(T(new THREE.SphereGeometry(0.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.05, 0), style.hat, 0.05));
-      headParts.push(paint(T(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 10), 0, 0.06, 0), style.hat, 0.05));
-    } else if (hk === 'hood' && style.hat != null) {
-      headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));
-    } else if (hk === 'straw' && style.hat != null) {
-      headParts.push(paint(T(new THREE.CylinderGeometry(0.2, 0.52, 0.12, 12), 0, 0.15, 0), style.hat, 0.07));
-      headParts.push(paint(T(new THREE.ConeGeometry(0.27, 0.24, 10), 0, 0.32, 0), style.hat, 0.07));
-      headParts.push(paint(T(new THREE.CylinderGeometry(0.245, 0.27, 0.06, 10), 0, 0.22, 0), 0xe8483a));
-    } else if (hk === 'crown' && style.hat != null) {
-      headParts.push(paint(T(new THREE.CylinderGeometry(0.24, 0.26, 0.12, 8), 0, 0.27, 0), style.hat, 0.05));
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        headParts.push(paint(T(new THREE.ConeGeometry(0.06, 0.18, 4), Math.cos(a) * 0.2, 0.41, Math.sin(a) * 0.2), style.hat, 0.05));
-      }
-      headParts.push(paint(T(new THREE.OctahedronGeometry(0.06, 0), 0, 0.29, 0.25), 0xe8483a));
-    }
-    this.head = new THREE.Mesh(merge(headParts), mat);
-    this.head.position.set(0, 1.25, 0);
+    this.head = new THREE.Mesh(parts.head, mat);
+    this.head.position.set(0, JOINT.head, 0);
     this.head.castShadow = true;
     this.body.add(this.head);
-
-    // limbs
-    const armGeo = merge([paint(T(new THREE.BoxGeometry(0.14, 0.42, 0.14), 0, -0.2, 0), style.shirt, 0.06), paint(T(new THREE.SphereGeometry(0.085, 5, 4), 0, -0.44, 0), style.skin)]);
-    const legGeo = merge([paint(T(new THREE.BoxGeometry(0.17, 0.42, 0.18), 0, -0.21, 0), style.pants, 0.06), paint(T(new THREE.BoxGeometry(0.19, 0.08, 0.26), 0, -0.42, 0.04), 0x5a3a22)]);
-    for (const [g, x] of [[this.armL, -0.32], [this.armR, 0.32]] as const) {
-      g.position.set(x, 0.96, 0);
-      const m = new THREE.Mesh(armGeo, mat);
-      m.castShadow = false;
-      g.add(m);
+    const limb = (g: THREE.Group, x: number, y: number, geo: THREE.BufferGeometry) => {
+      g.position.set(x, y, 0);
+      g.add(new THREE.Mesh(geo, mat));
       this.body.add(g);
-    }
-    for (const [g, x] of [[this.legL, -0.13], [this.legR, 0.13]] as const) {
-      g.position.set(x, 0.44, 0);
-      const m = new THREE.Mesh(legGeo, mat);
-      m.castShadow = false;
-      g.add(m);
-      this.body.add(g);
-    }
-
-    if (style.tool && style.tool !== 'none' && style.tool !== 'sack') {
-      const parts =
-        style.tool === 'pick'
-          ? [
-              paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
-              paint(T(new THREE.BoxGeometry(0.06, 0.08, 0.5), 0, 0.22, 0.04, 0.25, 0, 0), 0xb3bcc6, 0.05),
-            ]
-          : style.tool === 'rod'
-          ? [
-              // thin pole, reel, and a line with a red float hanging from the tip
-              paint(T(new THREE.CylinderGeometry(0.018, 0.04, 1.7, 5), 0, 0.5, 0), 0x8a5a2e, 0.05),
-              paint(T(new THREE.CylinderGeometry(0.08, 0.08, 0.07, 8), 0, -0.02, 0.07, 0, 0, Math.PI / 2), 0xdfe6ee),
-              paint(T(new THREE.CylinderGeometry(0.012, 0.012, 0.6, 3), 0, 1.33, 0.3, Math.PI / 2, 0, 0), 0xffffff),
-              paint(T(new THREE.SphereGeometry(0.07, 6, 5), 0, 1.33, 0.62), 0xff4a3c),
-            ]
-          : style.tool === 'axe'
-          ? [
-              paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
-              paint(T(new THREE.BoxGeometry(0.06, 0.2, 0.26), 0, 0.2, 0.13), 0xdfe6ee, 0.05),
-              paint(T(new THREE.BoxGeometry(0.07, 0.22, 0.05), 0, 0.2, 0.27), 0xffffff),
-            ]
-          : [paint(T(new THREE.CylinderGeometry(0.1, 0.05, 0.75, 6), 0, 0.05, 0), 0x8a5a2e, 0.1), paint(T(new THREE.DodecahedronGeometry(0.13, 0), 0, 0.38, 0), 0x6b4226)];
-      const tool = new THREE.Mesh(merge(parts), mat);
-      tool.castShadow = false;
-      tool.position.set(0, -0.42, 0.08);
-      tool.rotation.x = Math.PI / 2;
-      this.armR.add(tool);
-      this.tool = tool;
+    };
+    limb(this.armL, -JOINT.armX, JOINT.armY, parts.armL);
+    limb(this.armR, JOINT.armX, JOINT.armY, parts.armR);
+    limb(this.legL, -JOINT.legX, JOINT.legY, parts.leg);
+    limb(this.legR, JOINT.legX, JOINT.legY, parts.leg);
+    if (parts.tool) {
+      this.tool = new THREE.Mesh(parts.tool, mat);
+      this.armR.add(this.tool);
     }
     overLabels(this.root);
   }

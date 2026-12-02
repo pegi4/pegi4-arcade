@@ -4,6 +4,7 @@
 // is false stay hidden, and the button itself only appears once a tab is open.
 import { RECORD_KEYS, type SaveData, lifetime } from '../state';
 import { fmt } from '../util';
+import type { CrewView } from './crew';
 import type { OrdersView } from './orders';
 import { RECORD_LABEL } from './records';
 import type { RelicsView } from './relics';
@@ -22,6 +23,7 @@ export interface HubRow {
 export interface KingdomViews {
   relics: RelicsView;
   regions: RenownView;
+  crew: CrewView;
   war: WarView;
   spire: SpireView;
   orders: OrdersView;
@@ -56,6 +58,13 @@ const TABS: { [K in KingdomTab]: TabDef<K> } = {
     open: (g) => g.renown.unlocked,
     badge: (g) => g.renown.awake,
     view: (g) => g.renown.view(),
+  },
+  crew: {
+    id: 'crew',
+    icon: '👷',
+    label: 'Crew',
+    open: (g) => g.save.workers.length > 0 || g.save.meta.seasons > 0,
+    view: (g) => g.workers.crew.view(),
   },
   war: {
     id: 'war',

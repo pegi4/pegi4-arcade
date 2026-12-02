@@ -5,6 +5,7 @@ import {
   CAMERA_YAW,
   CARRY_TYPES,
   COLORS,
+  HIRE_KIND,
   HIRE_ORDER,
   MASTERY,
   PERKS,
@@ -29,8 +30,10 @@ import {
   type ItemType,
   type UpgradeId,
   type PerkId,
+  type WorkerKind,
   type TowerKind,
   type BuildingCaps,
+  type HireId,
   type OverdriveId,
   buildingCaps,
   overdriveChance,
@@ -50,6 +53,7 @@ import { Pad, overLabels, type PadKind, type PadLine } from './systems/pads';
 import { PadView } from './systems/padview';
 import { COIN_PILE, Economy, SAW_IN_PILE, SAW_OUT_PILE } from './systems/economy';
 import { Worker, Workers } from './systems/workers';
+import { HELPERS, isCamp } from './crew';
 import { Combat, type Enemy } from './systems/combat';
 import { WALL_REPAIR, Walls } from './systems/walls';
 import { Dragon } from './systems/dragon';
@@ -60,6 +64,7 @@ import { forgetCloud } from '../online/cloud';
 import { SaveOwner } from './owner';
 import { HudStore, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
 import { Feel, type Tier } from './systems/feel';
+import { CarryHud } from './systems/carrylist';
 import { Hub, unopened } from './systems/hub';
 import { Relics } from './systems/relics';
 import { Renown } from './systems/renown';
@@ -100,7 +105,20 @@ const COIN_ONLY: readonly ItemType[] = ['coin'];
 /** Late-game builds in the order the hints suggest them. */
 const BUILD_ORDER = ['mason', 'monument', 'caverns', 'jeweler', 'meadow', 'frost', 'smelter', 'lagoon', 'ember', 'runeforge'];
 /** Upgrades whose card is not called like the upgrade itself. */
-const UPG_NAME: Partial<Record<UpgradeId, string>> = { workers: 'Your crew', miners: 'The miners', prospectors: 'The prospectors', diggers: 'The diggers', fishers: 'The fishers' };
+const UPG_NAME: Partial<Record<UpgradeId, string>> = { workers: 'Your crew', miners: 'The miners', prospectors: 'The prospectors', diggers: 'The diggers', fishers: 'The fishers', suppliers: 'The suppliers', menders: 'The menders', bankers: 'The bankers', guards: 'The guards', gardeners: 'The gardeners', porters: 'The porters' };
+/** What is said when somebody joins. */
+const JOINED: Record<HireId, string> = {
+  miners: 'A miner joined your camp!',
+  prospectors: 'A prospector joined your camp!',
+  diggers: 'A digger joined: mines gold ore & obsidian!',
+  fishers: 'A fisher joined: brings fish & pearls to the market!',
+  suppliers: 'A supplier joined: keeps your towers loaded!',
+  menders: 'A mender joined: repairs your walls!',
+  bankers: 'A banker joined: brings the gold to your wallet!',
+  guards: 'A guard joined: fights at the gates!',
+  gardeners: 'A gardener joined: things regrow faster near them!',
+  porters: 'A porter joined: carries goods to the Great Spire!',
+};
 /** All bonus yields together add at most this per node. */
 const MAX_EXTRA_YIELD = 2;
 
@@ -144,6 +162,7 @@ export class Game {
   orders: Orders;
   records: Records;
   trophies: Trophies;
+  carryHud: CarryHud;
   online: Online;
   crates: Crates;
   private toasts: Toasts;
@@ -258,7 +277,7 @@ export class Game {
     this.nodes = new Nodes(this.scene);
     for (const c of SPIRE_CLEAR) this.nodes.blockArea(...c);
     this.nodes.onFelled = (n) => this.onFelled(n);
-    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n) * this.spire.regrow * this.atlas.regrow * this.season.regrow;
+    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n) * this.workers.crew.regrow(n) * this.spire.regrow * this.atlas.regrow * this.season.regrow;
     this.nodes.goldenMul = (n) => this.relics.goldenOften() * this.renown.golden(n);
     this.crates = new Crates(this.scene);
     this.atlas = new Atlas(this);
@@ -282,6 +301,7 @@ export class Game {
     this.orders = new Orders(this);
     this.records = new Records(this);
     this.trophies = new Trophies(this);
+    this.carryHud = new CarryHud(this);
     this.online = new Online(this);
     this.feel.applySettings();
     hud.set({ settings: this.save.meta.settings });
@@ -432,6 +452,7 @@ export class Game {
       w.carrier.setStack(st);
     });
     s.workerStacks = [];
+    for (const id of Object.keys(HIRE_KIND) as HireId[]) if (isCamp(HIRE_KIND[id])) s.upgrades[id] = Math.min(UPGRADE_MAX[id], this.workers.countOf(HIRE_KIND[id]));
     for (const t of s.dropped) if (t in ITEM_HEIGHT) this.pickups.spawn(t, BUILDINGS.campfire.x + (Math.random() - 0.5) * 3, 0.6, BUILDINGS.campfire.z + 2 + Math.random() * 2, 1, 2);
     s.dropped = [];
     // player
@@ -644,7 +665,8 @@ export class Game {
     s.pz = this.player.pos.z;
     // Build a snapshot that folds in everything currently in flight so a
     // reload never loses (or duplicates) items, coins or stolen gold.
-    let gold = s.gold + this.pend.gold;
+    const sacks = this.workers.crew.cash;
+    let gold = s.gold + this.pend.gold + sacks;
     const dropped: CarryType[] = [];
     for (const e of this.combat.enemies) {
       gold += e.stolen;
@@ -663,6 +685,8 @@ export class Game {
     const snap: SaveData = {
       ...s,
       gold,
+      // gold in a Banker's sack is earned as soon as it is paid in: here already
+      stats: sacks ? { ...s.stats, earned: s.stats.earned + sacks } : s.stats,
       coinPile: s.coinPile + this.pend.coinPile,
       stack: [...this.player.carrier.stack, ...this.pend.player],
       sawIn: Math.min(this.caps.sawIn, s.sawIn + this.sawInIncoming + (this.economy.sawT >= 0 ? 1 : 0)),
@@ -734,6 +758,7 @@ export class Game {
   /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
   finishSeason(bonus: number): void {
     if (!this.owner.mine) return this.lose();
+    this.workers.crew.settle();
     this.trophies.settle();
     const next = this.season.next(bonus);
     this.leaving = true;
@@ -1353,10 +1378,7 @@ export class Game {
     const list: HudUpgrade[] = [];
     const mk = (id: UpgradeId, label: string, desc: string, next: string) => {
       const lvl = u[id];
-      const req = UPGRADE_REQUIRES[id];
-      let locked = req && !this.save.unlocks[req]?.done ? `Build the ${UNLOCK_BY_ID[req].label}` : undefined;
-      if (id === 'walls' && !this.walls.list.length) locked = 'Build a camp wall first';
-      if (lvl < UPGRADE_MAX[id]) locked ??= this.season.locked(id);
+      const locked = this.upgradeLocked(id);
       list.push({ id, level: lvl, max: UPGRADE_MAX[id], cost: upgradeCost(id, lvl), label, desc, next, locked, endless: id === 'mastery' });
     };
     // endless Mastery: shows up (first) once everything else is maxed, and stays
@@ -1388,7 +1410,7 @@ export class Game {
     const wl = u.walls;
     mk('walls', 'Wall Strength', `${this.walls.maxHp()} HP${wl >= 4 ? ' · stone' : ''}`, `${150 + (wl + 1) * 90} HP${wl + 1 === 4 ? ' · stone walls!' : ''}`);
     mk('crew', 'Crew Training', `helpers +${u.crew * 8}% speed · +${u.crew} cap`, `+${(u.crew + 1) * 8}% · +${u.crew + 1}`);
-    const miners = this.save.workers.filter((w) => w === 'miner').length;
+    const miners = this.workers.countOf('miner');
     mk('miners', 'Hire Miner', `${miners} miners`, 'mines rocks → stonemason');
     mk('mason', 'Stonemason', `${c.masonIn} stones · ${num(c.masonTime)}s${od('mason')}`, `${nc.masonIn} stones · ${num(nc.masonTime)}s${od('mason', u.mason + 1)}`);
     const nj = buildingCaps({ ...u, jeweler: u.jeweler + 1 });
@@ -1398,22 +1420,32 @@ export class Game {
       const nxt = { in: f.capIn + (u[f.upg] + 1) * 12, time: f.time * Math.pow(0.87, u[f.upg] + 1) };
       mk(f.upg, f.label, `${cur.in} ${f.input} · ${num(cur.time)}s${od(f.id)}`, `${nxt.in} · ${num(nxt.time)}s${od(f.id, u[f.upg] + 1)}`);
     }
-    const dig = this.save.workers.filter((w) => w === 'digger').length;
+    const dig = this.workers.countOf('digger');
     mk('diggers', 'Hire Digger', `${dig} diggers`, 'mines gold ore & obsidian');
-    const fishers = this.save.workers.filter((w) => w === 'fisher').length;
+    const fishers = this.workers.countOf('fisher');
     mk('fishers', 'Hire Fisher', `${fishers} fishers`, 'fish & pearls → market');
+    // the Crew tab shows the ones still to come
+    for (const d of HELPERS) if (isCamp(d.kind) && !this.workers.crew.locked(d.upg)) mk(d.upg, `Hire ${d.name}`, `${this.workers.countOf(d.kind)} ${d.many.toLowerCase()}`, d.job.split(':')[0].split(',')[0].toLowerCase());
     mk('truck', 'Monster Truck', u.truck ? 'Owned' : 'Needs the Mini Tractor', '+40 cap · +15% speed');
-    const pros = this.save.workers.filter((w) => w === 'prospector').length;
+    const pros = this.workers.countOf('prospector');
     mk('prospectors', 'Hire Prospector', `${pros} prospectors`, 'mines crystals → jeweler');
     mk('tractor', 'Mini Tractor', u.tractor ? 'Owned' : 'Ride in style', '+22% speed · +20 cap');
     return list;
   }
 
+  /** Why an upgrade can't be bought right now. */
+  upgradeLocked(id: UpgradeId): string | undefined {
+    const req = UPGRADE_REQUIRES[id];
+    if (req && !this.save.unlocks[req]?.done) return `Build the ${UNLOCK_BY_ID[req].label}`;
+    if (id === 'walls' && !this.walls.list.length) return 'Build a camp wall first';
+    if (this.save.upgrades[id] >= UPGRADE_MAX[id]) return undefined;
+    return this.workers.crew.locked(id) ?? this.season.locked(id);
+  }
+
   buyUpgrade(id: UpgradeId): boolean {
     const u = this.save.upgrades;
     if (u[id] >= UPGRADE_MAX[id]) return false;
-    const req = UPGRADE_REQUIRES[id];
-    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length) || (id === 'mastery' && !this.masteryOpen) || (id === 'truck' && !u.tractor) || this.season.locked(id)) {
+    if (this.upgradeLocked(id) || (id === 'mastery' && !this.masteryOpen) || (id === 'truck' && !u.tractor)) {
       this.sfx.deny();
       return false;
     }
@@ -1430,22 +1462,11 @@ export class Game {
       this.save.workers.push(kind);
       this.workers.hire(kind, true);
       this.toast(kind === 'carrier' ? 'A carrier joined your camp!' : 'A lumberjack joined your camp!');
-    } else if (id === 'miners') {
-      this.save.workers.push('miner');
-      this.workers.hire('miner', true);
-      this.toast('A miner joined your camp!');
-    } else if (id === 'diggers') {
-      this.save.workers.push('digger');
-      this.workers.hire('digger', true);
-      this.toast('A digger joined: mines gold ore & obsidian!');
-    } else if (id === 'fishers') {
-      this.save.workers.push('fisher');
-      this.workers.hire('fisher', true);
-      this.toast('A fisher joined: brings fish & pearls to the market!');
-    } else if (id === 'prospectors') {
-      this.save.workers.push('prospector');
-      this.workers.hire('prospector', true);
-      this.toast('A prospector joined your camp!');
+    } else if (id in HIRE_KIND) {
+      const kind = HIRE_KIND[id as HireId];
+      this.save.workers.push(kind);
+      this.workers.hire(kind, true);
+      this.toast(JOINED[id as HireId]);
     }
     u[id]++;
     if (id === 'pet') {
@@ -1486,6 +1507,13 @@ export class Game {
     this.syncHud(true);
     this.persist();
     return true;
+  }
+
+  /** Bought in the Kingdom window (Crew tab). */
+  buyFromHub(id: UpgradeId): void {
+    this.sfx.unlock();
+    this.buyUpgrade(id);
+    this.hub.refresh();
   }
 
   /** Every finite upgrade is at its cap (Mastery takes over). Later additions don't count. */
@@ -1541,7 +1569,8 @@ export class Game {
     const fr = this.friendlies;
     fr.length = 0;
     if (this.player.dead <= 0) fr.push(this.player.pos);
-    for (const w of this.workers.list) fr.push(w.pos);
+    // sentries outside don't hold the gates open
+    for (const w of this.workers.list) if (w.kind !== 'guard' || w.state !== 'idle') fr.push(w.pos);
     if (this.pet) fr.push(this.pet.pos);
     for (const c of this.economy.customers) fr.push(c.pos);
     this.walls.update(dt, fr);
@@ -2510,24 +2539,36 @@ export class Game {
       case 'ammo': {
         const slot = Number(pad.id.slice(4));
         const st = s.towers[slot];
-        if (!st) return false;
-        const cfg = TOWER[st.kind];
-        const pending = this.ammoPending.get(slot) ?? 0;
-        if (st.ammo + (pending + 1) * cfg.ammoPerItem > this.ammoCap(st.kind)) return false;
-        const t = c.take([cfg.ammoItem], from);
+        if (!st || this.ammoRoom(slot) <= 0) return false;
+        const t = c.take([TOWER[st.kind].ammoItem], from);
         if (!t) return false;
-        this.ammoPending.set(slot, pending + 1);
-        const tower = this.combat.towers.find((tt) => tt.slot === slot)!;
-        const dest = new THREE.Vector3(tower.x, st.kind === 'arrow' ? 3.4 : 1.2, tower.z);
-        this.flyers.launch(t, from.clone(), () => dest, () => {
-          this.ammoPending.set(slot, (this.ammoPending.get(slot) ?? 1) - 1);
-          st.ammo = Math.min(this.ammoCap(st.kind), st.ammo + cfg.ammoPerItem);
-          this.sfx.drop();
-        }, 0.4, 1.8);
+        this.loadAmmo(slot, from);
         return true;
       }
     }
     return false;
+  }
+
+  /** Items a tower still has room for (what is flying there counts as in). */
+  ammoRoom(slot: number): number {
+    const st = this.save.towers[slot];
+    if (!st) return 0;
+    return Math.floor((this.ammoCap(st.kind) - st.ammo) / TOWER[st.kind].ammoPerItem + 1e-6) - (this.ammoPending.get(slot) ?? 0);
+  }
+
+  /** Fly one item of ammo into a tower (check ammoRoom first). */
+  loadAmmo(slot: number, from: THREE.Vector3): void {
+    const st = this.save.towers[slot];
+    const tower = this.combat.towers.find((t) => t.slot === slot);
+    if (!st || !tower) return;
+    const cfg = TOWER[st.kind];
+    this.ammoPending.set(slot, (this.ammoPending.get(slot) ?? 0) + 1);
+    const dest = new THREE.Vector3(tower.x, st.kind === 'arrow' ? 3.4 : 1.2, tower.z);
+    this.flyers.launch(cfg.ammoItem, from, () => dest, () => {
+      this.ammoPending.set(slot, (this.ammoPending.get(slot) ?? 1) - 1);
+      st.ammo = Math.min(this.ammoCap(st.kind), st.ammo + cfg.ammoPerItem);
+      this.sfx.drop();
+    }, 0.4, 1.8);
   }
 
   private unlockArrive(u: UnlockDef): void {
@@ -2707,7 +2748,7 @@ export class Game {
   }
 
   /** An unlock that can be worked on now still needs this. */
-  private buildWants(t: CarryType): boolean {
+  buildWants(t: CarryType): boolean {
     for (const u of UNLOCKS) if (!this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done) && (this.unlockRemaining(u)[t] ?? 0) > 0) return true;
     return false;
   }
@@ -2779,8 +2820,7 @@ export class Game {
     const c = this.player.carrier;
     const patch = {
       gold: Math.floor(s.gold),
-      wood: c.countOf('log') + c.countOf('plank'),
-      stone: c.countOf('stone'),
+      carry: this.carryHud.list(),
       carried: c.count,
       capacity: c.capacity,
       waveActive: this.combat.waveActive,
@@ -2837,10 +2877,20 @@ export class Game {
     },
     pilePos: () => ({ sawIn: SAW_IN_PILE, sawOut: SAW_OUT_PILE, coins: COIN_PILE }),
     maxUpgrades: () => {
-      for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) if (k !== 'workers' && k !== 'miners' && k !== 'prospectors' && k !== 'diggers' && k !== 'fishers' && k !== 'mastery' && k !== 'pet' && k !== 'truck') this.save.upgrades[k] = UPGRADE_MAX[k];
+      for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) if (k !== 'workers' && !(k in HIRE_KIND) && k !== 'mastery' && k !== 'pet' && k !== 'truck') this.save.upgrades[k] = UPGRADE_MAX[k];
       this.applyUpgrades();
       this.player.setTractor(true);
       this.syncHud(true);
+    },
+    /** Hire for free. */
+    hire: (kind: WorkerKind, n = 1) => {
+      for (let i = 0; i < n; i++) {
+        this.save.workers.push(kind);
+        this.workers.hire(kind, true);
+      }
+      const id = (Object.keys(HIRE_KIND) as HireId[]).find((k) => HIRE_KIND[k] === kind) ?? 'workers';
+      this.save.upgrades[id] = Math.min(UPGRADE_MAX[id], this.save.upgrades[id] + n);
+      this.applyUpgrades();
     },
     earn: (n: number) => (this.save.stats.earned += n),
     frenzy: () => {

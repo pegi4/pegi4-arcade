@@ -131,8 +131,15 @@ function bulk(n: ResNode): [number, number] {
   }
 }
 
+/** Squares this wide: wider than any node is. */
+const CELL = 5;
+const cellOf = (v: number) => Math.floor(v / CELL);
+const cellKey = (x: number, z: number) => x * 4096 + z;
+
 export class Nodes {
   list: ResNode[] = [];
+  /** Nodes by map square: they never move, and everyone who walks asks for those around. */
+  private cells = new Map<number, ResNode[]>();
   private meshes = new Map<NodeKind, THREE.InstancedMesh>();
   private stumps: THREE.InstancedMesh;
   private m = new THREE.Matrix4();
@@ -206,6 +213,12 @@ export class Nodes {
       }
     }
     this.clearPads();
+    for (const n of this.list) {
+      const k = cellKey(cellOf(n.x), cellOf(n.z));
+      const cell = this.cells.get(k);
+      if (cell) cell.push(n);
+      else this.cells.set(k, [n]);
+    }
     for (const n of this.list) {
       n.index = counts.get(n.kind) ?? 0;
       counts.set(n.kind, n.index + 1);
@@ -371,7 +384,18 @@ export class Nodes {
 
   /** Collision: push a circle out of alive nodes. */
   collide(p: THREE.Vector3, r: number): void {
-    for (const n of this.list) {
+    const cx = cellOf(p.x);
+    const cz = cellOf(p.z);
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let z = cz - 1; z <= cz + 1; z++) {
+        const cell = this.cells.get(cellKey(x, z));
+        if (cell) this.pushOut(p, r, cell);
+      }
+    }
+  }
+
+  private pushOut(p: THREE.Vector3, r: number, list: ResNode[]): void {
+    for (const n of list) {
       if (n.state !== 'alive' && n.state !== 'growing') continue;
       const dx = p.x - n.x;
       const dz = p.z - n.z;

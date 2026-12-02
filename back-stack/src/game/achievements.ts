@@ -84,7 +84,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'jackpot1', name: 'JACKPOT!', desc: 'Hit the Lucky Wheel jackpot', icon: '🎰', goal: 1, metric: (s) => s.stats.jackpots, reward: { gold: 20000 } },
   ...tiers('explore', 'Explorer', '🗺️', 'Open # regions in one season', (s) => done(s, ...ZONE_IDS), [[4, { gold: 2000 }], [9, { stars: 2 }]]),
   { id: 'towers', name: 'Fortress', desc: 'Build all 4 towers and all 4 walls in one season', icon: '🏰', goal: 8, metric: (s) => done(s, 'tower0', 'tower1', 'tower2', 'tower3', 'wallN', 'wallE', 'wallW', 'wallS'), reward: { gold: 10000 } },
-  { id: 'crew', name: 'Big Crew', desc: 'Have 20 helpers at once', icon: '👷', goal: 20, metric: (s) => s.workers.length, reward: { gold: 30000 } },
+  { id: 'crew', name: 'Big Crew', desc: 'Have 20 helpers of any kind at once', icon: '👷', goal: 20, metric: (s) => s.workers.length, reward: { gold: 30000 } },
   { id: 'truck', name: 'Monster Trucker', desc: 'Own the Monster Truck', icon: '🛻', goal: 1, metric: (s) => s.upgrades.truck, reward: { gold: 20000 } },
   { id: 'fox', name: 'Best Friend', desc: 'Max out your pet fox', icon: '🦊', goal: UPGRADE_MAX.pet, metric: (s) => s.upgrades.pet, reward: { stars: 1 } },
   ...tiers('season', 'Seasoned', '🌅', 'Start # New {Season|Seasons} (all-time)', (s) => s.meta.seasons, [[1, { gold: 1000 }], [5, { stars: 2 }], [10, { stars: 4 }]]),
@@ -111,6 +111,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   ...featTiers('elder', 'Elder Bane', '🌋', 'Slay Elder tier #', (s) => s.meta.elderTier, [5, 10], (s) => s.meta.elders > 0),
   ...featTiers('combo', 'Smooth Trader', '🔥', 'Sell # items in one combo', (s) => s.meta.records.combo ?? 0, [100, 300], known),
   ...featTiers('rush', 'Warmonger', '📣', 'Reach Rush #', (s) => s.meta.records.rush ?? 0, [10], (s) => (s.meta.records.rush ?? 0) > 0),
+  ...featTiers('crew', 'Full House', '👷', 'Have # helpers of any kind at once', (s) => s.workers.length, [35, 45, 52], (s) => s.workers.length >= 20 || 'crew' in s.meta.achievements),
   ...featTiers('regions', 'Land Baron', '🗺️', 'Reach rank 10 in all # regions', (s) => regionsAt(s, 10), [REGION_IDS.length], (s) => REGION_IDS.some((id) => (s.meta.renown[id] ?? 0) > 0)),
 ];
 

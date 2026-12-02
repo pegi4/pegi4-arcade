@@ -3,7 +3,7 @@
 // player's own API key (kept only in this device's localStorage and sent only
 // to api.anthropic.com).
 import type { Game } from './Game';
-import { OVERDRIVE, PERKS, TOWER, UPGRADE_MAX, WHEEL, costText, itemName, type CarryType, type OverdriveId, type UpgradeId } from './config';
+import { OVERDRIVE, PERKS, TOWER, UPGRADE_MAX, WHEEL, costText, upgradeCost, itemName, type CarryType, type OverdriveId, type UpgradeId } from './config';
 import { goalAt } from './goals';
 import { lifetime } from './state';
 import { wheelOdds } from './wheel';
@@ -61,6 +61,25 @@ function defenceTip(g: Game): Tip | null {
   return null;
 }
 
+/** A camp hand that would help right now and can be hired. */
+function crewTip(g: Game): Tip | null {
+  const s = g.save;
+  const u = s.upgrades;
+  const want = (id: UpgradeId, when: boolean, icon: string, what: string): Tip | null => {
+    if (!when || u[id] > 0 || g.upgradeLocked(id)) return null;
+    const cost = upgradeCost(id, u[id]);
+    return cost <= s.gold ? { icon, text: `Hire a ${what} (${fmt(cost)} gold, Crew tab in the Kingdom window).` } : null;
+  };
+  return (
+    want('suppliers', true, '🏹', 'Supplier: they keep the towers loaded') ??
+    want('menders', true, '🔨', 'Mender: they repair and rebuild the walls') ??
+    want('guards', s.wave >= 5, '⚔️', 'Guard: they fight raiders at the gates') ??
+    want('bankers', s.coinPile > 500, '🎩', 'Banker: they bring the gold mound to your wallet') ??
+    want('gardeners', true, '🌱', 'Gardener: everything near them regrows 30% faster') ??
+    want('porters', true, '🗼', 'Spire Porter: they carry finished goods to the Great Spire')
+  );
+}
+
 /** The first unlock of this sort that can be worked on now. */
 function nextUnlock(g: Game, defence: boolean): { label: string; needs: string } | null {
   const s = g.save;
@@ -104,6 +123,8 @@ export function localTips(g: Game): Tip[] {
   if (fisher) add('🎣', `Hire a Fisher (${fmt(fisher.cost)} gold) at the Upgrades pad: they bring fish and pearls to the market for you.`);
   else if (best && best.cost <= s.gold) add('⬆️', `You can afford ${best.label} (${fmt(best.cost)} gold) at the Upgrades pad: ${best.desc} → ${best.next}.`);
   else if (best) add('💰', `Save up ${fmt(best.cost - s.gold)} more gold for ${best.label}.`);
+  const hand = crewTip(g);
+  if (hand) tips.push(hand);
   // 4. goods waiting to be collected
   const goods = readyGoods(g);
   if (goods.length) add('📦', `Ready to sell: ${goods.slice(0, 3).join(', ')}.`);
@@ -165,6 +186,7 @@ export function snapshot(g: Game): Record<string, unknown> {
     overdriveChance: x2,
     unlocks,
     helpers: workers,
+    crew: g.workers.crew.summary(),
     market: { stock: `${s.marketStock.length}/${g.caps.market}`, uncollectedGold: Math.round(s.coinPile) },
     readyToSell: readyGoods(g),
     factories: s.factories,
@@ -194,16 +216,17 @@ const SYSTEM = `You are the friendly in-game advisor for "Back Stack", a cozy is
 How the game works:
 - The player walks around, auto-chops trees and mines rocks, and carries items stacked on their back. Glowing pads move items: Sawmill (logs→planks), Market (sells anything; full market = trader buys at 70%, 80% with Haggler), Stonemason (stone→bricks), Jeweler (crystal→gems), Smelter (gold ore→gold bars), Runeforge (obsidian→runes). Item values: log 2, stone 3, plank 6, brick 16, crystal 10, gem 60, ore 18, gold bar 150, obsidian 30, rune 400, pearl 120, fish 20.
 - Regions unlock in a chain via build pads: North Woods → Bridge & Quarry → West Grove → Pine Ridge → (Stonemason) → Crystal Caverns → Jeweler → Coral Lagoon / Frostpeak → Smelter → Ember Wastes → Runeforge; Grand Meadow after Pine Ridge.
-- Upgrades (Upgrades pad): speed, chop power, back capacity, helpers (lumberjacks and carriers; miners once the Stonemason stands, prospectors with the Jeweler, diggers with the Smelter, up to 4 fishers with the Coral Lagoon, who sell their fish and pearls themselves), Crew Training for all of them, building upgrades, towers, walls, pet fox, Mini Tractor then Monster Truck, Better Prices. When everything is maxed, endless Mastery appears (fishers are not needed for it). High building levels add Overdrive: a chance that a craft comes out double.
+- Upgrades (Upgrades pad): speed, chop power, back capacity, helpers (lumberjacks and carriers; miners once the Stonemason stands, prospectors with the Jeweler, diggers with the Smelter, up to 4 fishers with the Coral Lagoon, who sell their fish and pearls themselves), Crew Training for all of them, building upgrades, towers, walls, pet fox, Mini Tractor then Monster Truck, Better Prices. When everything is maxed, endless Mastery appears (fishers and camp hands are not needed for it). The carried goods are listed in the top bar; tapping them shows every price.
+- Camp hands (Crew tab of the Kingdom window, which also hires every other helper and says why someone is idle; each kind can be switched off there): Supplier (a tower; up to 4, keeps towers loaded with spare logs and stones or gathers its own), Mender (a wall; 2, repairs and rebuilds walls without goods), Guard (a wall; 6, fights raiders at the gates, never dragons, Treasure Goblins or Gilded elites), Banker (Pine Ridge; 2, gold mound to wallet), Gardener (Pine Ridge; 4, everything within 6 m regrows 30% faster, never below half the usual time), Spire Porter (Spire stage 5; 4, takes planks, bricks, gems, bars and runes from the buildings to the Spire unless a build still needs them; crystals, pearls and fish are up to the player). They sell nothing, so they earn nothing while away. The Thin Crew vow counts them. High building levels add Overdrive: a chance that a craft comes out double.
 - Hitting things charges FRENZY (faster swings and movement, double harvest). Golden trees, rocks, oysters and so on pay 4x goods plus gold. Selling items back to back builds a sale combo (up to 3x price). Critical hits do 3x. Treasure Goblins drop gold when caught.
 - Goblin waves attack every ~2.5 min; Goblin King every 5th wave, a Dragon every 10th (hit it when it lands). Towers need ammo (logs/stones), walls need repairs. From wave 5 the wave pill is a CALL button: calling with 20 s or more left builds Rush (max 10, 15 with the Atlas): +10% wave chest, +1% elites, and dust. Letting the timer run out resets it, escaped thieves halve it, and so does a wave past 20 where you and your towers fell fewer than half (it isn't clean then). From wave 6 elites appear (1 dust for every two; a wave pays 8 dust at most): Swift, Stone (towers deal half), Splitter, Banner (shields others within 5 m, kill it first), Bomber (blows up, step away), Gilded (towers ignore it, 5x coins). Past wave 20 enemies get stronger without end.
 - War Horn (two arrow towers, the North Wall and wave 10): Sieges of rising rank, five waves and a Warlord who slams the ground (leave the red circle). They pay marks, dust and chests; marks buy permanent War Forge levels (Blade, Armor, Plate, Arrowsmith, Quartermaster). Nothing is stolen and losing is free.
 - Region Renown (after the Bridge & Quarry): felling nodes ranks up the region they stand in, forever. A sweep is felling a whole region once; helpers' fells count a tenth, golden ones five times, so touring regions yourself ranks fastest. Every rank raises the price of that region's goods by 2% (1% past rank 25; logs and planks follow the average of the five forests). Rank 3/8/15/25 regrow 8/16/25/33% faster, 5 = +1 item for the player, 10 = golden finds x2 and an Ancient Node (tough, player only; 30+rank items, dust and 3 sweeps, every 8 min of play, 5 min from rank 20), 12 = +1 item for helpers. Chests at 10, 15, 20, 25 and every 5 after. All in the Regions tab.
-- Great Spire (Pine Ridge, founded with the first Jeweler, never resets): carry goods to its pad to build stages. Five kinds repeat: Timber (300 planks, 120 bricks), Gem (100 gems, 60 crystals), Gilded (100 gold bars, 100 bricks), Rune (80 runes, 40 gems), Tide (40 pearls, 50 fish, 150 planks); every stage costs 4% more. Each gives +2% sale prices forever, every 5th an Iron chest. Blueprints: 5 back +20, 10 pad takes 2 at a time, 15 combos last 0.2 s longer, 20 helpers carry +3, 25 five golden finds every 6 min, 30 pad takes 4, 40 walls regain 1% HP/s, 50 back +40, 75 everything regrows 10% faster, 100 all prices x1.25. Carriers take finished goods to the market, so fetch them from the buildings yourself.
+- Great Spire (Pine Ridge, founded with the first Jeweler, never resets): carry goods to its pad to build stages. Five kinds repeat: Timber (300 planks, 120 bricks), Gem (100 gems, 60 crystals), Gilded (100 gold bars, 100 bricks), Rune (80 runes, 40 gems), Tide (40 pearls, 50 fish, 150 planks); every stage costs 4% more. Each gives +2% sale prices forever, every 5th an Iron chest. Blueprints: 5 back +20, 10 pad takes 2 at a time, 15 combos last 0.2 s longer, 20 helpers carry +3, 25 five golden finds every 6 min, 30 pad takes 4, 40 walls regain 1% HP/s, 50 back +40, 75 everything regrows 10% faster, 100 all prices x1.25. Carriers take finished goods to the market, so fetch them from the buildings yourself or hire Spire Porters.
 - Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Past a personal limit each further star adds less to prices; gold earned while away counts half towards stars. Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Once one has been slain, its tier can be raised: HP x1.22, +2 s and +10% bonus stars per tier (up to +200%), towers deal at most 35% of its HP, from tier 3 a ring of fire (stay close or far), from 6 two Goblin Kings, from 9 a healing roar (hit it 5 times); the first kill of a tier pays 2 Royal chests and +1% damage for good. Stars buy permanent perks in the Star Shop.
 - Star Atlas (Star Shop, from season 2): 28 permanent nodes in four branches (Harvest, Craft, War, Fortune) of 7 tiers costing 10/30/80/200/500/1,500/4,000 stars; the four keystones need Great Spire stages 10/20/30/40. Spent stars keep their price bonus; everything can be refunded once a season. After all 28, the North Star: +2% prices per level, endless. The best Mastery ever (up to 100) adds +0.5% prices per level in every later season.
 - Vows (New Season window, from season 2, for the whole next season): No Towers 3, Swift Raids 2, Scarce Roots 3, Heavy Back 3, Thin Crew 4, Iron Purse 3 points; season stars x(1 + 0.08 per point). Clearing wave 20 and the Elder with more points than ever pays 1 Wooden chest per new point.
-- Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin, sieges, regions, the Spire, orders, trophies) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes (its real odds are in the state). The Kingdom window (🏰) holds the Relics, Regions, War, Spire, Orders and Records tabs. Helpers keep earning while the player is away (8 h, more with Night Shift).
+- Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin, sieges, regions, the Spire, orders, trophies) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes (its real odds are in the state). The Kingdom window (🏰) holds the Relics, Regions, Crew, War, Spire, Orders and Records tabs. Goods-making helpers keep earning while the player is away (8 h, more with Night Shift).
 - Orders (after the 22 story goals, and from season 2 on; tap the goal card): three at once, none expires, a New Season keeps the progress. NOW (a few minutes) pays 4 dust and every 5th a Wooden chest, SOON (15-30 min) 30 dust and a Wooden chest, BIG (choose 1 of 3) 120 dust and a Royal chest. One free swap per minute (NOW) or 10 minutes (SOON); one that can't be done this season swaps at once. Beating a personal best by 5% pays 10 dust.
 - Trophies: season ones pay gold or stars and count within one season; lifetime ones (chopping, goblins, gems, bars, runes, pearls, fish, kings, dragons, golden finds, Treasure Goblins, crits) and feature ones (siege rank, Spire, relics, Atlas, Elder tier, combo, Rush, regions) pay dust 30/80/200/500 and an Iron/Iron/Royal/Elder chest. Dust levels relics.
 

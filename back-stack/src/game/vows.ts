@@ -1,5 +1,5 @@
 // Season Vows and Elder tiers: the numbers. No game objects in here.
-import { ELDER, type UpgradeId } from './config';
+import { ELDER, HIRE_KIND, type UpgradeId } from './config';
 
 export type VowId = 'noTowers' | 'swift' | 'scarce' | 'heavy' | 'thin' | 'purse';
 
@@ -25,7 +25,7 @@ export const VOW_IDS: ReadonlySet<string> = new Set(VOWS.map((v) => v.id));
 export const MAX_VOW = VOWS.reduce((a, v) => a + v.points, 0);
 
 /** Upgrades that hire somebody. */
-export const HIRES: ReadonlySet<UpgradeId> = new Set<UpgradeId>(['workers', 'miners', 'prospectors', 'diggers', 'fishers']);
+export const HIRES: ReadonlySet<UpgradeId> = new Set<UpgradeId>(['workers', ...(Object.keys(HIRE_KIND) as UpgradeId[])]);
 
 export function vowPoints(list: readonly VowId[]): number {
   let n = 0;

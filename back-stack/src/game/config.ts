@@ -171,6 +171,12 @@ export const UPGRADE_MAX = {
   runeforge: 16,
   diggers: 6,
   fishers: 4,
+  suppliers: 4,
+  menders: 2,
+  bankers: 2,
+  guards: 6,
+  gardeners: 4,
+  porters: 4,
   /** Endless: appears once everything else is maxed. */
   mastery: 100000,
 };
@@ -246,6 +252,18 @@ function baseUpgradeCost(id: UpgradeId, level: number): number {
       return curve(12000, 1.6, level, 4);
     case 'fishers':
       return curve(9000, 1.7, level, 4);
+    case 'suppliers':
+      return curve(350, 2.1, level, 4);
+    case 'menders':
+      return curve(500, 2.4, level, 4);
+    case 'bankers':
+      return curve(1500, 2.5, level, 4);
+    case 'guards':
+      return curve(900, 1.8, level, 6);
+    case 'gardeners':
+      return curve(2500, 1.9, level, 4);
+    case 'porters':
+      return curve(15000, 1.8, level, 4);
     case 'mastery':
       return curve(20000, 1.18, level, 1000);
   }
@@ -300,14 +318,18 @@ export function waveChest(wave: number): number {
 
 export type BuildingCaps = ReturnType<typeof buildingCaps>;
 
-export const WORKER_KINDS = ['lumberjack', 'carrier', 'miner', 'prospector', 'digger', 'fisher'] as const;
+export const WORKER_KINDS = ['lumberjack', 'carrier', 'miner', 'prospector', 'digger', 'fisher', 'supplier', 'mender', 'banker', 'guard', 'gardener', 'porter'] as const;
 export type WorkerKind = (typeof WORKER_KINDS)[number];
 
-/** Base gold per second each helper makes while the player is away. */
-export const OFFLINE_RATE: Record<WorkerKind, number> = { lumberjack: 0.6, carrier: 0.5, miner: 0.9, prospector: 2.2, digger: 4.5, fisher: 1.6 };
+/** Base gold per second each helper makes while the player is away (camp hands sell nothing). */
+export const OFFLINE_RATE: Record<WorkerKind, number> = { lumberjack: 0.6, carrier: 0.5, miner: 0.9, prospector: 2.2, digger: 4.5, fisher: 1.6, supplier: 0, mender: 0, banker: 0, guard: 0, gardener: 0, porter: 0 };
+
+/** Who an upgrade hires ("workers" goes by HIRE_ORDER). */
+export const HIRE_KIND = { miners: 'miner', prospectors: 'prospector', diggers: 'digger', fishers: 'fisher', suppliers: 'supplier', menders: 'mender', bankers: 'banker', guards: 'guard', gardeners: 'gardener', porters: 'porter' } as const satisfies Partial<Record<UpgradeId, WorkerKind>>;
+export type HireId = keyof typeof HIRE_KIND;
 
 /** Upgrades added after Mastery came out: it opens without them. */
-export const MASTERY_FREE: ReadonlySet<UpgradeId> = new Set<UpgradeId>(['mastery', 'fishers']);
+export const MASTERY_FREE: ReadonlySet<UpgradeId> = new Set<UpgradeId>(['mastery', 'fishers', 'suppliers', 'menders', 'bankers', 'guards', 'gardeners', 'porters']);
 
 /** Order in which "Hire" produces workers. Carriers haul planks/bricks to the market. */
 export const HIRE_ORDER: Array<'lumberjack' | 'carrier'> = [

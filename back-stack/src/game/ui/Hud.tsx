@@ -4,6 +4,7 @@ import type { HudState, HudStore, HudUpgrade } from '../state';
 import { iconUrl, type IconKind } from '../fx/icons';
 import { fmt } from '../util';
 import { OnlineWindows } from '../../online/ui/OnlineWindows';
+import { CarryChips, CarryList } from './Carry';
 import { Kingdom } from './Kingdom';
 import { LuckyWheel } from './LuckyWheel';
 import { NewSeason } from './NewSeason';
@@ -183,6 +184,12 @@ const UPG_ICON: Record<HudUpgrade['id'], string> = {
   diggers: '⛏️',
   truck: '🛻',
   fishers: '🎣',
+  suppliers: '🏹',
+  menders: '🔨',
+  bankers: '🎩',
+  guards: '⚔️',
+  gardeners: '🌱',
+  porters: '🗼',
 };
 
 const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrade; gold: number; onBuy: (id: HudUpgrade['id']) => void }) {
@@ -298,10 +305,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const reveal = s.reveal;
   const siegeEnd = s.siegeEnd;
   const online = s.online;
+  const carryList = s.carryList;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd || !!online || s.elsewhere);
-  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd, online, s.elsewhere]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd || !!online || !!carryList || s.elsewhere);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd, online, carryList, s.elsewhere]);
 
   const buy = useCallback(
     (id: HudUpgrade['id']) => {
@@ -316,13 +324,14 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
     game.war.call();
   }, [game]);
 
+  const openCarry = useCallback(() => game.carryHud.show(true), [game]);
+
   return (
     <div className="hud">
       <div className="topbar">
         <div className="chips">
-          <Chip icon="log" value={s.wood} />
-          <Chip icon="stone" value={s.stone} />
           <Chip icon="gold" value={s.gold} accent="#ffc93c" count />
+          <CarryChips list={s.carry} full={s.carried >= s.capacity} onOpen={openCarry} />
         </div>
         <div className="top-right">
           <WavePill s={s} interval={game.waveInterval} onCall={call} />
@@ -483,6 +492,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       {trophies && !splash && !menu && <Trophies t={trophies} game={game} />}
       {advisor && !splash && !menu && <Advisor adv={advisor} game={game} />}
       {kingdom && !splash && !menu && <Kingdom k={kingdom} game={game} />}
+      {carryList && !splash && !menu && <CarryList c={carryList} game={game} />}
       {reveal && !splash && !menu && <ChestReveal key={reveal.seq} r={reveal} game={game} />}
 
       {s.dragon && (

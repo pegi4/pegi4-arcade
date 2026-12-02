@@ -9,7 +9,7 @@ export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unl
 
 /** Draw order of the x-ray labels; people are drawn later, so they cover them. */
 const GHOST_ORDER = 3;
-const PEOPLE_ORDER = 6;
+export const PEOPLE_ORDER = 6;
 
 /** Someone who walks around: never painted over by an x-ray label. */
 export function overLabels(o: THREE.Object3D): void {
