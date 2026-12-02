@@ -96,6 +96,8 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('💎', 'Gems sold', lifetime(s, 'gems')),
     row('🔥', 'Gold bars smelted', lifetime(s, 'bars')),
     row('🔷', 'Runes forged', lifetime(s, 'runes')),
+    row('🦪', 'Pearls collected', lifetime(s, 'pearls')),
+    row('🐟', 'Fish caught', lifetime(s, 'fish')),
     row('👺', 'Goblins defeated', lifetime(s, 'kills')),
     row('👑', 'Goblin Kings defeated', lifetime(s, 'bosses')),
     row('👹', 'Elites defeated', lifetime(s, 'elites')),

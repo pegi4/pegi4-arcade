@@ -36,7 +36,7 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Crystal Caverns:** a big new region north of the quarry, unlocked after the Stonemason. Mine glowing crystal clusters, and build the **Jeweler** to cut crystals into **gems** worth 60 gold each. **Prospectors** mine crystals for you, and carriers haul gems to the market.
   - **Dragon raids:** every 10th wave a dragon circles the camp, dives to breathe fire on you and your walls, then lands. Hit it while it's on the ground. Arrow towers shoot it in the air; catapults only hit it once it lands. Slay it for a huge hoard of gold and gems.
   - **Pet fox:** adopt a fox from the upgrades. It fetches coins and dropped loot for you, and upgrades make it faster with a wider range.
-  - **Lucky Wheel** (by the campfire): one free spin every few minutes. Prizes include gold, big gold, FRENZY, golden trees, gems, a Treasure Goblin, a JACKPOT, or a permanent star.
+  - **Lucky Wheel** (by the campfire): one free spin every few minutes. Prizes include gold, big gold, FRENZY, golden trees, gems, a Treasure Goblin, a JACKPOT, or a permanent star. Slices are drawn as big as their real odds, which are listed below the wheel.
   - **Star Shop** (by the campfire): spend New Season stars on permanent perks: Golden Touch, Head Start, Frenzy Master, Night Shift, Lucky Charm and Treasure Hunter. Spent stars still give their gold and speed bonus.
   - **Mastery:** once every upgrade is maxed, an endless Mastery upgrade appears (+5% gold and +1% speed per level).
 - **Kingdom update:** three more regions, about 50% more land.
@@ -46,10 +46,10 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Diggers** mine ore and obsidian, and carriers haul bars and runes to the market first.
   - The **Monster Truck** gives +40 capacity and +15% speed.
   - Higher caps on the classic upgrades, with a steeper "tier 2" price past the old caps.
-- **Achievements (🏆):** 55 trophies across chopping, fighting, earning, crafting, exploring, seasons and more. They're kept forever; most pay gold, and the hardest pay permanent stars.
+- **Achievements (🏆):** 55 trophies across chopping, fighting, earning, crafting, exploring, seasons and more. They're kept forever (counts marked "in one season" start over each season); most pay gold, and the hardest pay permanent stars.
 - **Advisor (💡):** instant tips from your current game state. **Ask Claude** sends a compact summary of your save to Claude (`claude-opus-5-5`, low effort, streamed) and returns personal advice in your language. It uses your own Anthropic API key, which stays in this browser's localStorage and is sent only to api.anthropic.com. Server-side refusal fallbacks are enabled.
 - **Elder Dragon finale:** starting a New Season unleashes a giant golden-black Elder Dragon that sets the camp on fire for 50 seconds. Slay it for +50% bonus stars, or watch the town burn.
-- **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold).
+- **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold). Up to four **Fishers** (Upgrades pad) do it for you and carry the catch to the market.
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 - **Relics and chests (🏰 Kingdom, or the Relics pad by the campfire):** Goblin Kings, dragons, Elder Dragons and every 6th Treasure Goblin carry chests. They hold 28 relics in six sets plus four Legendaries; wear 3 to 6 of them, level them with dust from duplicates, and complete sets for permanent bonuses. The odds and guarantees are shown in the game.
 - **War Horn:**
