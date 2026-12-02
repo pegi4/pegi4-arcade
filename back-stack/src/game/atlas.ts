@@ -92,7 +92,7 @@ export const ATLAS: readonly AtlasDef[] = [
     ['w3', '📦', 'Supply Line', 'Towers make 1.5% of their ammo every second'],
     ['w4', '🌀', 'Whirlwind', 'Every 5th swing hits everything around you, 1 m further out'],
     ['w5', '📯', 'Warmonger', 'Rush climbs to 15'],
-    ['w6', '🎯', 'Bounty', 'Wave chests x1.5, elites pay double dust'],
+    ['w6', '🎯', 'Bounty', 'Wave chests x1.5, elites pay double dust (8 per wave at most)'],
     ['w7', '😡', 'Berserk', 'In FRENZY you hit enemies for x1.75'],
   ]),
   ...rows('fortune', [

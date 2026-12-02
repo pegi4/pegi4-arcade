@@ -300,8 +300,8 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const online = s.online;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd || !!online);
-  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd, online]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd || !!online || s.elsewhere);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd, online, s.elsewhere]);
 
   const buy = useCallback(
     (id: HudUpgrade['id']) => {
@@ -538,6 +538,18 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             <span className="logo-b">STACK</span>
           </div>
           <div className="tap">Tap to play</div>
+        </div>
+      )}
+
+      {s.elsewhere && (
+        <div className="modal-bg elsewhere" data-ui role="alertdialog" aria-label="Playing in another tab">
+          <div className="modal">
+            <h3>🗂️ Open elsewhere</h3>
+            <p>Back Stack is open somewhere else in this browser, and your game goes on there. Nothing is lost.</p>
+            <button className="btn primary big" onClick={() => location.reload()}>
+              Play here instead
+            </button>
+          </div>
         </div>
       )}
     </div>

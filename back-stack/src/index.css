@@ -2309,7 +2309,7 @@ button.chest.ready .chest-ico {
 }
 /* phones: between the side buttons and the walls panel */
 @media (max-width: 520px) {
-  .dragon-bar.elder {
+  .dragon-bar:not(.siege-bar) {
     left: 54px;
     transform: none;
     flex-direction: column;
@@ -2317,8 +2317,9 @@ button.chest.ready .chest-ico {
     gap: 3px;
     padding: 4px 10px 5px;
     font-size: 13px;
+    white-space: nowrap;
   }
-  .dragon-bar.elder .dragon-track {
+  .dragon-bar:not(.siege-bar) .dragon-track {
     height: 10px;
   }
   .dragon-bar.siege-bar {
@@ -2426,7 +2427,8 @@ button.chest.ready .chest-ico {
   --spire: #ffc93c;
   position: absolute;
   left: 50%;
-  bottom: calc(var(--safe-bottom) + 50px);
+  /* clear of the FRENZY pill, beat and all */
+  bottom: calc(var(--safe-bottom) + 62px);
   transform: translateX(-50%);
   width: min(300px, calc(100vw - 32px));
   padding: 6px 10px 5px;

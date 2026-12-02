@@ -27,6 +27,9 @@ export function rushDust(rush: number): number {
   return Math.floor(rush / 2);
 }
 
+/** One wave never pays more than this: called back to back they add up quickly. */
+export const WAVE_DUST_MAX = 8;
+
 // ---- elites
 
 export type Affix = 'swift' | 'stone' | 'splitter' | 'banner' | 'bomber' | 'gilded';

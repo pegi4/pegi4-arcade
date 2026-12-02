@@ -56,6 +56,7 @@ import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId }
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { Online } from '../online/online';
 import { forgetCloud } from '../online/cloud';
+import { SaveOwner } from './owner';
 import { HudStore, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
 import { Feel, type Tier } from './systems/feel';
 import { Hub, unopened } from './systems/hub';
@@ -80,7 +81,7 @@ import { Trophies } from './systems/trophies';
 import { wheelOdds, wheelPick } from './wheel';
 import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
 import { occludeUniforms, windUniform } from './world/meshes';
-import { angleLerp, clamp, damp, fmt } from './util';
+import { angleLerp, clamp, damp, fmt, newId } from './util';
 import type { IconKind } from './fx/icons';
 
 const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'stone', meat: 'meat', brick: 'brick', crystal: 'crystal', gem: 'gem', ore: 'ore', goldbar: 'goldbar', obsidian: 'obsidian', rune: 'rune', pearl: 'pearl', fish: 'fish', gold: 'gold' };
@@ -91,6 +92,8 @@ const WALL_SHORT: Record<string, string> = { wallN: 'North', wallE: 'Gate', wall
 const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
 
+/** Golden events happen this close to the player. */
+const GOLDEN_RANGE = 26;
 const WINDOW_PADS: ReadonlySet<PadKind> = new Set<PadKind>(['prestige', 'starShop', 'relics', 'horn', 'wheel']);
 const COIN_ONLY: readonly ItemType[] = ['coin'];
 /** Late-game builds in the order the hints suggest them. */
@@ -111,6 +114,7 @@ export class Game {
   private fogCol = new THREE.Color(COLORS.fog);
   private duskApplied = -1;
   save: SaveData;
+  private owner: SaveOwner;
   sfx = new Sfx();
   joystick: Joystick;
   items: ItemRenderer;
@@ -239,7 +243,9 @@ export class Game {
     this.sun.shadow.normalBias = 0.035;
     this.scene.add(this.sun, this.sun.target);
 
+    this.owner = new SaveOwner(() => this.lose());
     this.save = loadSave();
+    this.save.meta.line ||= newId();
     this.sfx.muted = this.save.muted;
 
     this.items = new ItemRenderer(this.scene);
@@ -296,6 +302,8 @@ export class Game {
 
     this.buildPads();
     this.applySave();
+    // opened in a background tab: the hours until it is looked at count as away
+    if (document.hidden) this.hiddenAt = Date.now();
     try {
       if (sessionStorage.getItem('bs-new-season')) {
         sessionStorage.removeItem('bs-new-season');
@@ -309,19 +317,7 @@ export class Game {
     } catch {
       /* ignore */
     }
-    if (loadInfo.gift) {
-      const n = loadInfo.gift;
-      loadInfo.gift = 0;
-      this.addTimer(1.6, () => {
-        this.toast(`🎁 Thank you for playing! ${n} Wooden chests and a Royal chest`);
-        this.sfx.jackpot();
-        this.react(3, 'gift');
-      });
-    }
-    if (loadInfo.restored) {
-      loadInfo.restored = false;
-      this.addTimer(1.2, () => this.toast('Your save was damaged: restored the last backup'));
-    }
+    this.greet();
 
     this.joystick = new Joystick(container);
     this.joystick.onFirstInput = () => this.sfx.unlock();
@@ -333,6 +329,36 @@ export class Game {
     this.online.start();
     this.resize();
     (window as unknown as { __game: Game }).__game = this;
+  }
+
+  /** What loading the save found out. */
+  private greet(): void {
+    const { gift, restored } = loadInfo;
+    loadInfo.gift = 0;
+    loadInfo.restored = false;
+    let w = { gift, restored };
+    try {
+      const raw = sessionStorage.getItem('bs-greet');
+      sessionStorage.removeItem('bs-greet');
+      if (raw) {
+        const o = JSON.parse(raw) as { gift?: unknown; restored?: unknown };
+        w = { gift: w.gift || (typeof o.gift === 'number' ? o.gift : 0), restored: w.restored || o.restored === true };
+      }
+      // the season ends right away and the page reloads: the next one tells it
+      if (this.pendingFinale !== null && (w.gift || w.restored)) {
+        sessionStorage.setItem('bs-greet', JSON.stringify(w));
+        return;
+      }
+    } catch {
+      /* ignore */
+    }
+    if (w.gift)
+      this.addTimer(1.6, () => {
+        this.toast(`🎁 Thank you for playing! ${w.gift} Wooden chests and a Royal chest`);
+        this.sfx.jackpot();
+        this.react(3, 'gift');
+      });
+    if (w.restored) this.addTimer(1.2, () => this.toast('Your save was damaged: restored the last backup'));
   }
 
   // ---------------------------------------------------------------------------
@@ -539,6 +565,7 @@ export class Game {
   dispose(): void {
     this.stop();
     this.persist();
+    this.owner.dispose();
     this.online.dispose();
     this.toasts.dispose();
     window.removeEventListener('resize', this.resize);
@@ -552,17 +579,34 @@ export class Game {
 
   private onVisibility = () => {
     if (document.hidden) {
-      this.hiddenAt = Date.now();
+      this.hiddenAt ||= Date.now();
       this.persist();
       this.sfx.suspend();
       this.stop();
     } else {
+      if (!this.owner.mine) this.lose();
+      if (this.leaving) return;
       this.sfx.resume();
-      if (this.hiddenAt) this.grantOffline((Date.now() - this.hiddenAt) / 1000);
+      if (this.hiddenAt) {
+        // hours that were paid once are never paid again, whatever the clock does
+        const s = this.save;
+        this.grantOffline((Date.now() - Math.max(this.hiddenAt, s.lastSeen)) / 1000);
+        s.lastSeen = Math.max(s.lastSeen, Date.now());
+      }
       this.hiddenAt = 0;
       this.start();
     }
   };
+
+  /** The save belongs to another tab now: this one stops for good. */
+  private lose(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.stop();
+    this.sfx.suspend();
+    this.online.halt();
+    this.hud.set({ elsewhere: true });
+  }
 
   private resize = () => {
     const w = this.container.clientWidth || window.innerWidth;
@@ -588,6 +632,10 @@ export class Game {
 
   persist = () => {
     if (this.leaving) return;
+    if (!this.owner.mine) {
+      this.lose();
+      return;
+    }
     const s = this.save;
     s.meta.bestWave = Math.max(s.meta.bestWave, s.wave);
     s.px = this.player.pos.x;
@@ -628,8 +676,9 @@ export class Game {
       walls: Object.fromEntries(Object.entries(s.walls).map(([id, hp]) => [id, Math.min(this.walls.maxHp(), hp + (this.repairIncoming.get(id) ?? 0))])),
       dropped: dropped.slice(0, 300),
       meta: { ...s.meta, spire: this.spire.snapshot() },
-      // never move backwards (a rewound clock can't re-earn the same hours)
-      lastSeen: Math.max(s.lastSeen, Date.now()),
+      // never move backwards (a rewound clock can't re-earn the same hours); a
+      // hidden game isn't played: that time is paid when it is seen again
+      lastSeen: Math.max(s.lastSeen, this.hiddenAt || Date.now()),
       waveTimer: this.siege.active ? Math.max(s.waveTimer, SIEGE.after) : this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
     };
     writeSave(snap);
@@ -641,6 +690,7 @@ export class Game {
   }
 
   resetProgress(): void {
+    if (!this.owner.mine) return this.lose();
     this.leaving = true;
     this.stop();
     clearSave();
@@ -656,6 +706,7 @@ export class Game {
 
   /** Go on with another save (it passed checkSave). */
   replaceSave(next: SaveData): void {
+    if (!this.owner.mine) return this.lose();
     this.leaving = true;
     this.stop();
     writeSave(next);
@@ -680,6 +731,7 @@ export class Game {
 
   /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
   finishSeason(bonus: number): void {
+    if (!this.owner.mine) return this.lose();
     this.trophies.settle();
     const next = this.season.next(bonus);
     this.leaving = true;
@@ -1820,7 +1872,9 @@ export class Game {
   /** Every so often a tree or rock near you turns golden. */
   private updateGolden(dt: number): void {
     this.goldenT -= dt;
+    // only those you can see count: regrown ones far off don't hold the next back
     let goldens = 0;
+    const p = this.player.pos;
     for (const n of this.nodes.list) {
       if (!n.golden || n.state !== 'alive') continue;
       // unclaimed gold fades after a while so a new one can show up somewhere better
@@ -1830,7 +1884,7 @@ export class Game {
         n.dirty = true;
         continue;
       }
-      goldens++;
+      if ((n.x - p.x) ** 2 + (n.z - p.z) ** 2 < GOLDEN_RANGE * GOLDEN_RANGE) goldens++;
       if (Math.random() < dt * 7) {
         const h = isMineral(n.kind) ? 0.4 + Math.random() * 0.8 : 0.8 + Math.random() * 2.4;
         this.particles.burst(n.x + (Math.random() - 0.5) * 1.4, h, n.z + (Math.random() - 0.5) * 1.4, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.4, up: 1.4, size: 0.12, life: 0.9, gravity: -0.6 });
@@ -1839,8 +1893,7 @@ export class Game {
     if (this.goldenT > 0) return;
     this.goldenT = ((45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35) / this.relics.goldenOften()) * this.atlas.goldenWait;
     if (goldens >= this.atlas.goldens) return;
-    const p = this.player.pos;
-    const cands = this.nodes.list.filter((n) => n.state === 'alive' && !n.golden && !n.ancient && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
+    const cands = this.nodes.list.filter((n) => n.state === 'alive' && !n.golden && !n.ancient && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < GOLDEN_RANGE);
     if (!cands.length) return;
     const n = cands[(Math.random() * cands.length) | 0];
     n.golden = true;
@@ -1932,8 +1985,16 @@ export class Game {
         onUpgrade = true;
         continue;
       }
-      // no window pops up in the middle of a siege
-      if (this.siege.active && WINDOW_PADS.has(pad.kind)) continue;
+      // no window pops up in the middle of a siege, nor right after it (the result
+      // comes first): only stepping off and on again opens it
+      if (this.siege.active && WINDOW_PADS.has(pad.kind)) {
+        if (pad.kind === 'prestige') onPrestige = this.prestigeDismissed = true;
+        else if (pad.kind === 'starShop') onShop = this.shopDismissed = true;
+        else if (pad.kind === 'relics') onRelics = this.relicsDismissed = true;
+        else if (pad.kind === 'horn') onHorn = this.hornDismissed = true;
+        else onWheel = this.wheelDismissed = true;
+        continue;
+      }
       if (pad.kind === 'prestige') {
         onPrestige = pad.stay > 0.35;
         continue;

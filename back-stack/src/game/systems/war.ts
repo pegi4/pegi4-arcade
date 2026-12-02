@@ -1,6 +1,6 @@
 // Called waves (Rush), elite dust and the War Forge's permanent bonuses.
 import { lifetime } from '../state';
-import { AFFIX, AFFIXES, CALL, FORGE, FORGE_BY_ID, type Affix, type ForgeId, eliteDust, forgeCost, rushDust } from '../war';
+import { AFFIX, AFFIXES, CALL, FORGE, FORGE_BY_ID, type Affix, type ForgeId, WAVE_DUST_MAX, eliteDust, forgeCost, rushDust } from '../war';
 import type { Game } from '../Game';
 
 /** Elites explain themselves with a message until this many have fallen. */
@@ -81,7 +81,7 @@ export class War {
     const s = this.g.save;
     const chestMul = (1 + s.rush * CALL.chestPerRush) * this.g.atlas.chest;
     if (!clean) s.rush = Math.floor(s.rush / 2);
-    const dust = eliteDust(elites) * this.g.atlas.eliteDust + rushDust(s.rush);
+    const dust = Math.min(WAVE_DUST_MAX, eliteDust(elites) * this.g.atlas.eliteDust + rushDust(s.rush));
     s.meta.dust = Math.min(1e9, s.meta.dust + dust);
     this.lock();
     return { chestMul, dust };

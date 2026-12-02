@@ -9,7 +9,7 @@ import { BUILDINGS, ZONES, findPath } from '../world/layout';
 import { buildTower } from '../world/meshes';
 import type { Wall } from './walls';
 import type { Game } from '../Game';
-import { AFFIX, ELITE, SIEGE, WARLORD, type Affix, eliteChance, waveDmgMul, waveHpMul } from '../war';
+import { AFFIX, ELITE, SCALE_FROM, SIEGE, WARLORD, type Affix, eliteChance, waveDmgMul, waveHpMul } from '../war';
 import { Rings } from '../fx/rings';
 import { angleLerp, bezier, damp, fmt } from '../util';
 
@@ -136,6 +136,8 @@ const ENEMY_DEF: Record<EnemyKind, { hp: (n: number) => number; speed: number; j
 };
 /** Enemies on the map at once: the rest of the wave waits its turn. */
 const MAX_ALIVE = 40;
+/** Shots a tower makes up for in one frame. */
+const MAX_VOLLEY = 3;
 
 export interface Tower {
   slot: number;
@@ -196,6 +198,7 @@ export class Combat {
   /** Waves in a row without a thief getting away. */
   private cleanStreak = 0;
   private waveRepelled = 0;
+  private waveTimedOut = 0;
   private waveStolen = 0;
   private waveLootLost = 0;
   private sepBuf: number[] = [];
@@ -312,6 +315,7 @@ export class Combat {
     this.waveStolen = 0;
     this.waveLootLost = 0;
     this.waveRepelled = 0;
+    this.waveTimedOut = 0;
     this.raidWarned = false;
   }
 
@@ -846,7 +850,9 @@ export class Combat {
         // repelled goblins count like kills: the walls did their job
         const held = this.waveKills + this.waveRepelled;
         const total = held + this.waveEscaped;
-        const clean = this.waveEscaped === 0;
+        // past the scaling point sitting a wave out behind the walls isn't winning it
+        const won = this.ctx.n <= Math.max(SCALE_FROM, s.scaleFrom) || this.waveKills * 2 >= total + this.waveTimedOut;
+        const clean = this.waveEscaped === 0 && won;
         if (clean) s.stats.clean++;
         const { chestMul, dust } = g.war.settleWave(clean, this.waveElites);
         const bonus = Math.round(waveChest(s.wave) * g.valueMul * chestMul * (total ? held / total : 1) * (clean ? 1.5 : 1));
@@ -863,7 +869,7 @@ export class Combat {
         g.record('cleanWaves', this.cleanStreak);
         if (!clean) {
           const lost = [this.waveLootLost ? `${this.waveLootLost} items` : '', this.waveStolen ? `${Math.round(this.waveStolen)} gold` : ''].filter(Boolean).join(' and ');
-          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : bonus > 0 ? `Wave ${s.wave} over: chest +${fmt(bonus)} gold at the campfire` : `Wave ${s.wave} over`);
+          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : !won ? `Wave ${s.wave} over: too few of them fell for a clean one` : bonus > 0 ? `Wave ${s.wave} over: chest +${fmt(bonus)} gold at the campfire` : `Wave ${s.wave} over`);
           g.sfx.deny();
         } else {
           g.toast(`Wave ${s.wave} cleared! Bonus chest +${fmt(bonus)} gold at the campfire`);
@@ -1117,23 +1123,15 @@ export class Combat {
       if (!target && st && st.ammo > 0 && dr.targetable(t.x, t.z, cfg.range) && (t.kind === 'arrow' || dr.settled)) {
         const want = Math.atan2(dr.pos.x - t.x, dr.pos.z - t.z);
         t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y + (t.kind === 'arrow' ? 0 : Math.PI), damp(8, dt));
-        if (t.cooldown <= 0) {
-          t.cooldown = cfg.fireInterval * this.g.caps.fireMul;
-          st.ammo = Math.max(0, st.ammo - perShot);
-          t.fireAnim = 1;
-          this.fireAtDragon(t);
-        }
+        const n = this.shots(t, st, perShot);
+        if (n) this.fireAtDragon(t, n);
       } else if (target) {
         const want = Math.atan2(target.pos.x - t.x, target.pos.z - t.z);
         if (t.kind === 'arrow') t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y, damp(10, dt));
         else t.head.rotation.y = angleLerp(t.head.rotation.y, want - t.group.rotation.y + Math.PI, damp(5, dt));
-        if (t.cooldown <= 0 && st && st.ammo > 0) {
-          t.cooldown = cfg.fireInterval * this.g.caps.fireMul;
-          st.ammo = Math.max(0, st.ammo - perShot);
-          t.fireAnim = 1;
-          this.fire(t, target);
-        }
-      }
+        const n = st ? this.shots(t, st, perShot) : 0;
+        if (n) this.fire(t, target, n);
+      } else t.cooldown = Math.max(0, t.cooldown);
       if (t.arm) t.arm.rotation.x = -0.5 + (t.fireAnim > 0 ? Math.sin(t.fireAnim * Math.PI) * -1.6 : 0);
       if (t.kind === 'arrow') t.head.position.y = 3.65 - t.fireAnim * 0.05;
     }
@@ -1195,6 +1193,7 @@ export class Combat {
       return;
     }
     if (timedOut) {
+      this.waveTimedOut++;
       for (const t of e.loot) g.pickups.spawn(t, e.pos.x, 1, e.pos.z, 1, 3);
       if (e.stolen > 0) {
         const chunks = Math.min(10, Math.ceil(e.stolen));
@@ -1257,12 +1256,33 @@ export class Combat {
     return false;
   }
 
-  private fireAtDragon(t: Tower): void {
+  /**
+   * Shots a tower has due in this frame (0 = still reloading). Time left over
+   * counts towards the next one, so quick towers aren't held back by the frame
+   * rate; several at once fly as one stronger projectile.
+   */
+  private shots(t: Tower, st: { ammo: number }, perShot: number): number {
+    if (t.cooldown > 0) return 0;
+    if (st.ammo <= 0) {
+      t.cooldown = 0;
+      return 0;
+    }
+    const interval = TOWER[t.kind].fireInterval * this.g.caps.fireMul;
+    let n = 1 + Math.floor(-t.cooldown / interval);
+    if (perShot > 0) n = Math.min(n, Math.ceil(st.ammo / perShot));
+    n = Math.min(n, MAX_VOLLEY);
+    t.cooldown = Math.max(0, t.cooldown + n * interval);
+    st.ammo = Math.max(0, st.ammo - perShot * n);
+    t.fireAnim = 1;
+    return n;
+  }
+
+  private fireAtDragon(t: Tower, n: number): void {
     const cfg = TOWER[t.kind];
     const dr = this.g.dragon;
     const from = new THREE.Vector3(t.x, t.kind === 'arrow' ? 3.8 : 2.2, t.z);
     const to = dr.aim(new THREE.Vector3());
-    const dmg = cfg.damage * this.g.caps.dmgMul * this.g.war.towers() * (t.kind === 'arrow' ? 1 : 1.5);
+    const dmg = n * cfg.damage * this.g.caps.dmgMul * this.g.war.towers() * (t.kind === 'arrow' ? 1 : 1.5);
     const d = Math.hypot(to.x - t.x, to.z - t.z);
     this.projectiles.push({
       kind: t.kind === 'arrow' ? 'arrow' : 'rock',
@@ -1279,9 +1299,9 @@ export class Combat {
     else this.g.sfx.catapult();
   }
 
-  private fire(t: Tower, target: Enemy): void {
+  private fire(t: Tower, target: Enemy, n: number): void {
     const cfg = TOWER[t.kind];
-    const dmg = cfg.damage * this.g.caps.dmgMul * this.g.war.towers();
+    const dmg = n * cfg.damage * this.g.caps.dmgMul * this.g.war.towers();
     const from = new THREE.Vector3(t.x, t.kind === 'arrow' ? 3.8 : 2.2, t.z);
     if (t.kind === 'arrow') {
       const d = Math.hypot(target.pos.x - t.x, target.pos.z - t.z);

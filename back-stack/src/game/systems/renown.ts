@@ -154,7 +154,7 @@ export class Renown {
   onFelled(n: ResNode, byPlayer: boolean, golden: boolean): void {
     if (!isRegion(n.zone)) return;
     const r = this.by[n.zone];
-    this.gain(r, respawnOf(n.kind) * r.share * (byPlayer ? FELL_XP.player : FELL_XP.helper) * (golden ? FELL_XP.golden : 1));
+    this.gain(r, respawnOf(n.kind) * n.waited * r.share * (byPlayer ? FELL_XP.player : FELL_XP.helper) * (golden ? FELL_XP.golden : 1));
   }
 
   private gain(r: Region, n: number): void {

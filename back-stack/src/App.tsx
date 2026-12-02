@@ -13,6 +13,9 @@ export default function App() {
     let g: Game | null = null;
     let cancelled = false;
     const boot = async () => {
+      // a page the browser only loads ahead isn't played (and takes over from no other tab)
+      const d = document as Document & { prerendering?: boolean };
+      if (d.prerendering) await new Promise((r) => document.addEventListener('prerenderingchange', r, { once: true }));
       // make sure the canvas labels use the bundled font
       try {
         await Promise.race([

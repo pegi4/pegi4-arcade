@@ -370,7 +370,7 @@ export class Atlas {
     const E = g.combat.enemies;
     for (let i = 0, n = E.length; i < n; i++) {
       const e = E[i];
-      if (e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < r + 0.9) g.combat.damage(e, dmg * (g.frenzyT > 0 ? this.rage(1) : 1), p.pos.x, p.pos.z, true);
+      if (e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < r + 0.9) g.combat.damage(e, dmg * (g.frenzyT > 0 ? this.rage(1) : 1) * (e.kind === 'boss' ? g.relics.bane() : 1), p.pos.x, p.pos.z, true);
     }
     const dr = g.dragon;
     if (dr.landed && dr.alt < 1 && Math.hypot(dr.pos.x - p.pos.x, dr.pos.z - p.pos.z) < r + 2.4) dr.damage(dmg * g.dragonHit(), true);

@@ -78,6 +78,8 @@ export interface ResNode {
   golden: boolean;
   /** This one regrows in so many seconds (0 = as usual). */
   quick: number;
+  /** Share of the shortest usual wait it took to grow back (below 1: something made it quicker). */
+  waited: number;
   /** Ancient Node (Region Renown): what it goes back to once it has been felled. */
   ancient: { hp: number; size: number; radius: number } | null;
   /** Seconds since it turned golden (it fades back after a while). */
@@ -223,7 +225,7 @@ export class Nodes {
       claimedBy: -1,
       radius: kind === 'fishspot' ? 0.5 : kind === 'clam' ? 0.6 : crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: kind === 'clam' ? 1 : crystal ? 2 : isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: 0, ancient: null, blocked: false,
+      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: 0, waited: 1, ancient: null, blocked: false,
     };
   }
 
@@ -261,6 +263,7 @@ export class Nodes {
     n.claimedBy = -1;
     n.golden = false;
     n.quick = 0;
+    n.waited = 1;
     n.dirty = true;
   }
 
@@ -351,9 +354,11 @@ export class Nodes {
         case 'stump':
           n.t += dt;
           if (n.t >= (n.quick || respawnOf(n.kind) * Math.max(RESPAWN_FLOOR, this.respawnMul(n)))) {
+            // quickened regrowth is extra wood, not extra Renown or golden finds
+            n.waited = n.quick ? Math.min(1, n.quick / (respawnOf(n.kind) * RESPAWN_FLOOR)) : 1;
+            n.golden = !n.quick && Math.random() < GOLDEN_REGROW * this.goldenMul(n);
             n.quick = 0;
             n.state = 'growing';
-            n.golden = Math.random() < GOLDEN_REGROW * this.goldenMul(n);
             n.goldenAge = 0;
             n.t = 0;
             n.delay = 0;
