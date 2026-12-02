@@ -74,6 +74,8 @@ export interface ResNode {
   golden: boolean;
   /** Seismic Pick: this one regrows almost at once. */
   quick: boolean;
+  /** Ancient Node (Region Renown): what it goes back to once it has been felled. */
+  ancient: { hp: number; size: number; radius: number } | null;
   /** Seconds since it turned golden (it fades back after a while). */
   goldenAge: number;
 }
@@ -116,7 +118,7 @@ export class Nodes {
   onFelled: ((n: ResNode) => void) | null = null;
   /** Respawn time factor (bonuses) and golden chance factor. */
   respawnMul: (n: ResNode) => number = () => 1;
-  goldenMul: () => number = () => 1;
+  goldenMul: (n: ResNode) => number = () => 1;
 
   constructor(scene: THREE.Scene) {
     const rnd = mulberry32(1337);
@@ -215,7 +217,7 @@ export class Nodes {
       claimedBy: -1,
       radius: kind === 'fishspot' ? 0.5 : kind === 'clam' ? 0.6 : crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: kind === 'clam' ? 1 : crystal ? 2 : isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: false,
+      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: false, ancient: null,
     };
   }
 
@@ -234,6 +236,20 @@ export class Nodes {
       n.hp = n.maxHp;
       n.dirty = true;
     }
+  }
+
+  /** Turn a standing node or a stump into an Ancient Node (it grows back as one). */
+  wakeAncient(n: ResNode, hp: number, size: number, radius: number): void {
+    n.ancient = { hp: n.maxHp, size: n.size, radius: n.radius };
+    n.maxHp = n.hp = hp;
+    n.size *= size;
+    n.radius *= radius;
+    n.state = 'growing';
+    n.t = 0;
+    n.delay = 0;
+    n.claimedBy = -1;
+    n.golden = n.quick = false;
+    n.dirty = true;
   }
 
   isTree(n: ResNode): boolean {
@@ -312,6 +328,12 @@ export class Nodes {
           if (n.t >= 1) {
             n.state = 'stump';
             n.t = 0;
+            if (n.ancient) {
+              n.maxHp = n.ancient.hp;
+              n.size = n.ancient.size;
+              n.radius = n.ancient.radius;
+              n.ancient = null;
+            }
           }
           break;
         case 'stump':
@@ -319,7 +341,7 @@ export class Nodes {
           if (n.t >= (n.quick ? 1 : respawnOf(n.kind) * Math.max(RESPAWN_FLOOR, this.respawnMul(n)))) {
             n.quick = false;
             n.state = 'growing';
-            n.golden = Math.random() < GOLDEN_REGROW * this.goldenMul();
+            n.golden = Math.random() < GOLDEN_REGROW * this.goldenMul(n);
             n.goldenAge = 0;
             n.t = 0;
             n.delay = 0;
@@ -396,6 +418,7 @@ export class Nodes {
       im.instanceMatrix.needsUpdate = true;
       const f = 1 + n.flash * 1.6;
       if (n.golden) this.c.setRGB(2.9 * f, 1.15 * f, 0.18 * f);
+      else if (n.ancient) this.c.setRGB(0.75 * f, 1.35 * f, 1.9 * f);
       else this.c.setRGB(f, f, f);
       im.setColorAt(n.index, this.c);
       im.instanceColor!.needsUpdate = true;

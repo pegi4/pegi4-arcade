@@ -247,7 +247,7 @@ interface Portal {
   z: number;
 }
 
-const PORTALS: Portal[] = [
+export const PORTALS: Portal[] = [
   { a: 'camp', b: 'north', x: 0, z: -12 },
   { a: 'camp', b: 'west', x: -12, z: 0 },
   { a: 'camp', b: 'south', x: 0, z: 12 },

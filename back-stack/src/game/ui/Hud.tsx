@@ -5,6 +5,7 @@ import { iconUrl, type IconKind } from '../fx/icons';
 import { fmt } from '../util';
 import { Kingdom } from './Kingdom';
 import { LuckyWheel } from './LuckyWheel';
+import { RegionLine } from './Regions';
 import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
 import { SiegeBar, SiegeEnd } from './War';
@@ -440,9 +441,10 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             {s.stars}
           </div>
         )}
+        {s.region && !splash && <RegionLine r={s.region} />}
       </div>
       {!splash && <WallsPanel walls={s.walls} wave={s.waveActive} />}
-      {s.hint && !splash && <div className="hint">{s.hint}</div>}
+      {s.hint && !splash && <div className={`hint ${s.region ? 'low' : ''}`}>{s.hint}</div>}
       {s.frenzyT > 0 ? (
         <>
           <div className="frenzy-glow" />

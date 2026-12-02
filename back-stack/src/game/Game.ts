@@ -61,11 +61,13 @@ import { HudStore, STAT_KEYS, type HudUpgrade, type HudWall, type RecordKey, typ
 import { Feel, type Tier } from './systems/feel';
 import { Hub, unopened } from './systems/hub';
 import { Relics } from './systems/relics';
+import { Renown } from './systems/renown';
 import { War } from './systems/war';
 import { Siege } from './systems/siege';
 import { Crates } from './fx/crates';
 import { Toasts } from './toasts';
 import { RELICS } from './relics';
+import type { RegionId } from './renown';
 import { AFFIX, SIEGE, type Affix } from './war';
 import { goalAt } from './goals';
 import { wheelOdds, wheelPick } from './wheel';
@@ -122,6 +124,7 @@ export class Game {
   feel: Feel;
   hub: Hub;
   relics: Relics;
+  renown: Renown;
   war: War;
   siege: Siege;
   crates: Crates;
@@ -233,8 +236,8 @@ export class Game {
     this.world = new World(this.scene);
     this.nodes = new Nodes(this.scene);
     this.nodes.onFelled = (n) => this.onFelled(n);
-    this.nodes.respawnMul = (n) => this.relics.regrow(n);
-    this.nodes.goldenMul = () => this.relics.goldenOften();
+    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n);
+    this.nodes.goldenMul = (n) => this.relics.goldenOften() * this.renown.golden(n);
     this.crates = new Crates(this.scene);
     this.player = new Player(this.scene);
     this.economy = new Economy(this);
@@ -247,6 +250,7 @@ export class Game {
     this.feel = new Feel(this);
     this.hub = new Hub(this);
     this.relics = new Relics(this);
+    this.renown = new Renown(this);
     this.war = new War(this);
     this.siege = new Siege(this);
     this.feel.applySettings();
@@ -424,7 +428,7 @@ export class Game {
   }
   /** What the market pays for one item right now. */
   priceOf(t: CarryType): number {
-    return ITEM_VALUE[t] * this.valueMul * this.relics.goods(t);
+    return ITEM_VALUE[t] * this.valueMul * this.relics.goods(t) * this.renown.price(t);
   }
   get maxHp(): number {
     return PLAYER.maxHp + this.relics.maxHp() + this.war.armor();
@@ -941,8 +945,10 @@ export class Game {
       this.chargeFrenzy();
       this.relics.onFelled(n);
     }
-    const extra = Math.min(MAX_EXTRA_YIELD, byPlayer ? this.relics.extraYield(n) : 0);
-    const yields = (n.yields + extra) * (golden ? 4 : 1) * (byPlayer && this.frenzyT > 0 ? 2 : 1);
+    const extra = Math.min(MAX_EXTRA_YIELD, (byPlayer ? this.relics.extraYield(n) : 0) + this.renown.extraYield(n, byPlayer));
+    // an Ancient pays its own amount: nothing multiplies it
+    const ancient = !!n.ancient;
+    const yields = ancient ? this.renown.ancientItems(n) : (n.yields + extra) * (golden ? 4 : 1) * (byPlayer && this.frenzyT > 0 ? 2 : 1);
     if (type === 'pearl') this.save.stats.pearls += yields;
     else if (type === 'fish') this.save.stats.fish += yields;
     if (golden) {
@@ -960,10 +966,13 @@ export class Game {
     // reserve stack space right away so the chopper doesn't over-commit
     const k = carrier ? Math.min(yields, Math.max(0, carrier.free)) : 0;
     for (let i = 0; i < k; i++) this.reserve(type, carrier!);
-    for (let i = 0; i < yields; i++) {
+    if (ancient) this.renown.onAncient(n, type, yields, yields - k);
+    else this.renown.onFelled(n, byPlayer, golden);
+    const drops = ancient ? k : yields;
+    for (let i = 0; i < drops; i++) {
       const fromX = n.x + (isTree ? n.fallX * (0.6 + (i % 4) * 0.6) : 0);
       const fromZ = n.z + (isTree ? n.fallZ * (0.6 + (i % 4) * 0.6) : 0);
-      setTimeoutGame(this, delay + i * (yields > 6 ? 0.04 : 0.08), () => {
+      setTimeoutGame(this, delay + i * (drops > 6 ? 0.04 : 0.08), () => {
         const from = new THREE.Vector3(fromX, 0.4, fromZ);
         if (carrier && i < k) {
           this.launchReserved(type, from, carrier);
@@ -1470,6 +1479,7 @@ export class Game {
     for (const c of this.economy.customers) fr.push(c.pos);
     this.walls.update(dt, fr);
     this.nodes.update(dt);
+    this.renown.update(dt);
     this.world.update(dt, this.time);
 
     // pickups: player auto-collects nearby items & coins
@@ -1577,7 +1587,8 @@ export class Game {
       else if (this.dragon.landed && this.dragon.alt < 1 && Math.hypot(this.dragon.pos.x - p.pos.x, this.dragon.pos.z - p.pos.z) < reach + 2.2) this.swingTarget = { dragon: true };
       else {
         const stoneOk = this.stoneNeeded() || p.carrier.countOf('stone') < 10;
-        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden) : null;
+        // an Ancient is worth a swing even with a full back (the rest is paid in gold)
+        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden || !!n.ancient) : this.nodes.nearest(p.pos.x, p.pos.z, reach, isAncient);
         this.swingTarget = node ? { node } : null;
       }
       if (this.swingTarget) {
@@ -1648,7 +1659,7 @@ export class Game {
       return;
     }
     const nodes = this.nodes.list
-      .filter((n) => n.state === 'alive' && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
+      .filter((n) => n.state === 'alive' && (n.ancient || p.carrier.free > 0) && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
       .sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))
       .slice(0, cleave);
     for (const n of nodes) this.hitNode(n, this.power * this.critRoll(this.tmp2.set(n.x, 0.4, n.z)), p.pos, p);
@@ -1860,7 +1871,7 @@ export class Game {
     this.goldenT = (45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35) / this.relics.goldenOften();
     if (anyGolden) return;
     const p = this.player.pos;
-    const cands = this.nodes.list.filter((n) => n.state === 'alive' && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
+    const cands = this.nodes.list.filter((n) => n.state === 'alive' && !n.ancient && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
     if (!cands.length) return;
     const n = cands[(Math.random() * cands.length) | 0];
     n.golden = true;
@@ -2176,7 +2187,7 @@ export class Game {
         let k = 0;
         for (const n of this.nodes.list) {
           if (k >= 3) break;
-          if (n.state !== 'alive' || n.golden || !this.zoneOpen(n.zone)) continue;
+          if (n.state !== 'alive' || n.golden || n.ancient || !this.zoneOpen(n.zone)) continue;
           const d = Math.hypot(n.x - p.x, n.z - p.z);
           if (d < 4 || d > 30) continue;
           n.golden = true;
@@ -2540,6 +2551,7 @@ export class Game {
       this.tmp.y = 3.1;
       this.overlay.bar(this.tmp, w.hp / wallMax, cam, 'hp');
     }
+    this.renown.bars(cam);
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
       if (!st) continue;
@@ -2618,6 +2630,9 @@ export class Game {
     if (loot > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💰 Sell them at the market!' };
     const build = this.nextBuild();
     if (build) return build;
+    // nothing else to do here: the region's Ancient
+    const ancient = this.renown.hint();
+    if (ancient) return ancient;
     if (s.unlocks.quarry?.done) return null;
     const logs = c.countOf('log');
     if (s.stats.felled === 0 || (c.count === 0 && s.sawIn === 0 && s.sawOut === 0 && s.marketStock.length === 0 && s.coinPile < 1 && s.gold < 5)) {
@@ -2728,6 +2743,7 @@ export class Game {
       hubBadge: this.hub.badge(),
       call: (this.war.canCall ? 2 : this.war.callable ? 1 : 0) as 0 | 1 | 2,
       rush: s.rush,
+      region: this.renown.hud(),
       siege: this.siege.hud(),
     };
     this.record('stack', c.count);
@@ -2807,6 +2823,10 @@ export class Game {
       if (id && wear && !this.save.meta.worn.includes(id)) this.save.meta.worn.push(id);
       this.relics.refresh();
     },
+    /** Set a region's renown rank (its chests are paid as usual). */
+    renown: (id: RegionId, rank: number) => this.renown.debugRank(id, rank),
+    /** The Ancient is due now. */
+    ancient: (id: RegionId, secs = 0) => (this.save.meta.ancientT[id] = secs),
     dust: (n: number) => (this.save.meta.dust = Math.max(0, this.save.meta.dust + n)),
     migrate: () => {
       this.save.meta.gifted = 0;
@@ -2825,6 +2845,7 @@ export class Game {
   };
 }
 
+const isAncient = (n: ResNode) => n.ancient !== null;
 const the = (u: UnlockDef) => (u.id === 'frost' ? u.label : `the ${u.label}`);
 const title = (t: string) => t[0].toUpperCase() + t.slice(1);
 

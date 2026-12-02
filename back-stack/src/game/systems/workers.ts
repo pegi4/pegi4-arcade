@@ -104,7 +104,7 @@ export class Workers {
     let best: ResNode | null = null;
     let bd = Infinity;
     for (const n of this.g.nodes.list) {
-      if (n.state !== 'alive' || !isCatch(n) || n.claimedBy >= 0 || !this.g.zoneOpen(n.zone)) continue;
+      if (n.state !== 'alive' || n.ancient || !isCatch(n) || n.claimedBy >= 0 || !this.g.zoneOpen(n.zone)) continue;
       const d = catchScore(n, w.pos.x, w.pos.z);
       if (d < bd) {
         bd = d;
@@ -256,7 +256,7 @@ export class Workers {
           let best: ResNode | null = null;
           let bd = Infinity;
           for (const n of g.nodes.list) {
-            if (n.state !== 'alive' || !wantKind(n.kind) || n.claimedBy >= 0) continue;
+            if (n.state !== 'alive' || n.ancient || !wantKind(n.kind) || n.claimedBy >= 0) continue;
             if (!g.zoneOpen(n.zone)) continue;
             // prefer nodes near home so helpers don't wander forever
             let d = Math.hypot(n.x - w.pos.x, n.z - w.pos.z) + (home ? Math.hypot(n.x - home.x, n.z - home.z) : Math.hypot(n.x, n.z)) * 0.35;

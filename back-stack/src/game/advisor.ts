@@ -108,6 +108,8 @@ export function localTips(g: Game): Tip[] {
   if (up) add(up.icon, `You have enough dust to level up ${up.name}.`);
   else if (m.worn.length < g.relics.slots() && Object.keys(m.relics).length > m.worn.length) add('🗝️', 'You have a free relic slot: wear another relic.');
   if (s.unlocks.monument?.done && g.prestigeGain() >= Math.max(3, m.stars * 0.5)) add('🌋', `A New Season would give +${g.prestigeGain()} stars, and slaying the Elder Dragon adds bonus stars.`);
+  const ancient = g.renown.awakeName();
+  if (ancient) add('🌟', `The ${ancient.name} is awake in ${ancient.region}: fell it for ${ancient.items} and dust.`);
   // 6. fights to pick
   if (g.siege.available && !g.war.affordable()) {
     const r = siegeReward(g.siege.maxRank, m.siege.best);
@@ -165,6 +167,7 @@ export function snapshot(g: Game): Record<string, unknown> {
     achievements: `${Object.keys(m.achievements).length}/${ACHIEVEMENTS.length}`,
     relics: { found: `${Object.keys(m.relics).length}/${RELICS.length}`, worn: m.worn.map((id) => `${RELIC_BY_ID[id]?.name} ${m.relics[id]}`), slots: g.relics.slots(), dust: m.dust, unopenedChests: m.chests },
     war: g.siege.unlocked ? { bestSiegeRank: m.siege.best, marks: m.siege.marks, forge: m.siege.forge, rush: s.rush } : { rush: s.rush },
+    regionRenown: g.renown.unlocked ? g.renown.summary() : null,
     newSeasonStarGain: s.unlocks.monument?.done ? g.prestigeGain() : null,
   };
 }
@@ -178,7 +181,8 @@ How the game works:
 - Hitting things charges FRENZY (faster swings and movement, double harvest). Golden trees, rocks, oysters and so on pay 4x goods plus gold. Selling items back to back builds a sale combo (up to 3x price). Critical hits do 3x. Treasure Goblins drop gold when caught.
 - Goblin waves attack every ~2.5 min; Goblin King every 5th wave, a Dragon every 10th (hit it when it lands). Towers need ammo (logs/stones), walls need repairs. From wave 5 the wave pill is a CALL button: calling with 20 s or more left builds Rush (max 10): +10% wave chest, +1% elites, and dust. Letting the timer run out resets it, escaped thieves halve it. From wave 6 elites appear (1 dust for every two): Swift, Stone (towers deal half), Splitter, Banner (shields others within 5 m, kill it first), Bomber (blows up, step away), Gilded (towers ignore it, 5x coins). Past wave 20 enemies get stronger without end.
 - War Horn (two arrow towers, the North Wall and wave 10): Sieges of rising rank, five waves and a Warlord who slams the ground (leave the red circle). They pay marks, dust and chests; marks buy permanent War Forge levels (Blade, Armor, Plate, Arrowsmith, Quartermaster). Nothing is stolen and losing is free.
-- Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Stars buy permanent perks in the Star Shop. Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes (its real odds are in the state) and achievements that pay gold or stars; most count within one season only. The Kingdom window (🏰) holds relics, the War tab and the all-time Records. Helpers keep earning while the player is away (8 h, more with Night Shift).
+- Region Renown (after the Bridge & Quarry): felling nodes ranks up the region they stand in, forever. A sweep is felling a whole region once; helpers' fells count a tenth, golden ones five times, so touring regions yourself ranks fastest. Every rank raises the price of that region's goods by 2% (1% past rank 25; logs and planks follow the average of the five forests). Rank 3/8/15/25 regrow 8/16/25/33% faster, 5 = +1 item for the player, 10 = golden finds x2 and an Ancient Node (tough, player only; 30+rank items, dust and 3 sweeps, every 8 min of play, 5 min from rank 20), 12 = +1 item for helpers. Chests at 10, 15, 20, 25 and every 5 after. All in the Regions tab.
+- Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Stars buy permanent perks in the Star Shop. Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes (its real odds are in the state) and achievements that pay gold or stars; most count within one season only. The Kingdom window (🏰) holds relics, regions, the War tab and the all-time Records. Helpers keep earning while the player is away (8 h, more with Night Shift).
 
 Answer the player's question using their game state. Give 3-5 concrete, prioritised next steps with numbers from the state. Be brief, upbeat and specific; no long explanations. Reply in the language the player writes in (e.g. Slovenian if they write Slovenian).`;
 

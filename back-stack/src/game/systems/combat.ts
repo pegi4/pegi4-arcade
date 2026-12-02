@@ -186,7 +186,8 @@ export class Combat {
   /** Siege: elites still to come this wave. */
   private elitesDue = 0;
   private bombs: Bomb[] = [];
-  private rings: Rings;
+  /** Ground markers (flushed in render()). */
+  rings: Rings;
   private waveEscaped = 0;
   /** Waves in a row without a thief getting away. */
   private cleanStreak = 0;

@@ -5,6 +5,7 @@
 import { RECORD_KEYS, type RecordKey, type SaveData, lifetime } from '../state';
 import { fmt } from '../util';
 import type { RelicsView } from './relics';
+import type { RenownView } from './renown';
 import type { WarView } from './siege';
 import type { Game } from '../Game';
 
@@ -16,6 +17,7 @@ export interface HubRow {
 
 export interface KingdomViews {
   relics: RelicsView;
+  regions: RenownView;
   war: WarView;
   records: { records: HubRow[]; life: HubRow[] };
 }
@@ -40,6 +42,14 @@ const TABS: { [K in KingdomTab]: TabDef<K> } = {
     open: (g) => g.relics.unlocked,
     badge: (g) => unopened(g.save),
     view: (g) => g.relics.view(),
+  },
+  regions: {
+    id: 'regions',
+    icon: '🗺️',
+    label: 'Regions',
+    open: (g) => g.renown.unlocked,
+    badge: (g) => g.renown.awake,
+    view: (g) => g.renown.view(),
   },
   war: {
     id: 'war',
@@ -106,6 +116,7 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('🐉', 'Dragons slain', lifetime(s, 'dragons')),
     row('🌋', 'Elder Dragons slain', s.meta.elders),
     row('✨', 'Golden nodes', lifetime(s, 'golden')),
+    row('🌟', 'Ancients felled', lifetime(s, 'ancients')),
     row('🗝️', 'Chests opened', lifetime(s, 'chests')),
     row('💥', 'Critical hits', lifetime(s, 'crits')),
   ].filter((r) => r.value !== '0');

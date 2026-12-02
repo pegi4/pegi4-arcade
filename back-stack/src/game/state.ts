@@ -5,6 +5,8 @@ import type { HudReveal } from './systems/relics';
 import type { HudSiege, HudSiegeEnd } from './systems/siege';
 import { PITY_EPIC, PITY_LEGENDARY, cleanRelics, cleanWorn, trimWorn } from './relics';
 import { CALL, SCALE_FROM, type SiegeMeta, cleanSiege, defaultSiege } from './war';
+import { type RegionNums, cleanAncientT, cleanRenown, cleanRenownPaid } from './renown';
+import type { HudRegion } from './systems/renown';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
 
 /** Season counters; folded into meta.life when a New Season starts. */
@@ -121,6 +123,10 @@ export interface Meta {
   treasureN: number;
   /** Sieges: best rank, marks, War Forge levels. */
   siege: SiegeMeta;
+  /** Region Renown: total XP (sweeps), highest rank whose chest was paid, seconds until the Ancient returns. */
+  renown: RegionNums;
+  renownPaid: RegionNums;
+  ancientT: RegionNums;
 }
 
 export function reducedMotion(): boolean {
@@ -141,7 +147,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {} };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -223,6 +229,9 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   relics: cleanRelics,
   worn: cleanWorn,
   siege: cleanSiege,
+  renown: cleanRenown,
+  renownPaid: cleanRenownPaid,
+  ancientT: cleanAncientT,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -480,6 +489,8 @@ export interface HudState {
   /** CALL: 0 no button, 1 locked for a moment, 2 ready. */
   call: 0 | 1 | 2;
   rush: number;
+  /** Renown of the region you stand in (null until the system opens). */
+  region: HudRegion | null;
   /** Siege in progress. */
   siege: HudSiege | null;
   /** How the last siege ended (its reward is already in the save). */
@@ -555,6 +566,7 @@ export class HudStore {
     reveal: null,
     call: 0,
     rush: 0,
+    region: null,
     siege: null,
     siegeEnd: null,
   };
