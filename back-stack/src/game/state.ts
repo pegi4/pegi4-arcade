@@ -410,11 +410,31 @@ export function loadSave(): SaveData {
   return defaultSave();
 }
 
-export function writeSave(s: SaveData): void {
+/** Returns false when the storage is full or blocked. */
+export function writeSave(s: SaveData): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
+    return true;
   } catch {
-    /* storage full / private mode — ignore */
+    return false;
+  }
+}
+
+/** The save as stored (null: none). */
+export function rawSave(): string | null {
+  return read(KEY);
+}
+
+/** A save from elsewhere through the same sanitiser as loadSave. Throws when it isn't one ('newer': from a later version). */
+export function checkSave(raw: string): SaveData {
+  const v: unknown = (JSON.parse(raw) as Partial<SaveData> | null)?.v;
+  if (typeof v === 'number' && v > SAVE_VERSION) throw new Error('newer');
+  const gift = loadInfo.gift;
+  try {
+    return parseSave(raw);
+  } finally {
+    // only looked at: nothing to announce
+    loadInfo.gift = gift;
   }
 }
 
@@ -539,7 +559,11 @@ export interface HudState {
   siege: HudSiege | null;
   /** How the last siege ended (its reward is already in the save). */
   siegeEnd: HudSiegeEnd | null;
+  /** Online window that is open. */
+  online: OnlineWindow | null;
 }
+
+export type OnlineWindow = 'board' | 'account' | 'choice';
 
 export interface HudDragon {
   hp: number;
@@ -621,6 +645,7 @@ export class HudStore {
     spire: null,
     siege: null,
     siegeEnd: null,
+    online: null,
   };
   private listeners = new Set<Listener>();
 

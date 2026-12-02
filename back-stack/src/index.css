@@ -781,6 +781,16 @@ body,
 .btn.danger {
   color: #c0392b;
 }
+.menu-row {
+  display: flex;
+  gap: 8px;
+}
+.menu-row .btn {
+  flex: 1;
+  padding-inline: 4px;
+  font-size: 16px;
+  white-space: nowrap;
+}
 @keyframes fade {
   from {
     opacity: 0;

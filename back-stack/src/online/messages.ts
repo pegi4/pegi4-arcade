@@ -1,0 +1,31 @@
+// What went wrong, in words.
+const TEXT: Record<string, string> = {
+  network: "Can't reach the server. Your game is safe on this device; try again later.",
+  server: 'The server had a problem. Try again later.',
+  rate_limited: 'Too many tries. Wait a bit, then try again.',
+  not_signed_in: 'You have been signed out.',
+  length: 'Use 3 to 16 characters.',
+  charset: 'Use letters and digits, with single spaces, dots, dashes or underscores between them.',
+  rude: 'Please pick a friendlier name.',
+  taken: 'That name is taken. Try another one.',
+  no_nickname: 'Pick a nickname first.',
+  username: 'A username has 3 to 20 letters a-z, digits or underscores.',
+  password: 'A password needs at least 8 characters.',
+  user_already_exists: 'That username is taken. Try another one, or sign in.',
+  email_exists: 'That username is taken. Try another one, or sign in.',
+  invalid_credentials: 'Wrong username or password.',
+  weak_password: 'That password is too easy to guess. Try a longer one.',
+  same_password: 'That is already your password.',
+  signup_disabled: 'New players are not accepted right now.',
+  anonymous_provider_disabled: 'New players are not accepted right now.',
+  email_provider_disabled: 'Accounts are not available right now.',
+  email_not_confirmed: 'Accounts are not available right now.',
+  email_address_invalid: 'That username does not work. Try another one.',
+  user_banned: 'This account has been blocked.',
+  too_large: 'This save is too big for the cloud.',
+  storage: 'The storage of this browser is full, so nothing was changed.',
+  newer: 'The cloud save comes from a newer version of the game. Reload the page.',
+  unreadable: 'The cloud save could not be read.',
+};
+
+export const message = (code: string): string => TEXT[code] ?? TEXT.server;

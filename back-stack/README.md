@@ -72,6 +72,12 @@ Long-term systems that survive every New Season. Each one appears when you reach
 - **Orders (tap the goal card, or 🏰 Kingdom, Orders tab):** after the story goals, and from the second season on, three goals run at once, forever. **Now** takes a few minutes (4 dust, every 5th a Wooden chest), **Soon** about half an hour (30 dust and a Wooden chest), and **Big** is one of three you choose (120 dust and a Royal chest). They are drawn from shuffle bags out of every system you have opened, none runs out, and a New Season keeps their progress. One free swap a minute for Now, every 10 minutes for Soon, any time for Big; an order that can't be done this season changes for free.
 - **Records (🏰 Kingdom, Records tab):** personal bests and all-time totals. Beating a best by 5% is announced and pays 10 dust, at most once every 10 minutes each.
 
+### Online (web version)
+
+- **Leaderboards (🏅, in the menu and the Records tab):** gold earned, best wave, seasons, Great Spire, siege rank and trophies. Anyone can look; picking a nickname joins as a guest (an anonymous login, no email).
+- **Account (👤):** an optional username and password add a **cloud save**, uploaded once a minute and when the page hides. If this device and the cloud hold different games, the player chooses, and the other one is kept on the device as a backup. There is no password recovery. Everything online can be deleted from the Account window.
+- It runs on Supabase (`supabase/migrations`, setup in `supabase/README.md`) and is off until `src/online/config.ts` holds the project's URL and publishable key: no UI, no requests, and the SDK (its own chunk) is never loaded. The Android app has no online features.
+
 Progress auto-saves to `localStorage`.
 
 ## Tech notes

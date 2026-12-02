@@ -54,6 +54,8 @@ import { WALL_REPAIR, Walls } from './systems/walls';
 import { Dragon } from './systems/dragon';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
+import { Online } from '../online/online';
+import { forgetCloud } from '../online/cloud';
 import { HudStore, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
 import { Feel, type Tier } from './systems/feel';
 import { Hub, unopened } from './systems/hub';
@@ -137,6 +139,7 @@ export class Game {
   orders: Orders;
   records: Records;
   trophies: Trophies;
+  online: Online;
   crates: Crates;
   private toasts: Toasts;
   pads: Pad[] = [];
@@ -191,7 +194,8 @@ export class Game {
   /** Wheel prize waiting for the spin animation to finish. */
   private wheelPrize: number | null = null;
   pet: Pet | null = null;
-  private leaving = false;
+  /** The page is about to reload: the save on disk is final. */
+  leaving = false;
   private showFps = new URLSearchParams(location.search).has('fps');
   private drawerShift = 0;
   private slowWindows = 0;
@@ -270,6 +274,7 @@ export class Game {
     this.orders = new Orders(this);
     this.records = new Records(this);
     this.trophies = new Trophies(this);
+    this.online = new Online(this);
     this.feel.applySettings();
     hud.set({ settings: this.save.meta.settings });
 
@@ -324,6 +329,8 @@ export class Game {
     window.addEventListener('resize', this.resize);
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('pagehide', this.persist);
+    // after the listeners above: what it uploads has just been saved
+    this.online.start();
     this.resize();
     (window as unknown as { __game: Game }).__game = this;
   }
@@ -532,6 +539,7 @@ export class Game {
   dispose(): void {
     this.stop();
     this.persist();
+    this.online.dispose();
     this.toasts.dispose();
     window.removeEventListener('resize', this.resize);
     document.removeEventListener('visibilitychange', this.onVisibility);
@@ -636,9 +644,22 @@ export class Game {
     this.leaving = true;
     this.stop();
     clearSave();
+    forgetCloud();
+    this.reload();
+  }
+
+  private reload(): void {
     window.removeEventListener('pagehide', this.persist);
     document.removeEventListener('visibilitychange', this.onVisibility);
     location.reload();
+  }
+
+  /** Go on with another save (it passed checkSave). */
+  replaceSave(next: SaveData): void {
+    this.leaving = true;
+    this.stop();
+    writeSave(next);
+    this.reload();
   }
 
   /** Stars a New Season would award right now. */
@@ -669,9 +690,7 @@ export class Game {
     } catch {
       /* ignore */
     }
-    window.removeEventListener('pagehide', this.persist);
-    document.removeEventListener('visibilitychange', this.onVisibility);
-    location.reload();
+    this.reload();
   }
 
   dismissPrestige(): void {

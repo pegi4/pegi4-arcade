@@ -3,6 +3,7 @@ import type { Game } from '../Game';
 import type { HudState, HudStore, HudUpgrade } from '../state';
 import { iconUrl, type IconKind } from '../fx/icons';
 import { fmt } from '../util';
+import { OnlineWindows } from '../../online/ui/OnlineWindows';
 import { Kingdom } from './Kingdom';
 import { LuckyWheel } from './LuckyWheel';
 import { NewSeason } from './NewSeason';
@@ -296,10 +297,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const kingdom = s.kingdom;
   const reveal = s.reveal;
   const siegeEnd = s.siegeEnd;
+  const online = s.online;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd);
-  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd || !!online);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd, online]);
 
   const buy = useCallback(
     (id: HudUpgrade['id']) => {
@@ -438,6 +440,28 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
               {s.muted ? '🔇 Sound off' : '🔊 Sound on'}
             </button>
             <SettingsRows s={s.settings} game={game} />
+            {game.online.enabled && (
+              <div className="menu-row">
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setMenu(false);
+                    game.online.open('board');
+                  }}
+                >
+                  🏅 Leaderboard
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setMenu(false);
+                    game.online.open('account');
+                  }}
+                >
+                  👤 Account
+                </button>
+              </div>
+            )}
             <button
               className="btn danger"
               onClick={() => {
@@ -494,6 +518,8 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </div>
         </div>
       )}
+
+      {online && !splash && !menu && <OnlineWindows open={online} online={game.online} />}
 
       {splash && (
         <div

@@ -37,6 +37,17 @@ export function RecordsPanel({ view, game }: { view: KingdomViews['records']; ga
       >
         🏆 All trophies ({view.trophies.done} / {view.trophies.known})
       </button>
+      {game.online.enabled && (
+        <button
+          className="btn small"
+          onClick={() => {
+            game.hub.close();
+            game.online.open('board');
+          }}
+        >
+          🏅 Leaderboard
+        </button>
+      )}
       {view.records.length > 0 && (
         <>
           <h4>Personal bests</h4>
