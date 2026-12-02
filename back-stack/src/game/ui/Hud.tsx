@@ -2,6 +2,9 @@ import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } 
 import type { Game } from '../Game';
 import type { HudState, HudStore, HudUpgrade } from '../state';
 import { iconUrl, type IconKind } from '../fx/icons';
+import { fmt } from '../util';
+import { Kingdom } from './Kingdom';
+import { SettingsRows } from './SettingsRows';
 
 function useHud(store: HudStore): HudState {
   return useSyncExternalStore(store.subscribe, store.getState);
@@ -11,12 +14,6 @@ function fmtAway(sec: number): string {
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   return h ? `${h}h ${m}m` : `${Math.max(1, m)} min`;
-}
-
-function fmt(n: number): string {
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e4) return (n / 1e3).toFixed(1) + 'k';
-  return String(n);
 }
 
 /** Animates a displayed number towards its target (fast for big jumps). */
@@ -414,7 +411,6 @@ function LuckyWheel({ wheel, game }: { wheel: NonNullable<HudState['wheel']>; ga
 
 export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const s = useHud(store);
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [menu, setMenu] = useState(false);
   const [splash, setSplash] = useState(true);
   const [splashLeaving, setSplashLeaving] = useState(false);
@@ -426,17 +422,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const wheel = s.wheel;
   const trophies = s.achievements;
   const advisor = s.advisor;
+  const kingdom = s.kingdom;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor);
-  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor]);
-
-  useEffect(() => {
-    if (!s.toast) return;
-    setToast(s.toast);
-    const t = setTimeout(() => setToast((cur) => (cur?.id === s.toast!.id ? null : cur)), 2600);
-    return () => clearTimeout(t);
-  }, [s.toast]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom]);
 
   const buy = useCallback(
     (id: HudUpgrade['id']) => {
@@ -495,9 +485,14 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </div>
         )
       )}
-      {toast && (
-        <div className="toast" key={toast.id}>
-          {toast.text}
+      {s.toasts.length > 0 && (
+        <div className="toasts">
+          {s.toasts.map((t) => (
+            <div className="toast" key={`${t.id}x${t.n}`}>
+              {t.text}
+              {t.n > 1 && <small> x{t.n}</small>}
+            </div>
+          ))}
         </div>
       )}
       {showFps && <div className="fps">{s.fps} fps</div>}
@@ -517,6 +512,23 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           ))}
         </div>
       </div>
+
+      {/* before every dialog, so none is covered by it */}
+      {!splash && (
+        <div className="side-btns">
+          <button className="icon-btn" data-ui onClick={() => game.openAchievements(true)} aria-label="Achievements">
+            🏆<small>{s.achCount}</small>
+          </button>
+          <button className="icon-btn" data-ui onClick={() => game.openAdvisor(true)} aria-label="Advisor">
+            💡
+          </button>
+          {s.hubBadge >= 0 && (
+            <button className="icon-btn hub-btn" data-ui onClick={() => game.hub.open()} aria-label="Kingdom">
+              🏰{s.hubBadge > 0 && <small>{s.hubBadge > 99 ? '99+' : s.hubBadge}</small>}
+            </button>
+          )}
+        </div>
+      )}
 
       {menu && (
         <div className="modal-bg" data-ui onClick={() => setMenu(false)}>
@@ -539,6 +551,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             >
               {s.muted ? '🔇 Sound off' : '🔊 Sound on'}
             </button>
+            <SettingsRows s={s.settings} game={game} />
             <button
               className="btn danger"
               onClick={() => {
@@ -583,18 +596,9 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         </div>
       )}
 
-      {!splash && (
-        <div className="side-btns">
-          <button className="icon-btn" data-ui onClick={() => game.openAchievements(true)} aria-label="Achievements">
-            🏆<small>{s.achCount}</small>
-          </button>
-          <button className="icon-btn" data-ui onClick={() => game.openAdvisor(true)} aria-label="Advisor">
-            💡
-          </button>
-        </div>
-      )}
       {trophies && !splash && !menu && <Trophies list={trophies} game={game} />}
       {advisor && !splash && !menu && <Advisor adv={advisor} game={game} />}
+      {kingdom && !splash && !menu && <Kingdom k={kingdom} game={game} />}
 
       {s.dragon && (
         <div className={`dragon-bar ${s.dragon.elder ? 'elder' : ''}`}>

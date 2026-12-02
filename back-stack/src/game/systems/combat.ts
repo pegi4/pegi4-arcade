@@ -2,13 +2,13 @@
 // Goblins raid a pile (planks, logs, market stock, gold, bricks), carry the
 // loot on their backs and run; walls stop them until they're bashed down.
 import * as THREE from 'three';
-import { BOSS, DRAGON, ITEM_HEIGHT, TOWER, WAVES, type CarryType, type TowerKind } from '../config';
+import { BOSS, DRAGON, ITEM_HEIGHT, KILL_COINS, TOWER, WAVES, waveChest, type CarryType, type TowerKind } from '../config';
 import { COIN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 import { Humanoid } from '../entities/humanoid';
 import { BUILDINGS, ZONES, findPath } from '../world/layout';
 import { buildTower } from '../world/meshes';
 import type { Game } from '../Game';
-import { angleLerp, bezier, damp } from '../util';
+import { angleLerp, bezier, damp, fmt } from '../util';
 
 export interface Enemy {
   id: number;
@@ -132,6 +132,8 @@ export class Combat {
   private warned = false;
   private waveKills = 0;
   private waveEscaped = 0;
+  /** Waves in a row without a thief getting away. */
+  private cleanStreak = 0;
   private waveRepelled = 0;
   private waveStolen = 0;
   private waveLootLost = 0;
@@ -418,7 +420,7 @@ export class Combat {
   }
 
   /** Damage an enemy (from player, tower or splash). */
-  damage(e: Enemy, dmg: number, fromX: number, fromZ: number, byPlayer: boolean): void {
+  damage(e: Enemy, dmg: number, fromX: number, fromZ: number, byPlayer: boolean, crit = false): void {
     if (e.state === 'dying' || (e.kind === 'treasure' && !byPlayer)) return;
     e.hp -= dmg;
     e.rig.flash();
@@ -432,10 +434,10 @@ export class Combat {
     this.g.overlayText(e.pos, `-${Math.round(dmg)}`, 'bad', 1.6);
     if (byPlayer) this.g.shake(0.12);
     this.g.sfx.hit();
-    if (e.hp <= 0) this.kill(e);
+    if (e.hp <= 0) this.kill(e, byPlayer, crit);
   }
 
-  private kill(e: Enemy): void {
+  private kill(e: Enemy, byPlayer: boolean, crit: boolean): void {
     e.state = 'dying';
     e.dieT = 0;
     const g = this.g;
@@ -448,7 +450,7 @@ export class Combat {
       g.shake(0.6);
       g.save.stats.treasures++;
       g.toast(`💰 JACKPOT! Treasure Goblin dropped ${gold.toLocaleString('en-US')} gold`);
-      g.celebrate(2);
+      g.react(3, 'treasure', e.pos);
       g.particles.burst(e.pos.x, 1.4, e.pos.z, { count: 70, color: [0xffc93c, 0xffe27a, 0xffffff, 0x9ad04a], speed: 8, up: 10, size: 0.17, life: 1.5, gravity: 10 });
       return;
     }
@@ -457,13 +459,17 @@ export class Combat {
     const n = g.save.wave + 1;
     const coins = (e.kind === 'goblin' ? 2 : e.kind === 'bandit' ? 5 : 24) + Math.floor(n / 2);
     const each = (2 + Math.floor(n / 3)) * (e.kind === 'boss' ? 3 : 1);
-    for (let i = 0; i < coins; i++) g.pickups.spawn('coin', e.pos.x, 0.8, e.pos.z, each, e.kind === 'boss' ? 4.5 : 2.6);
+    // prices lift kill gold gently (square root); few, heavier coins so the pickup cap holds
+    const total = coins * each * Math.sqrt(g.valueMul);
+    const pieces = Math.min(KILL_COINS, coins);
+    for (let i = 0; i < pieces; i++) g.pickups.spawn('coin', e.pos.x, 0.8, e.pos.z, total / pieces, e.kind === 'boss' ? 4.5 : 2.6);
     if (e.kind === 'boss') {
       g.save.stats.bosses++;
       g.shake(0.7);
       g.sfx.unlock2();
-      g.toast(`The Goblin King is defeated! +${coins * each} gold dropped`);
-      g.celebrate(3);
+      g.toast(`The Goblin King is defeated! +${fmt(Math.round(total))} gold dropped`);
+      g.react(4, 'king', e.pos);
+      g.feel.bossDown(e.pos, byPlayer, crit);
       g.particles.burst(e.pos.x, 1.5, e.pos.z, { count: 60, color: [0xffc93c, 0xffe27a, 0xffffff, 0x6b2a8a], speed: 7, up: 9, size: 0.17, life: 1.4, gravity: 10 });
       for (let i = 0; i < 3; i++) g.pickups.spawn('meat', e.pos.x, 0.8, e.pos.z, 1, 2.5);
     }
@@ -526,21 +532,24 @@ export class Combat {
       } else if (!this.enemies.some((e) => e.kind !== 'treasure')) {
         this.waveActive = false;
         s.wave++;
+        s.stats.waves++;
         s.waveTimer = WAVES.interval;
         // repelled goblins count like kills: the walls did their job
         const held = this.waveKills + this.waveRepelled;
         const total = held + this.waveEscaped;
         const clean = this.waveEscaped === 0;
-        const bonus = Math.round((14 + s.wave * 10) * (total ? held / total : 1) * (clean ? 1.5 : 1));
+        const bonus = Math.round(waveChest(s.wave) * g.valueMul * (total ? held / total : 1) * (clean ? 1.5 : 1));
         if (bonus > 0) this.chest(bonus);
+        this.cleanStreak = clean ? this.cleanStreak + 1 : 0;
+        g.record('cleanWaves', this.cleanStreak);
         if (!clean) {
           const lost = [this.waveLootLost ? `${this.waveLootLost} items` : '', this.waveStolen ? `${Math.round(this.waveStolen)} gold` : ''].filter(Boolean).join(' and ');
-          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : bonus > 0 ? `Wave ${s.wave} over: chest +${bonus} gold at the campfire` : `Wave ${s.wave} over`);
+          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : bonus > 0 ? `Wave ${s.wave} over: chest +${fmt(bonus)} gold at the campfire` : `Wave ${s.wave} over`);
           g.sfx.deny();
         } else {
-          g.toast(`Wave ${s.wave} cleared! Bonus chest +${bonus} gold at the campfire`);
+          g.toast(`Wave ${s.wave} cleared! Bonus chest +${fmt(bonus)} gold at the campfire`);
           g.sfx.unlock2();
-          g.celebrate(s.wave % 10 === 0 ? 3 : 1);
+          g.react(3, 'wave');
         }
       }
     }

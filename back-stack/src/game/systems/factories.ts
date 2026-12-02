@@ -190,15 +190,21 @@ export class Factories {
         }
         if (b.t >= 1) {
           b.t = -1;
-          const dest = this.outSlot(b.def, s.out + b.pendOut, new THREE.Vector3());
-          b.pendOut++;
-          this.g.flyers.launch(b.def.output, this.benchWorld(b, new THREE.Vector3()), () => dest, () => {
-            b.pendOut--;
-            s.out++;
-            if (b.def.output === 'goldbar') this.g.save.stats.bars++;
-            else if (b.def.output === 'rune') this.g.save.stats.runes++;
-            this.g.sfx.drop();
-          }, 0.45, 0.9);
+          const from = this.benchWorld(b, this.tmp);
+          // Overdrive: sometimes two come out
+          const n = Math.random() < this.g.overdrive(b.def.id) ? 2 : 1;
+          for (let i = 0; i < n; i++) {
+            const dest = this.outSlot(b.def, s.out + b.pendOut, new THREE.Vector3());
+            b.pendOut++;
+            this.g.flyers.launch(b.def.output, from, () => dest, () => {
+              b.pendOut--;
+              s.out++;
+              if (b.def.output === 'goldbar') this.g.save.stats.bars++;
+              else if (b.def.output === 'rune') this.g.save.stats.runes++;
+              this.g.sfx.drop();
+            }, 0.45 + i * 0.12, 0.9 + i * 0.5);
+          }
+          if (n > 1) this.g.feel.overdrive(from);
         }
       }
       b.mesh.update(work, time);

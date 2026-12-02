@@ -57,3 +57,18 @@ export const TMP = {
   e1: new THREE.Euler(),
   s1: new THREE.Vector3(1, 1, 1),
 };
+
+const UNITS: Array<[number, string]> = [[1e15, 'Qa'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
+
+/** Short number for HUD and pad labels: 9999, 12.3k, 264.0M, 1.5B, 2.0T, 7.1Qa. */
+export function fmt(n: number): string {
+  if (n < 1e4) return String(n);
+  if (n >= 1e18) return n.toExponential(1).replace('e+', 'e');
+  for (let i = 0; i < UNITS.length; i++) {
+    if (n < UNITS[i][0]) continue;
+    const t = (n / UNITS[i][0]).toFixed(1);
+    // 999,960 rounds up into the next unit
+    return t === '1000.0' && i > 0 ? `1.0${UNITS[i - 1][1]}` : t + UNITS[i][1];
+  }
+  return String(n);
+}

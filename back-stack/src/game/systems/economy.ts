@@ -1,6 +1,6 @@
 // Sawmill (logs -> planks), market stall with queuing customers, coin pile.
 import * as THREE from 'three';
-import { ITEM_VALUE, type CarryType } from '../config';
+import { ITEM_VALUE, type CarryType, type OverdriveId } from '../config';
 import { BUILDINGS, CUSTOMER_PATH } from '../world/layout';
 import { Humanoid } from '../entities/humanoid';
 import type { Game } from '../Game';
@@ -109,6 +109,27 @@ export class Economy {
     return out.set(COIN_PILE.x + Math.cos(a) * 0.34 * (col ? 1 : 0), 0.04 + layer * 0.05, COIN_PILE.z + Math.sin(a) * 0.34 * (col ? 1 : 0));
   }
 
+  /** One finished item flies to its pile; Overdrive may send a second one along. */
+  private craft(id: OverdriveId, type: CarryType, key: 'sawOut' | 'masonOut' | 'jewelOut', from: THREE.Vector3, dur: number, arc: number): void {
+    const g = this.g;
+    const s = g.save;
+    const n = Math.random() < g.overdrive(id) ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const at = s[key] + g.pend[key];
+      const dest = new THREE.Vector3();
+      if (key === 'sawOut') this.plankPileSlot(at, dest);
+      else if (key === 'masonOut') this.brickPileSlot(at, dest);
+      else this.gemPileSlot(at, dest);
+      g.pend[key]++;
+      g.flyers.launch(type, from, () => dest, () => {
+        g.pend[key]--;
+        s[key]++;
+        g.sfx.drop();
+      }, dur + i * 0.12, arc + i * 0.5);
+    }
+    if (n > 1) g.feel.overdrive(from);
+  }
+
   update(dt: number, time: number): void {
     const s = this.g.save;
     // --- sawmill
@@ -125,16 +146,8 @@ export class Economy {
       }
       if (this.sawT >= 1) {
         this.sawT = -1;
-        this.plankPileSlot(s.sawOut + this.g.pend.sawOut, this.tmp);
         this.g.world.sawmill.blade.getWorldPosition(this.tmp2);
-        const dest = this.tmp.clone();
-        const from = this.tmp2.clone();
-        this.g.pend.sawOut++;
-        this.g.flyers.launch('plank', from, () => dest, () => {
-          this.g.pend.sawOut--;
-          s.sawOut++;
-          this.g.sfx.drop();
-        }, 0.35, 0.8);
+        this.craft('sawmill', 'plank', 'sawOut', this.tmp2, 0.35, 0.8);
       }
     } else this.bladeSpin = Math.max(0, this.bladeSpin - dt * 1.5);
     this.g.world.sawmill.blade.rotation.z -= dt * 30 * this.bladeSpin;
@@ -154,13 +167,7 @@ export class Economy {
         }
         if (this.masonT >= 1) {
           this.masonT = -1;
-          const dest = this.brickPileSlot(s.masonOut + this.g.pend.masonOut, new THREE.Vector3());
-          this.g.pend.masonOut++;
-          this.g.flyers.launch('brick', MASON_BENCH.clone(), () => dest, () => {
-            this.g.pend.masonOut--;
-            s.masonOut++;
-            this.g.sfx.drop();
-          }, 0.4, 0.9);
+          this.craft('mason', 'brick', 'masonOut', MASON_BENCH, 0.4, 0.9);
         }
       } else this.g.world.masonWork = 0;
     }
@@ -179,13 +186,7 @@ export class Economy {
         }
         if (this.jewelT >= 1) {
           this.jewelT = -1;
-          const dest = this.gemPileSlot(s.jewelOut + this.g.pend.jewelOut, new THREE.Vector3());
-          this.g.pend.jewelOut++;
-          this.g.flyers.launch('gem', JEWEL_BENCH.clone(), () => dest, () => {
-            this.g.pend.jewelOut--;
-            s.jewelOut++;
-            this.g.sfx.drop();
-          }, 0.45, 0.9);
+          this.craft('jeweler', 'gem', 'jewelOut', JEWEL_BENCH, 0.45, 0.9);
         }
       } else this.g.world.jewelWork = 0;
     }
@@ -243,8 +244,7 @@ export class Economy {
           const cpos = c.pos;
           c.got++;
           c.bought.push(t);
-          if (t === 'brick') s.stats.bricks++;
-          else if (t === 'gem') s.stats.gems++;
+          this.g.countSale(t);
           this.g.flyers.launch(t, from, () => this.tmp2.set(cpos.x, 1.0, cpos.z), () => {
             c.rig.squash = 1;
             this.payCoins(c.pos, ITEM_VALUE[t] * this.g.valueMul);

@@ -1,5 +1,30 @@
 // Persistent game state + a tiny observable store the React HUD subscribes to.
-import { type CarryType, type PerkId, type UpgradeId, PERKS, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
+import { type CarryType, type PerkId, type UpgradeId, CARRY_TYPES, CHESTS, PERKS, TOWER, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
+import type { HudKingdom } from './systems/hub';
+import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
+
+/** Season counters; folded into meta.life when a New Season starts. */
+export const STAT_KEYS = [
+  'felled', 'kills', 'earned', 'bricks', 'bosses', 'gems', 'dragons', 'spins', 'crits', 'frenzies', 'golden', 'treasures', 'bars', 'runes', 'pearls', 'fish', 'jackpots',
+  // The Long Reign
+  'sold', 'soldRunes', 'soldBars', 'soldPearls', 'soldFish', 'elites', 'waves', 'calls', 'sieges', 'ancients', 'chests', 'spireItems', 'offlineEarned',
+] as const;
+export type StatKey = (typeof STAT_KEYS)[number];
+
+/** Personal bests, kept forever. */
+export const RECORD_KEYS = ['combo', 'rush', 'stack', 'bestSale', 'frenzy', 'cleanWaves'] as const;
+export type RecordKey = (typeof RECORD_KEYS)[number];
+
+export interface Settings {
+  /** Camera shake, percent. */
+  shake: 0 | 50 | 100;
+  /** 0 off, 1 light, 2 full. */
+  haptics: 0 | 1 | 2;
+  /** Particles & fireworks: 0 low, 1 full. */
+  fx: 0 | 1;
+  /** Skip the chest opening animation. */
+  fastOpen: 0 | 1;
+}
 
 export interface SaveData {
   v: number;
@@ -25,7 +50,7 @@ export interface SaveData {
   px: number;
   pz: number;
   muted: boolean;
-  stats: { felled: number; kills: number; earned: number; bricks: number; bosses: number; gems: number; dragons: number; spins: number; crits: number; frenzies: number; golden: number; treasures: number; bars: number; runes: number; pearls: number; fish: number; jackpots: number };
+  stats: Record<StatKey, number>;
   tutorial: number;
   /** Stonemason piles (stones waiting / bricks ready). */
   masonIn: number;
@@ -66,6 +91,28 @@ export interface Meta {
   /** New Season finale: 0 none, 1 running, 2 decided (finaleBonus stars). A reload finishes it. */
   finaleState: number;
   finaleBonus: number;
+  /** Stat totals of every finished season (see lifetime()). */
+  life: Partial<Record<StatKey, number>>;
+  settings: Settings;
+  records: Partial<Record<RecordKey, number>>;
+  /** Veteran gift already granted. */
+  gifted: number;
+  /** Unopened chests by tier: Wooden, Iron, Royal, Elder. */
+  chests: number[];
+  dust: number;
+}
+
+export function reducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function defaultSettings(): Settings {
+  return { shake: reducedMotion() ? 0 : 100, haptics: 1, fx: 1, fastOpen: 0 };
+}
+
+/** All-time total of a stat: finished seasons plus the running one. */
+export function lifetime(s: SaveData, k: StatKey): number {
+  return (s.meta.life[k] ?? 0) + s.stats[k];
 }
 
 export function defaultPerks(): Record<PerkId, number> {
@@ -73,7 +120,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0 };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0 };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -81,10 +128,13 @@ export function defaultUpgrades(): Record<UpgradeId, number> {
 }
 
 const KEY = 'backstack.save.v1';
+/** The save as it was when it last loaded fine. */
+const BAK = 'backstack.save.bak';
+const SAVE_VERSION = 2;
 
 export function defaultSave(): SaveData {
   return {
-    v: 1,
+    v: SAVE_VERSION,
     gold: 0,
     stack: [],
     upgrades: defaultUpgrades(),
@@ -103,7 +153,7 @@ export function defaultSave(): SaveData {
     px: 0,
     pz: 2.5,
     muted: false,
-    stats: { felled: 0, kills: 0, earned: 0, bricks: 0, bosses: 0, gems: 0, dragons: 0, spins: 0, crits: 0, frenzies: 0, golden: 0, treasures: 0, bars: 0, runes: 0, pearls: 0, fish: 0, jackpots: 0 },
+    stats: Object.fromEntries(STAT_KEYS.map((k) => [k, 0])) as Record<StatKey, number>,
     tutorial: 0,
     masonIn: 0,
     masonOut: 0,
@@ -118,70 +168,156 @@ export function defaultSave(): SaveData {
   };
 }
 
-export function loadSave(): SaveData {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return defaultSave();
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
-    const d = defaultSave();
-    const merged: SaveData = {
-      ...d,
-      ...parsed,
-      upgrades: { ...d.upgrades, ...(parsed.upgrades ?? {}) },
-      stats: { ...d.stats, ...(parsed.stats ?? {}) },
-      meta: { ...d.meta, ...(parsed.meta ?? {}), perks: { ...d.meta.perks, ...(parsed.meta?.perks ?? {}) }, achievements: { ...(parsed.meta?.achievements ?? {}) } },
+/** Meta keys that aren't plain numbers. */
+type NestedMetaKey = { [K in keyof Meta]-?: Meta[K] extends number ? never : K }[keyof Meta];
+
+/**
+ * Every nested meta key with its cleaner. This one table drives both the merge
+ * and the sanitiser: a nested key missing here is a compile error, so it can
+ * never be wiped silently on load.
+ */
+const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
+  perks: (raw) => {
+    const out = defaultPerks();
+    if (isObj(raw)) for (const p of PERKS) out[p.id] = clampNum(raw[p.id], 0, p.max, true, 0);
+    return out;
+  },
+  achievements: (raw) => numMap(raw, null, -Infinity, Infinity, false),
+  life: (raw) => numMap(raw, STAT_KEYS, 0, 1e18, false),
+  settings: (raw) => {
+    const d = defaultSettings();
+    if (!isObj(raw)) return d;
+    return {
+      shake: oneOf(raw.shake, [0, 50, 100] as const, d.shake),
+      haptics: oneOf(raw.haptics, [0, 1, 2] as const, d.haptics),
+      fx: oneOf(raw.fx, [0, 1] as const, d.fx),
+      fastOpen: oneOf(raw.fastOpen, [0, 1] as const, d.fastOpen),
     };
-    // Sanitize anything that could break the simulation.
-    if (!Array.isArray(merged.stack)) merged.stack = [];
-    if (!Array.isArray(merged.marketStock)) merged.marketStock = [];
-    if (!Array.isArray(merged.workers)) merged.workers = [];
-    if (!Array.isArray(merged.workerStacks)) merged.workerStacks = [];
-    if (!Array.isArray(merged.dropped)) merged.dropped = [];
-    if (!merged.towers || typeof merged.towers !== 'object') merged.towers = {};
-    if (!merged.unlocks || typeof merged.unlocks !== 'object') merged.unlocks = {};
-    if (!merged.walls || typeof merged.walls !== 'object') merged.walls = {};
-    if (!merged.wallsDown || typeof merged.wallsDown !== 'object') merged.wallsDown = {};
-    if (!merged.factories || typeof merged.factories !== 'object') merged.factories = {};
-    for (const [k, v] of Object.entries(merged.factories)) {
-      const ok = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
-      if (!v || typeof v !== 'object') delete merged.factories[k];
-      else merged.factories[k] = { in: ok(v.in), out: ok(v.out) };
-    }
-    for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave'] as const) {
-      if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
-    }
-    // saves from before the goal chain: let the game fast-forward it
-    if (parsed.goal === undefined) merged.goal = -1;
-    // saves from before the Frontier update: 5 fixed goals were added after index 17,
-    // so keep players already in the endless chain on the same endless goal
-    else if (parsed.stats?.spins === undefined && merged.goal >= 17) merged.goal += 5;
-    for (const k of Object.keys(merged.upgrades) as UpgradeId[]) {
-      const v = merged.upgrades[k];
-      if (!(k in UPGRADE_MAX)) delete merged.upgrades[k];
-      else merged.upgrades[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(UPGRADE_MAX[k], Math.floor(v))) : 0;
-    }
-    for (const k of Object.keys(d.meta) as Array<keyof Meta>) {
-      if (k === 'perks' || k === 'achievements') continue;
-      const v = merged.meta[k];
-      if (typeof v !== 'number' || !Number.isFinite(v)) (merged.meta as unknown as Record<string, number>)[k] = d.meta[k] as number;
-    }
-    for (const k of Object.keys(merged.meta.perks) as PerkId[]) {
-      const def = PERKS.find((p) => p.id === k);
-      const v = merged.meta.perks[k];
-      if (!def) delete merged.meta.perks[k];
-      else merged.meta.perks[k] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(def.max, Math.floor(v))) : 0;
-    }
-    for (const [k, v] of Object.entries(merged.meta.achievements)) if (typeof v !== 'number' || !Number.isFinite(v)) delete merged.meta.achievements[k];
-    merged.meta.starsSpent = Math.max(0, Math.min(merged.meta.stars, merged.meta.starsSpent));
-    const wp = Math.floor(merged.meta.wheelPending);
-    merged.meta.wheelPending = wp >= 0 && wp < 8 ? wp : -1;
-    for (const k of Object.keys(d.stats) as Array<keyof SaveData['stats']>) {
-      if (typeof merged.stats[k] !== 'number' || !Number.isFinite(merged.stats[k])) merged.stats[k] = d.stats[k];
-    }
-    return merged;
-  } catch {
-    return defaultSave();
+  },
+  records: (raw) => numMap(raw, RECORD_KEYS, 0, 1e18, false),
+  chests: (raw) => numList(raw, CHESTS.length, 0, 9999, true),
+};
+
+function cleanMeta(raw: unknown): Meta {
+  const d = defaultMeta();
+  const src = isObj(raw) ? raw : {};
+  const out = { ...d, ...src } as unknown as Record<string, unknown>;
+  for (const k of Object.keys(d) as Array<keyof Meta>) {
+    const clean = (META_OBJ as Record<string, ((raw: unknown) => unknown) | undefined>)[k];
+    if (clean) out[k] = clean(src[k]);
+    else if (typeof out[k] !== 'number' || !Number.isFinite(out[k])) out[k] = d[k];
   }
+  const m = out as unknown as Meta;
+  m.starsSpent = Math.max(0, Math.min(m.stars, m.starsSpent));
+  const wp = Math.floor(m.wheelPending);
+  m.wheelPending = wp >= 0 && wp < 8 ? wp : -1;
+  m.gifted = m.gifted ? 1 : 0;
+  m.dust = clampNum(m.dust, 0, 1e9, true, 0);
+  return m;
+}
+
+const CARRY_SET = new Set<string>(CARRY_TYPES);
+
+/** Parse + sanitise a raw save. Throws when it isn't a save at all. */
+function parseSave(raw: string): SaveData {
+  const parsed = JSON.parse(raw) as Partial<SaveData>;
+  if (!isObj(parsed)) throw new Error('not a save');
+  const d = defaultSave();
+  const merged: SaveData = { ...d, ...(parsed as Partial<SaveData>), meta: cleanMeta(parsed.meta) };
+  // Sanitize anything that could break the simulation.
+  merged.stack = strList(parsed.stack, CARRY_SET);
+  merged.marketStock = strList(parsed.marketStock, CARRY_SET);
+  merged.dropped = strList(parsed.dropped, CARRY_SET);
+  merged.workers = Array.isArray(parsed.workers) ? parsed.workers.filter((w) => typeof w === 'string') : [];
+  // parallel to workers: keep the indices, only empty the bad entries
+  merged.workerStacks = Array.isArray(parsed.workerStacks) ? parsed.workerStacks.map((st) => strList<CarryType>(st, CARRY_SET)) : [];
+  merged.towers = {};
+  if (isObj(parsed.towers)) {
+    for (const [k, t] of Object.entries(parsed.towers as Record<string, unknown>)) {
+      if (!isObj(t) || typeof t.kind !== 'string' || !Object.keys(TOWER).includes(t.kind)) continue;
+      merged.towers[Number(k)] = { kind: t.kind as TowerKind, ammo: clampNum(t.ammo, 0, 1e6, false, 0) };
+    }
+  }
+  merged.unlocks = {};
+  if (isObj(parsed.unlocks)) {
+    for (const [k, u] of Object.entries(parsed.unlocks as Record<string, unknown>)) if (isObj(u)) merged.unlocks[k] = { paid: numMap(u.paid, null, 0, 1e12, false), done: !!u.done };
+  }
+  merged.walls = numMap(parsed.walls, null, 0, 1e9, false);
+  merged.wallsDown = {};
+  if (isObj(parsed.wallsDown)) for (const [k, v] of Object.entries(parsed.wallsDown)) merged.wallsDown[k] = !!v;
+  merged.factories = {};
+  if (isObj(parsed.factories)) {
+    for (const [k, f] of Object.entries(parsed.factories as Record<string, unknown>)) if (isObj(f)) merged.factories[k] = { in: clampNum(f.in, 0, 1e6, true, 0), out: clampNum(f.out, 0, 1e6, true, 0) };
+  }
+  for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave'] as const) {
+    if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
+  }
+  // saves from before the goal chain: let the game fast-forward it
+  if (parsed.goal === undefined) merged.goal = -1;
+  // saves from before the Frontier update: 5 fixed goals were added after index 17,
+  // so keep players already in the endless chain on the same endless goal
+  else if (parsed.stats?.spins === undefined && merged.goal >= 17) merged.goal += 5;
+  merged.upgrades = { ...d.upgrades };
+  const ups: Record<string, unknown> = isObj(parsed.upgrades) ? parsed.upgrades : {};
+  for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) merged.upgrades[k] = clampNum(ups[k], 0, UPGRADE_MAX[k], true, 0);
+  merged.stats = { ...d.stats, ...numMap(parsed.stats, STAT_KEYS, 0, 1e18, false) };
+  if (!(typeof parsed.v === 'number' && parsed.v >= SAVE_VERSION)) migrate(merged);
+  return merged;
+}
+
+/** One-off upgrade of a v1 save (The Long Reign). */
+export function migrate(s: SaveData): void {
+  const m = s.meta;
+  // the only lifetime stat earlier versions kept
+  m.life.earned = Math.max(m.life.earned ?? 0, m.lifetimeEarned);
+  if (!m.gifted) {
+    m.gifted = 1;
+    const wooden = Math.min(10, 2 + Math.max(0, Math.floor(m.seasons)));
+    m.chests[0] += wooden;
+    m.chests[2] += 1;
+    loadInfo.gift = wooden;
+  }
+  s.v = SAVE_VERSION;
+}
+
+/** What loading found, for a message once the game runs (the Game clears it). */
+export const loadInfo = { gift: 0, restored: false };
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function loadSave(): SaveData {
+  const raw = read(KEY);
+  if (!raw) return defaultSave();
+  try {
+    const s = parseSave(raw);
+    try {
+      localStorage.setItem(BAK, raw);
+    } catch {
+      /* storage full — play on without a backup */
+    }
+    // the gift is in the save before anything shows it
+    if (loadInfo.gift) writeSave(s);
+    return s;
+  } catch {
+    /* damaged: fall back to the backup */
+  }
+  const bak = read(BAK);
+  if (bak) {
+    try {
+      const s = parseSave(bak);
+      loadInfo.restored = true;
+      return s;
+    } catch {
+      /* damaged too */
+    }
+  }
+  return defaultSave();
 }
 
 export function writeSave(s: SaveData): void {
@@ -195,6 +331,7 @@ export function writeSave(s: SaveData): void {
 export function clearSave(): void {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(BAK);
   } catch {
     /* ignore */
   }
@@ -271,7 +408,7 @@ export interface HudState {
   hint: string | null;
   hp: number;
   maxHp: number;
-  toast: { id: number; text: string } | null;
+  toasts: HudToast[];
   fps: number;
   stars: number;
   season: number;
@@ -296,6 +433,18 @@ export interface HudState {
   achCount: number;
   /** Advisor panel: local tips + Claude chat. */
   advisor: HudAdvisor | null;
+  settings: Settings;
+  /** Kingdom hub button: -1 hidden, else its badge number. */
+  hubBadge: number;
+  /** Kingdom hub modal. */
+  kingdom: HudKingdom | null;
+}
+
+export interface HudToast {
+  id: number;
+  text: string;
+  /** How many identical messages it stands for. */
+  n: number;
 }
 
 export interface HudAchievement {
@@ -338,7 +487,7 @@ export class HudStore {
     hint: null,
     hp: 1,
     maxHp: 1,
-    toast: null,
+    toasts: [],
     fps: 0,
     stars: 0,
     season: 1,
@@ -354,6 +503,9 @@ export class HudStore {
     achievements: null,
     achCount: 0,
     advisor: null,
+    settings: defaultSettings(),
+    hubBadge: -1,
+    kingdom: null,
   };
   private listeners = new Set<Listener>();
 

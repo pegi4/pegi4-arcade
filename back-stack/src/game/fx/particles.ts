@@ -37,6 +37,8 @@ export class Particles {
   private s = new THREE.Vector3();
   private c = new THREE.Color();
   private readonly cap: number;
+  /** Share of particles actually spawned (Effects setting). */
+  density = 1;
 
   constructor(scene: THREE.Scene, cap = 600) {
     this.cap = cap;
@@ -53,7 +55,8 @@ export class Particles {
 
   burst(x: number, y: number, z: number, o: BurstOpts): void {
     const cols = Array.isArray(o.color) ? o.color : [o.color];
-    for (let i = 0; i < o.count; i++) {
+    const count = this.density >= 1 ? o.count : Math.max(1, Math.round(o.count * this.density));
+    for (let i = 0; i < count; i++) {
       if (this.live.length >= this.cap) {
         // recycle oldest
         const old = this.live.shift()!;

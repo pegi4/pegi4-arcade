@@ -1,0 +1,145 @@
+// The Kingdom hub: one button, one tabbed window for every long-term system.
+// To add a tab: add its view type to KingdomViews, an entry to TABS (in
+// display order) and a panel to PANELS in ui/Kingdom.tsx. Tabs whose `open`
+// is false stay hidden, and the button itself only appears once a tab is open.
+import { CHESTS } from '../config';
+import { RECORD_KEYS, type RecordKey, type SaveData, lifetime } from '../state';
+import { fmt } from '../util';
+import type { Game } from '../Game';
+
+export interface HubRow {
+  icon: string;
+  label: string;
+  value: string;
+}
+
+export interface KingdomViews {
+  relics: { chests: Array<{ name: string; icon: string; color: string; n: number }>; total: number; dust: number };
+  records: { records: HubRow[]; life: HubRow[] };
+}
+export type KingdomTab = keyof KingdomViews;
+
+interface TabDef<K extends KingdomTab> {
+  id: K;
+  icon: string;
+  label: string;
+  /** Unlocked and has something to show. */
+  open: (g: Game) => boolean;
+  /** Things waiting for the player (shown on the tab). */
+  badge?: (g: Game) => number;
+  view: (g: Game) => KingdomViews[K];
+}
+
+const TABS: { [K in KingdomTab]: TabDef<K> } = {
+  relics: {
+    id: 'relics',
+    icon: '🗝️',
+    label: 'Relics',
+    open: (g) => unopened(g.save) > 0 || g.save.meta.dust > 0,
+    badge: (g) => unopened(g.save),
+    view: (g) => ({
+      chests: CHESTS.map((c, i) => ({ ...c, n: g.save.meta.chests[i] })),
+      total: unopened(g.save),
+      dust: g.save.meta.dust,
+    }),
+  },
+  records: {
+    id: 'records',
+    icon: '📜',
+    label: 'Records',
+    open: (g) => g.save.meta.seasons > 0 || !!g.save.unlocks.quarry?.done,
+    view: (g) => recordsView(g.save),
+  },
+};
+const ORDER = Object.keys(TABS) as KingdomTab[];
+
+export interface HudKingdom {
+  tab: KingdomTab;
+  tabs: Array<{ id: KingdomTab; icon: string; label: string; badge: number }>;
+  /** Only the open tab's data is built. */
+  views: Partial<KingdomViews>;
+}
+
+export function unopened(s: SaveData): number {
+  let n = 0;
+  for (const c of s.meta.chests) n += c;
+  return n;
+}
+
+const RECORD_LABEL: Record<RecordKey, { icon: string; label: string }> = {
+  combo: { icon: '🔥', label: 'Longest sale combo' },
+  rush: { icon: '📯', label: 'Highest Rush' },
+  stack: { icon: '🎒', label: 'Tallest stack' },
+  bestSale: { icon: '💰', label: 'Best single sale' },
+  frenzy: { icon: '⚡', label: 'Most hits in one FRENZY' },
+  cleanWaves: { icon: '🛡️', label: 'Clean waves in a row' },
+};
+
+function recordsView(s: SaveData): KingdomViews['records'] {
+  const row = (icon: string, label: string, n: number): HubRow => ({ icon, label, value: fmt(Math.floor(n)) });
+  // anything still at zero stays hidden, so later systems don't spoil themselves
+  const records = RECORD_KEYS.filter((k) => (s.meta.records[k] ?? 0) >= 1).map((k) => row(RECORD_LABEL[k].icon, RECORD_LABEL[k].label, s.meta.records[k]!));
+  const life = [
+    row('⭐', 'Stars', s.meta.stars),
+    row('🌅', 'Seasons finished', s.meta.seasons),
+    row('⚔️', 'Best wave', Math.max(s.meta.bestWave, s.wave)),
+    row('💰', 'Gold earned', lifetime(s, 'earned')),
+    row('🪓', 'Trees felled', lifetime(s, 'felled')),
+    row('🏪', 'Items sold', lifetime(s, 'sold')),
+    row('🧱', 'Bricks sold', lifetime(s, 'bricks')),
+    row('💎', 'Gems sold', lifetime(s, 'gems')),
+    row('🔥', 'Gold bars smelted', lifetime(s, 'bars')),
+    row('🔷', 'Runes forged', lifetime(s, 'runes')),
+    row('👺', 'Goblins defeated', lifetime(s, 'kills')),
+    row('👑', 'Goblin Kings defeated', lifetime(s, 'bosses')),
+    row('🐉', 'Dragons slain', lifetime(s, 'dragons')),
+    row('🌋', 'Elder Dragons slain', s.meta.elders),
+    row('✨', 'Golden nodes', lifetime(s, 'golden')),
+    row('💥', 'Critical hits', lifetime(s, 'crits')),
+  ].filter((r) => r.value !== '0');
+  return { records, life };
+}
+
+export class Hub {
+  private tab: KingdomTab | null = null;
+
+  constructor(private g: Game) {}
+
+  private openTabs(): KingdomTab[] {
+    return ORDER.filter((id) => TABS[id].open(this.g));
+  }
+
+  /** -1 while nothing is unlocked yet (the button stays hidden). */
+  badge(): number {
+    if (!ORDER.some((id) => TABS[id].open(this.g))) return -1;
+    return unopened(this.g.save);
+  }
+
+  open(tab?: KingdomTab): void {
+    const tabs = this.openTabs();
+    if (!tabs.length) return;
+    const want = tab ?? this.tab;
+    this.tab = want && tabs.includes(want) ? want : tabs[0];
+    this.refresh(true);
+  }
+
+  close(): void {
+    this.g.hud.set({ kingdom: null });
+  }
+
+  /** Rebuild the open window (every second while open, and after any action in it). */
+  refresh(force = false): void {
+    if (!force && !this.g.hud.state.kingdom) return;
+    const tabs = this.openTabs();
+    if (!tabs.length) return this.close();
+    const tab = this.tab && tabs.includes(this.tab) ? this.tab : tabs[0];
+    this.tab = tab;
+    this.g.hud.set({
+      kingdom: {
+        tab,
+        tabs: tabs.map((id) => ({ id, icon: TABS[id].icon, label: TABS[id].label, badge: TABS[id].badge?.(this.g) ?? 0 })),
+        views: { [tab]: TABS[tab].view(this.g) },
+      },
+    });
+  }
+}

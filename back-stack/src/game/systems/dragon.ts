@@ -222,7 +222,7 @@ export class Dragon {
     this.g.sfx.horn();
   }
 
-  damage(dmg: number, fromPlayer: boolean): void {
+  damage(dmg: number, fromPlayer: boolean, crit = false): void {
     if (!this.active || this.state === 'dying' || this.state === 'leave') return;
     const g = this.g;
     this.hp -= dmg;
@@ -230,11 +230,11 @@ export class Dragon {
     if (fromPlayer) g.shake(0.15);
     this.aim(this.tmp);
     g.particles.burst(this.tmp.x, this.tmp.y, this.tmp.z, { count: 8, color: [0xffe14a, 0xffffff, 0xc0202f], speed: 4, up: 3, size: 0.12, life: 0.5 });
-    if (this.hp <= 0) this.die();
+    if (this.hp <= 0) this.die(fromPlayer, crit);
     else g.hud.set({ dragon: { hp: Math.ceil(this.hp), max: this.maxHp, elder: this.elder, secs: this.elder ? Math.max(0, Math.ceil(ELDER.life - this.life)) : undefined } });
   }
 
-  private die(): void {
+  private die(byPlayer: boolean, crit: boolean): void {
     const g = this.g;
     this.state = 'dying';
     this.t = 0;
@@ -259,7 +259,8 @@ export class Dragon {
     g.sfx.unlock2();
     g.shake(0.9);
     g.toast(this.elder ? '🌋 ELDER DRAGON SLAIN! Bonus stars for the New Season!' : '🐉 DRAGON SLAIN! Grab its hoard!');
-    g.celebrate(4);
+    g.react(5, this.elder ? 'elder' : 'dragon', this.pos);
+    g.feel.bossDown(this.pos, byPlayer, crit);
   }
 
   /** Drop the hoard where it fell. */

@@ -239,6 +239,30 @@ export function buildingCaps(u: Record<UpgradeId, number>) {
     dmgMul: 1 + u.towers * 0.15,
   };
 }
+/** Overdrive: levels past a building's useful speed give a chance of double output. */
+export const OVERDRIVE = { perLevel: 0.025, max: 0.25, start: { sawmill: 18, mason: 8, jeweler: 6, smelter: 6, runeforge: 6 } };
+export type OverdriveId = keyof typeof OVERDRIVE.start;
+
+export function overdriveChance(id: OverdriveId, level: number, cap = OVERDRIVE.max): number {
+  return Math.min(cap, OVERDRIVE.perLevel * Math.max(0, level - OVERDRIVE.start[id]));
+}
+
+/** Chest tiers, in meta.chests order. */
+export const CHESTS = [
+  { name: 'Wooden', icon: '📦', color: '#c58a4e' },
+  { name: 'Iron', icon: '🧰', color: '#9aa7b5' },
+  { name: 'Royal', icon: '👑', color: '#e0a92b' },
+  { name: 'Elder', icon: '🌋', color: '#b14fe0' },
+] as const;
+
+/** Coins a kill drops at most (each worth its share), so the pickup cap never eats gold. */
+export const KILL_COINS = 8;
+
+/** Wave chest before the price multiplier. */
+export function waveChest(wave: number): number {
+  return 14 + 10 * Math.min(wave, 50);
+}
+
 export type BuildingCaps = ReturnType<typeof buildingCaps>;
 
 export type WorkerKind = 'lumberjack' | 'carrier' | 'miner' | 'prospector' | 'digger';

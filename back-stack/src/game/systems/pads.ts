@@ -125,7 +125,10 @@ export class Pad {
     const startY = big ? top + (tight ? 98 : 150) : top + 110 - (lines.length - 1) * 30;
     lines.forEach((l, i) => {
       const y = startY + i * step;
-      ctx.font = font(48);
+      // long numbers shrink until they fit next to their icon
+      let px = 48;
+      ctx.font = font(px);
+      while (px > 30 && ctx.measureText(l.text).width > 180) ctx.font = font((px -= 2));
       const tw = ctx.measureText(l.text).width;
       const total = 52 + 10 + tw;
       const x0 = W / 2 - total / 2;

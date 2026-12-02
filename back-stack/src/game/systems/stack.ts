@@ -239,11 +239,33 @@ export interface Pickup {
   claimed: boolean;
 }
 
+/** Most loose things on the ground at once. */
+export const PICKUP_CAP = 260;
+
 export class Pickups {
   list: Pickup[] = [];
 
+  /** Add `value` to the newest loose coin; false when there is none. */
+  private mergeCoin(value: number): boolean {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i];
+      if (p.type !== 'coin' || p.claimed) continue;
+      p.value += value;
+      // a topped-up coin is as fresh as a new one
+      p.age = Math.min(p.age, 0.5);
+      return true;
+    }
+    return false;
+  }
+
   spawn(type: ItemType, x: number, y: number, z: number, value = 1, spread = 2.5): void {
-    if (this.list.length > 260) this.list.shift();
+    if (this.list.length >= PICKUP_CAP) {
+      // full: coins merge instead of vanishing, so the cap never eats gold
+      if (type === 'coin' && this.mergeCoin(value)) return;
+      const coin = type === 'coin' ? -1 : this.list.findIndex((p) => p.type === 'coin' && !p.claimed);
+      const [gone] = this.list.splice(Math.max(0, coin), 1);
+      if (gone.type === 'coin' && !gone.claimed) this.mergeCoin(gone.value);
+    }
     const a = Math.random() * Math.PI * 2;
     const sp = spread * (0.4 + Math.random() * 0.6);
     this.list.push({ type, x, y, z, vx: Math.cos(a) * sp, vy: 4 + Math.random() * 2.5, vz: Math.sin(a) * sp, ry: Math.random() * 6, age: 0, value, claimed: false });
