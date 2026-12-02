@@ -4,6 +4,7 @@ import type { HudState, HudStore, HudUpgrade } from '../state';
 import { iconUrl, type IconKind } from '../fx/icons';
 import { fmt } from '../util';
 import { Kingdom } from './Kingdom';
+import { LuckyWheel } from './LuckyWheel';
 import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
 import { SiegeBar, SiegeEnd } from './War';
@@ -26,7 +27,7 @@ function useCountUp(value: number): number {
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
       last = now;
       const diff = value - cur.current;
       if (Math.abs(diff) < 1) {
@@ -370,76 +371,6 @@ function StarShop({ shop, game }: { shop: NonNullable<HudState['shop']>; game: G
         <button className="btn" onClick={() => game.closeShop()}>
           Close
         </button>
-      </div>
-    </div>
-  );
-}
-
-function LuckyWheel({ wheel, game }: { wheel: NonNullable<HudState['wheel']>; game: Game }) {
-  const n = wheel.labels.length;
-  const slice = 360 / n;
-  const [angle, setAngle] = useState(0);
-  const spinning = wheel.result !== null;
-  const [left, setLeft] = useState(wheel.readyIn);
-  useEffect(() => setLeft(wheel.readyIn), [wheel.readyIn]);
-  useEffect(() => {
-    if (spinning || left <= 0) return;
-    const t = setInterval(() => setLeft((v) => Math.max(0, v - 1)), 1000);
-    return () => clearInterval(t);
-  }, [spinning, left]);
-  useEffect(() => {
-    if (wheel.result === null) return;
-    // land the winning slice under the pointer (top), after 6 full turns
-    const target = 360 * 6 + (360 - (wheel.result + 0.5) * slice) + (Math.random() - 0.5) * slice * 0.6;
-    const kick = window.setTimeout(() => setAngle(target), 40);
-    // ticks that slow down with the wheel
-    const timers: number[] = [];
-    let t = 0;
-    for (let k = 0; k < 34; k++) {
-      t += 40 + k * k * 2.6;
-      if (t > 4300) break;
-      timers.push(window.setTimeout(() => game.sfx.combo(1 + (k % 6)), t));
-    }
-    const done = window.setTimeout(() => game.claimWheel(), 4700);
-    return () => {
-      timers.forEach((x) => clearTimeout(x));
-      clearTimeout(done);
-      clearTimeout(kick);
-    };
-  }, [wheel.result, slice, game]);
-  const grad = wheel.colors.map((c, i) => `${c} ${i * slice}deg ${(i + 1) * slice}deg`).join(', ');
-  const ready = left <= 0;
-  return (
-    <div className="modal-bg" data-ui onClick={() => game.closeWheel()}>
-      <div className="modal wheel" onClick={(e) => e.stopPropagation()}>
-        <h3>Lucky Wheel</h3>
-        <div className="wheel-box">
-          <div className="wheel-pointer" />
-          <div className="wheel-disc" style={{ background: `conic-gradient(${grad})`, transform: `rotate(${angle}deg)`, transition: spinning ? 'transform 4.4s cubic-bezier(0.12, 0.85, 0.18, 1)' : 'none' }}>
-            {wheel.labels.map((l, i) => (
-              <span key={i} className="wheel-label" style={{ transform: `translate(-50%, -50%) rotate(${(i + 0.5) * slice}deg) translateY(-31cqw)` }}>
-                {l}
-              </span>
-            ))}
-          </div>
-          <div className="wheel-hub" />
-        </div>
-        {spinning ? (
-          <p className="wheel-msg">Spinning…</p>
-        ) : ready ? (
-          <button className="btn primary big" onClick={() => game.spinWheel()}>
-            SPIN! (free)
-          </button>
-        ) : (
-          <p className="wheel-msg">
-            Next free spin in {Math.floor(left / 60)}:{String(Math.floor(left % 60)).padStart(2, '0')}
-          </p>
-        )}
-        {!spinning && (
-          <button className="btn" onClick={() => game.closeWheel()}>
-            Close
-          </button>
-        )}
       </div>
     </div>
   );

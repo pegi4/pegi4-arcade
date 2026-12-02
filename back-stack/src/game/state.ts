@@ -399,8 +399,10 @@ export interface HudPerk {
 }
 
 export interface HudWheel {
-  labels: string[];
-  colors: string[];
+  /** In save order; `odds` add up to 1 and set the size of each slice. */
+  slices: Array<{ label: string; icon: string; color: string; odds: number }>;
+  /** Lucky Charm level (it shifts the odds). */
+  luck: number;
   /** Winning slice once spun (null before the spin). */
   result: number | null;
   /** Seconds until free again (0 = ready). */

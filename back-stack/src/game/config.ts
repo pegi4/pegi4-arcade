@@ -344,14 +344,14 @@ export type WheelPrize = 'gold' | 'bigGold' | 'frenzy' | 'golden' | 'gems' | 'tr
 export const WHEEL = {
   cooldownMs: 4 * 60 * 1000,
   slices: [
-    { kind: 'gold' as WheelPrize, label: 'Gold', color: '#ffc93c', weight: 26 },
-    { kind: 'frenzy' as WheelPrize, label: 'FRENZY', color: '#ff7a59', weight: 16 },
-    { kind: 'golden' as WheelPrize, label: '3 Golden', color: '#ffe27a', weight: 14 },
-    { kind: 'bigGold' as WheelPrize, label: 'Big Gold', color: '#f59e0b', weight: 14 },
-    { kind: 'gems' as WheelPrize, label: '6 Gems', color: '#b14dff', weight: 12 },
-    { kind: 'treasure' as WheelPrize, label: 'Treasure', color: '#7ae582', weight: 10 },
-    { kind: 'jackpot' as WheelPrize, label: 'JACKPOT', color: '#ff3b6b', weight: 5 },
-    { kind: 'star' as WheelPrize, label: '+1 Star', color: '#6ec6ff', weight: 3 },
+    { kind: 'gold' as WheelPrize, label: 'Gold', icon: '🪙', color: '#ffc93c', weight: 26 },
+    { kind: 'frenzy' as WheelPrize, label: 'FRENZY', icon: '⚡', color: '#ff7a59', weight: 16 },
+    { kind: 'golden' as WheelPrize, label: '3 Golden', icon: '✨', color: '#ffe27a', weight: 14 },
+    { kind: 'bigGold' as WheelPrize, label: 'Big Gold', icon: '💰', color: '#f59e0b', weight: 14 },
+    { kind: 'gems' as WheelPrize, label: '6 Gems', icon: '💎', color: '#b14dff', weight: 12 },
+    { kind: 'treasure' as WheelPrize, label: 'Treasure', icon: '👺', color: '#7ae582', weight: 10 },
+    { kind: 'jackpot' as WheelPrize, label: 'JACKPOT', icon: '🎰', color: '#ff3b6b', weight: 5 },
+    { kind: 'star' as WheelPrize, label: '+1 Star', icon: '⭐', color: '#6ec6ff', weight: 3 },
   ],
 };
 

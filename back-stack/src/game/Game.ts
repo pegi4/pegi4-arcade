@@ -66,6 +66,7 @@ import { Toasts } from './toasts';
 import { RELICS } from './relics';
 import { AFFIX, SIEGE, type Affix } from './war';
 import { goalAt } from './goals';
+import { wheelOdds, wheelPick } from './wheel';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID } from './achievements';
 import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
 import { occludeUniforms, windUniform } from './world/meshes';
@@ -2078,9 +2079,11 @@ export class Game {
   }
 
   private wheelState(result: number | null) {
+    const luck = this.perk('luck');
+    const odds = wheelOdds(luck);
     return {
-      labels: WHEEL.slices.map((sl) => sl.label),
-      colors: WHEEL.slices.map((sl) => sl.color),
+      slices: WHEEL.slices.map((sl, i) => ({ label: sl.kind === 'gems' ? `${this.wheelGems()} Gems` : sl.label, icon: sl.icon, color: sl.color, odds: odds[i] })),
+      luck,
       result,
       readyIn: Math.ceil(this.wheelReadyIn()),
       prize: result === null ? '' : this.wheelPrizeText(result),
@@ -2090,6 +2093,10 @@ export class Game {
   private wheelGold(big: boolean): number {
     const base = (120 + this.save.wave * 40 + Math.sqrt(Math.max(0, this.save.stats.earned)) * 6) * this.valueMul;
     return Math.round(base * (big ? 4 : 1) * (1 + this.perk('luck') * 0.25));
+  }
+
+  private wheelGems(): number {
+    return 6 + this.perk('luck') * 2;
   }
 
   private wheelPrizeText(i: number): string {
@@ -2104,9 +2111,9 @@ export class Game {
       case 'frenzy':
         return 'FRENZY right now!';
       case 'golden':
-        return '3 golden trees appear!';
+        return '3 golden finds near you!';
       case 'gems':
-        return `${6 + this.perk('luck') * 2} gems drop at your feet`;
+        return `${this.wheelGems()} gems drop at your feet`;
       case 'treasure':
         return 'A Treasure Goblin appears!';
       case 'star':
@@ -2120,12 +2127,7 @@ export class Game {
       this.sfx.deny();
       return;
     }
-    const luck = this.perk('luck');
-    // Lucky Charm shifts weight from plain gold towards the rare slices
-    const weights = WHEEL.slices.map((sl) => sl.weight * (sl.kind === 'gold' ? Math.max(0.4, 1 - luck * 0.15) : sl.kind === 'star' || sl.kind === 'jackpot' ? 1 + luck * 0.3 : 1));
-    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
-    let i = 0;
-    while (i < weights.length - 1 && (r -= weights[i]) > 0) i++;
+    const i = wheelPick(this.perk('luck'), Math.random());
     this.wheelPrize = i;
     this.save.meta.wheelPending = i;
     this.save.meta.wheelAt = Date.now() + this.wheelCooldown();
@@ -2172,10 +2174,17 @@ export class Game {
           n.dirty = true;
           k++;
         }
+        if (k > 0) text = k === 1 ? 'A golden find near you!' : `${k} golden finds near you!`;
+        else {
+          // nothing around to turn golden: pay the gold instead
+          const g = this.wheelGold(true);
+          for (let j = 0; j < 24; j++) this.pickups.spawn('coin', p.x, 1.4, p.z, g / 24, 4.5);
+          text = `Golden! +${g.toLocaleString('en-US')} gold`;
+        }
         break;
       }
       case 'gems':
-        for (let k = 0; k < 6 + this.perk('luck') * 2; k++) this.pickups.spawn('gem', p.x, 1.2, p.z, 1, 3.5);
+        for (let k = 0; k < this.wheelGems(); k++) this.pickups.spawn('gem', p.x, 1.2, p.z, 1, 3.5);
         break;
       case 'treasure':
         // one's already running around (or a wave is about to wipe it): pay the hoard instead
