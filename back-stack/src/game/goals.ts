@@ -1,6 +1,5 @@
-// Goal chain: an always-visible "next thing to do" card with a gold reward.
-// A fixed early/mid-game sequence, then an endless rotation that keeps
-// scaling so there is always something to chase.
+// Goal chain: the story goals of a season, one at a time on the goal card, each
+// with a gold reward. Once they are done Orders take the card (see orders.ts).
 import type { SaveData } from './state';
 import type { VowId } from './vows';
 
@@ -43,31 +42,9 @@ const FIXED: GoalDef[] = [
   { text: 'Slay a Dragon', need: 1, reward: 12000, metric: (s) => s.stats.dragons },
 ];
 
-function fmt(n: number): string {
-  return n.toLocaleString('en-US');
-}
+/** Story goals in a season; save.goal at or past this means all are done. */
+export const GOALS = FIXED.length;
 
-export function goalAt(i: number): GoalDef {
-  if (i < FIXED.length) return FIXED[i];
-  const k = i - FIXED.length;
-  const tier = Math.floor(k / 4);
-  const reward = Math.round(1500 * Math.pow(1.45, tier));
-  switch (k % 4) {
-    case 0: {
-      const w = 10 + tier * 5;
-      return { text: `Survive wave ${w}`, need: w, reward, metric: (s) => s.wave };
-    }
-    case 1: {
-      const e = 25000 * Math.pow(2, tier);
-      return { text: `Earn ${fmt(e)} gold`, need: e, reward, metric: (s) => s.stats.earned };
-    }
-    case 2: {
-      const b = 150 * (tier + 1);
-      return { text: `Sell ${fmt(b)} bricks`, need: b, reward, metric: (s) => s.stats.bricks };
-    }
-    default: {
-      const k2 = 3 * (tier + 1);
-      return { text: `Defeat ${k2} Goblin Kings`, need: k2, reward, metric: (s) => s.stats.bosses };
-    }
-  }
+export function goalAt(i: number): GoalDef | null {
+  return FIXED[i] ?? null;
 }

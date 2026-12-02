@@ -72,8 +72,10 @@ import { RELICS } from './relics';
 import type { RegionId } from './renown';
 import { AFFIX, SIEGE, type Affix } from './war';
 import { goalAt } from './goals';
+import { Orders } from './systems/orders';
+import { Records } from './systems/records';
+import { Trophies } from './systems/trophies';
 import { wheelOdds, wheelPick } from './wheel';
-import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID } from './achievements';
 import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
 import { occludeUniforms, windUniform } from './world/meshes';
 import { angleLerp, clamp, damp, fmt } from './util';
@@ -132,6 +134,9 @@ export class Game {
   season: Season;
   war: War;
   siege: Siege;
+  orders: Orders;
+  records: Records;
+  trophies: Trophies;
   crates: Crates;
   private toasts: Toasts;
   pads: Pad[] = [];
@@ -176,7 +181,6 @@ export class Game {
   pend = { gold: 0, coinPile: 0, sawOut: 0, masonOut: 0, jewelOut: 0, player: [] as CarryType[], market: [] as CarryType[] };
   paused = true;
   caps: BuildingCaps = buildingCaps(defaultUpgrades());
-  private goalT = 0.3;
   /** Player stepped off the New Season pad since dismissing the dialog. */
   private prestigeDismissed = false;
   private shopDismissed = false;
@@ -263,6 +267,9 @@ export class Game {
     this.spire = new Spire(this);
     this.war = new War(this);
     this.siege = new Siege(this);
+    this.orders = new Orders(this);
+    this.records = new Records(this);
+    this.trophies = new Trophies(this);
     this.feel.applySettings();
     hud.set({ settings: this.save.meta.settings });
 
@@ -405,7 +412,7 @@ export class Game {
     if (s.upgrades.truck > 0) this.player.setTruck(true);
     if (s.upgrades.pet > 0) this.spawnPet(false);
     if (s.meta.finaleState === 1 || s.meta.finaleState === 2) this.pendingFinale = s.meta.finaleState === 2 ? s.meta.finaleBonus : 0;
-    this.hud.set({ achCount: Object.keys(s.meta.achievements).length });
+    this.hud.set({ achCount: this.trophies.count });
     // a spin that was still turning when the page closed: replay it and pay out
     if (s.meta.wheelPending >= 0) this.wheelPrize = s.meta.wheelPending;
     if (s.goal < 0) {
@@ -413,7 +420,7 @@ export class Game {
       s.goal = 0;
       let paid = 0;
       let n = 0;
-      for (let g = goalAt(0); g.metric(s) >= g.need && n < 60; g = goalAt(s.goal)) {
+      for (let g = goalAt(0); g && g.metric(s) >= g.need; g = goalAt(s.goal)) {
         paid += g.reward;
         s.goal++;
         n++;
@@ -652,16 +659,7 @@ export class Game {
 
   /** Prestige: wipe the season, keep (and grow) the stars, start fresh. */
   finishSeason(bonus: number): void {
-    const s = this.save;
-    // settle achievements still waiting in the celebration queue (or crossed this very second)
-    for (const a of ACHIEVEMENTS) {
-      if (s.meta.achievements[a.id]) continue;
-      if (this.achQueue.includes(a.id) || a.metric(s) >= a.goal) {
-        s.meta.achievements[a.id] = Date.now();
-        if (a.reward.stars) s.meta.stars += a.reward.stars;
-      }
-    }
-    this.achQueue.length = 0;
+    this.trophies.settle();
     const next = this.season.next(bonus);
     this.leaving = true;
     this.stop();
@@ -823,8 +821,8 @@ export class Game {
 
   /** Keep a personal best. */
   record(k: RecordKey, v: number): void {
-    const r = this.save.meta.records;
-    if (v > (r[k] ?? 0)) r[k] = v;
+    this.records.note(k, v);
+    this.orders.peak(k, v);
   }
 
   /** Count a sold item (customer or trader). */
@@ -930,6 +928,7 @@ export class Game {
     const golden = n.golden;
     // felling something gives the FRENZY meter an extra kick
     if (byPlayer) {
+      this.save.stats.nodes++;
       this.chargeFrenzy();
       this.relics.onFelled(n);
     }
@@ -1461,7 +1460,8 @@ export class Game {
     this.siege.update(dt);
     this.combat.update(dt, this.time);
     this.dragon.update(dt, this.time);
-    this.updateAchievements(dt);
+    this.trophies.update(dt);
+    this.records.update(dt);
     this.pet?.update(dt, this.time);
     const fr = this.friendlies;
     fr.length = 0;
@@ -1502,7 +1502,7 @@ export class Game {
     this.updateCamera(dt);
     this.updateOverlay(dt);
     this.updateGuide(dt);
-    this.updateGoals(dt);
+    this.orders.update(dt);
     this.updateFrenzy(dt);
     this.updateGolden(dt);
     this.sfx.ambient(dt);
@@ -1692,64 +1692,6 @@ export class Game {
   }
 
   // ---------------------------------------------------------------------------
-  // achievements
-
-  private achT = 2;
-  private achQueue: string[] = [];
-  private achGap = 0;
-  achOpen = false;
-
-  private updateAchievements(dt: number): void {
-    const s = this.save;
-    this.achT -= dt;
-    if (this.achT <= 0) {
-      this.achT = 1;
-      for (const a of ACHIEVEMENTS) {
-        if (s.meta.achievements[a.id] || this.achQueue.includes(a.id)) continue;
-        if (a.metric(s) >= a.goal) this.achQueue.push(a.id);
-      }
-      if (this.achOpen) this.hud.set({ achievements: this.achievementState() });
-    }
-    // one celebration at a time so a flood of unlocks still reads well
-    this.achGap -= dt;
-    if (this.achGap <= 0 && this.achQueue.length) {
-      this.achGap = 1.6;
-      this.grantAchievement(this.achQueue.shift()!);
-    }
-  }
-
-  private grantAchievement(id: string): void {
-    const a = ACHIEVEMENT_BY_ID[id];
-    const m = this.save.meta;
-    if (!a || m.achievements[id]) return;
-    m.achievements[id] = Date.now();
-    const parts: string[] = [];
-    if (a.reward.gold) {
-      const g = Math.round(a.reward.gold * (1 + m.seasons * 0.25));
-      this.addGold(g, this.player.pos, true);
-      parts.push(`+${g.toLocaleString('en-US')} gold`);
-    }
-    if (a.reward.stars) {
-      m.stars += a.reward.stars;
-      parts.push(`+${a.reward.stars} ⭐`);
-    }
-    this.toast(`🏆 ${a.icon} ${a.name}! ${parts.join(' ')}`);
-    this.sfx.jackpot();
-    this.sfx.unlock2();
-    this.react(a.reward.stars ? 3 : 2, 'trophy');
-    this.hud.set({ achCount: Object.keys(m.achievements).length });
-    this.persist();
-  }
-
-  achievementState() {
-    const s = this.save;
-    return ACHIEVEMENTS.map((a) => {
-      const doneAt = s.meta.achievements[a.id];
-      return { id: a.id, name: a.name, desc: a.desc, icon: a.icon, have: Math.min(a.goal, Math.floor(a.metric(s))), goal: a.goal, done: !!doneAt, gold: a.reward.gold ? Math.round(a.reward.gold * (1 + s.meta.seasons * 0.25)) : 0, stars: a.reward.stars ?? 0 };
-    });
-  }
-
-  // ---------------------------------------------------------------------------
   // advisor
 
   private advisorReq = 0;
@@ -1801,11 +1743,6 @@ export class Game {
     } finally {
       if (this.advisorAbort === ac) this.advisorAbort = null;
     }
-  }
-
-  openAchievements(open: boolean): void {
-    this.achOpen = open;
-    this.hud.set({ achievements: open ? this.achievementState() : null });
   }
 
   /** Fireworks over the camp. power 1 = a few pops … 4 = grand finale. */
@@ -2786,31 +2723,6 @@ export class Game {
     } else this.hud.set(patch);
   }
 
-  /** Award the current goal once its metric is met; one per ~1.4s so cascades read well. */
-  private updateGoals(dt: number): void {
-    this.goalT -= dt;
-    if (this.goalT > 0) return;
-    this.goalT = 0.5;
-    const s = this.save;
-    // a vow made this one impossible: on to the next
-    while (goalAt(s.goal).vow && this.season.vow(goalAt(s.goal).vow!) && goalAt(s.goal).metric(s) < goalAt(s.goal).need) s.goal++;
-    const goal = goalAt(s.goal);
-    const have = goal.metric(s);
-    if (have >= goal.need) {
-      s.goal++;
-      this.goalT = 1.4;
-      this.addGold(goal.reward, this.player.pos, true);
-      this.sfx.unlock2();
-      this.toast(`Goal complete: ${goal.text}! +${fmt(goal.reward)} gold`);
-      this.react(2, 'goal');
-      this.particles.burst(this.player.pos.x, 1.5, this.player.pos.z, { count: 40, color: [0xffd23f, 0xffffff, 0x7ae582, 0x6ec6ff], speed: 6, up: 8, size: 0.14, life: 1.2, gravity: 10 });
-    }
-    const next = goalAt(s.goal);
-    const cur = this.hud.state.goal;
-    const nh = Math.min(next.need, Math.floor(next.metric(s)));
-    if (!cur || cur.id !== s.goal || cur.have !== nh) this.hud.set({ goal: { id: s.goal, text: next.text, have: nh, need: next.need, reward: next.reward } });
-  }
-
   wallLabel(id: string): string {
     return UNLOCK_BY_ID[id]?.label ?? 'wall';
   }
@@ -2880,6 +2792,8 @@ export class Game {
       migrate(this.save);
       loadInfo.gift = 0;
     },
+    /** Put this order in its slot. */
+    order: (id: string) => this.orders.debugSet(id),
     marks: (n: number) => (this.save.meta.siege.marks = Math.max(0, this.save.meta.siege.marks + n)),
     siege: (rank?: number) => this.siege.start(rank),
     elite: (a: Affix, kind: 'goblin' | 'bandit' = 'goblin') => this.combat.debugElite(a, kind),

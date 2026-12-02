@@ -3,8 +3,8 @@
 // player's own API key (kept only in this device's localStorage and sent only
 // to api.anthropic.com).
 import type { Game } from './Game';
-import { ACHIEVEMENTS } from './achievements';
 import { OVERDRIVE, PERKS, TOWER, UPGRADE_MAX, WHEEL, costText, itemName, type CarryType, type OverdriveId, type UpgradeId } from './config';
+import { goalAt } from './goals';
 import { lifetime } from './state';
 import { wheelOdds } from './wheel';
 import { UNLOCKS } from './world/layout';
@@ -87,6 +87,13 @@ export function localTips(g: Game): Tip[] {
   const chests = unopened(s);
   if (chests > 0) add('🗝️', `${chests} chest${chests > 1 ? 's' : ''} waiting: open ${chests > 1 ? 'them' : 'it'} in the Kingdom window (🏰).`);
   if (g.wheelReadyIn() <= 0) add('🎡', 'Your free Lucky Wheel spin is ready (by the campfire).');
+  if (g.orders.choosing) add('📋', 'Choose your next big order: tap the goal card.');
+  // what is on your back right now
+  const spireOpen = g.spire.founded && g.zoneOpen('south');
+  if (spireOpen) {
+    const ready = costText(Object.fromEntries(g.spire.wants().map((t) => [t, Math.min(g.spire.missing(t), g.player.carrier.countOf(t))])), ', ', fmt);
+    if (ready) add('🗼', `You carry ${ready} the Great Spire wants: bring it to Pine Ridge.`);
+  }
   // 3. the next region / building, the best affordable upgrade
   const next = nextUnlock(g, false);
   if (next) add('🗺️', `Next unlock: ${next.label}. Still needs ${next.needs}.`);
@@ -100,6 +107,9 @@ export function localTips(g: Game): Tip[] {
   // 4. goods waiting to be collected
   const goods = readyGoods(g);
   if (goods.length) add('📦', `Ready to sell: ${goods.slice(0, 3).join(', ')}.`);
+  // an order within reach
+  const order = g.orders.nearest();
+  if (order && order.have >= order.need * 0.6) add(order.icon, `Almost done: ${order.text} (${fmt(order.have)}/${fmt(order.need)}). Pays ${order.pay.replace('✨ ', '')}.`);
   // 5. permanent power
   const avail = m.stars - m.starsSpent;
   const cheapest = Math.min(...PERKS.filter((p) => (m.perks[p.id] ?? 0) < p.max).map((p) => p.cost(m.perks[p.id] ?? 0)));
@@ -113,11 +123,6 @@ export function localTips(g: Game): Tip[] {
   if (s.unlocks.monument?.done && g.prestigeGain() >= Math.max(3, m.stars * 0.5)) add('🌋', `A New Season would give +${g.prestigeGain()} stars, and slaying the Elder Dragon adds bonus stars.`);
   const ancient = g.renown.awakeName();
   if (ancient) add('🌟', `The ${ancient.name} is awake in ${ancient.region}: fell it for ${ancient.items} and dust.`);
-  const spireOpen = g.spire.founded && g.zoneOpen('south');
-  if (spireOpen) {
-    const ready = costText(Object.fromEntries(g.spire.wants().map((t) => [t, Math.min(g.spire.missing(t), g.player.carrier.countOf(t))])), ', ', fmt);
-    if (ready) add('🗼', `You carry ${ready} the Great Spire wants: bring it to Pine Ridge.`);
-  }
   // 6. fights to pick
   if (g.siege.available && !g.war.affordable()) {
     const r = siegeReward(g.siege.maxRank, m.siege.best);
@@ -128,11 +133,8 @@ export function localTips(g: Game): Tip[] {
   if (guard) add('🏰', `Better defence: build the ${guard.label}. Still needs ${guard.needs}.`);
   if (spireOpen) add('🗼', `Great Spire stage ${g.spire.stage + 1} still needs ${costText(g.spire.needs(), ', ', fmt)}: every stage is +2% sale prices forever.`);
   // 7. closest achievement
-  const near = ACHIEVEMENTS.filter((a) => !m.achievements[a.id])
-    .map((a) => ({ a, p: Math.min(1, a.metric(s) / a.goal) }))
-    .filter((x) => x.p < 1)
-    .sort((x, y) => y.p - x.p)[0];
-  if (near) add('🏆', `Closest trophy: ${near.a.name}: ${near.a.desc} (${Math.round(near.p * 100)}%).`);
+  const [near] = g.trophies.near(1);
+  if (near) add('🏆', `Closest trophy: ${near.name}: ${near.desc} (${Math.round((near.have / near.goal) * 100)}%).`);
   return tips.slice(0, 6);
 }
 
@@ -176,9 +178,11 @@ export function snapshot(g: Game): Record<string, unknown> {
     vows: g.season.vows ? { active: g.season.vows.labels, starFactor: g.season.vows.mul } : null,
     elder: { bestTier: m.elderTier, bestVowPoints: m.vowBest, bestMastery: m.bestMastery },
     wheel: { readyInSeconds: Math.ceil(g.wheelReadyIn()), odds: Object.fromEntries(WHEEL.slices.map((sl, i) => [sl.label, pct(odds[i])])) },
-    achievements: `${Object.keys(m.achievements).length}/${ACHIEVEMENTS.length}`,
+    trophies: { earned: g.trophies.count, known: g.trophies.tally().known, closest: g.trophies.near(3).map((a) => `${a.name}: ${a.desc}, ${fmt(a.have)}/${fmt(a.goal)}`) },
+    orders: g.orders.open ? g.orders.summary() : null,
+    storyGoal: goalAt(s.goal)?.text ?? 'all done',
     relics: { found: `${Object.keys(m.relics).length}/${RELICS.length}`, worn: m.worn.map((id) => `${RELIC_BY_ID[id]?.name} ${m.relics[id]}`), slots: g.relics.slots(), dust: m.dust, unopenedChests: m.chests },
-    war: g.siege.unlocked ? { bestSiegeRank: m.siege.best, marks: m.siege.marks, forge: m.siege.forge, rush: s.rush } : { rush: s.rush },
+    war: g.siege.unlocked ? { bestSiegeRank: m.siege.best, marks: m.siege.marks, forge: m.siege.forge, rush: s.rush, nextRank: g.siege.maxRank, canSiegeNow: g.siege.blocked() ?? 'yes' } : { rush: s.rush },
     regionRenown: g.renown.unlocked ? g.renown.summary() : null,
     greatSpire: g.spire.founded ? { finishedStages: g.spire.stage, salePriceFactor: Math.round(g.spire.price * 100) / 100, nextStageStillNeeds: costText(g.spire.needs(), ', ', fmt), canBuildNow: g.zoneOpen('south') } : null,
     newSeasonStarGain: s.unlocks.monument?.done ? g.prestigeGain() : null,
@@ -199,7 +203,9 @@ How the game works:
 - Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Past a personal limit each further star adds less to prices; gold earned while away counts half towards stars. Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Once one has been slain, its tier can be raised: HP x1.22, +2 s and +10% bonus stars per tier (up to +200%), towers deal at most 35% of its HP, from tier 3 a ring of fire (stay close or far), from 6 two Goblin Kings, from 9 a healing roar (hit it 5 times); the first kill of a tier pays 2 Royal chests and +1% damage for good. Stars buy permanent perks in the Star Shop.
 - Star Atlas (Star Shop, from season 2): 28 permanent nodes in four branches (Harvest, Craft, War, Fortune) of 7 tiers costing 10/30/80/200/500/1,500/4,000 stars; the four keystones need Great Spire stages 10/20/30/40. Spent stars keep their price bonus; everything can be refunded once a season. After all 28, the North Star: +2% prices per level, endless. The best Mastery ever (up to 100) adds +0.5% prices per level in every later season.
 - Vows (New Season window, from season 2, for the whole next season): No Towers 3, Swift Raids 2, Scarce Roots 3, Heavy Back 3, Thin Crew 4, Iron Purse 3 points; season stars x(1 + 0.08 per point). Clearing wave 20 and the Elder with more points than ever pays 1 Wooden chest per new point.
-- Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes (its real odds are in the state) and achievements that pay gold or stars; most count within one season only. The Kingdom window (🏰) holds relics, regions, the War and Spire tabs and the all-time Records. Helpers keep earning while the player is away (8 h, more with Night Shift).
+- Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin, sieges, regions, the Spire, orders, trophies) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes (its real odds are in the state). The Kingdom window (🏰) holds the Relics, Regions, War, Spire, Orders and Records tabs. Helpers keep earning while the player is away (8 h, more with Night Shift).
+- Orders (after the 22 story goals, and from season 2 on; tap the goal card): three at once, none expires, a New Season keeps the progress. NOW (a few minutes) pays 4 dust and every 5th a Wooden chest, SOON (15-30 min) 30 dust and a Wooden chest, BIG (choose 1 of 3) 120 dust and a Royal chest. One free swap per minute (NOW) or 10 minutes (SOON); one that can't be done this season swaps at once. Beating a personal best by 5% pays 10 dust.
+- Trophies: season ones pay gold or stars and count within one season; lifetime ones (chopping, goblins, gems, bars, runes, pearls, fish, kings, dragons, golden finds, Treasure Goblins, crits) and feature ones (siege rank, Spire, relics, Atlas, Elder tier, combo, Rush, regions) pay dust 30/80/200/500 and an Iron/Iron/Royal/Elder chest. Dust levels relics.
 
 Answer the player's question using their game state. Give 3-5 concrete, prioritised next steps with numbers from the state. Be brief, upbeat and specific; no long explanations. Reply in the language the player writes in (e.g. Slovenian if they write Slovenian).`;
 

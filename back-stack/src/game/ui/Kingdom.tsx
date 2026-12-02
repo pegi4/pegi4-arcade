@@ -1,7 +1,9 @@
 // The Kingdom hub window: tab bar + one panel per system (see systems/hub.ts).
 import { useEffect, type FC } from 'react';
 import type { Game } from '../Game';
-import type { HubRow, HudKingdom, KingdomTab, KingdomViews } from '../systems/hub';
+import type { HudKingdom, KingdomTab, KingdomViews } from '../systems/hub';
+import { OrdersPanel } from './Orders';
+import { RecordsPanel } from './Records';
 import { RegionsPanel } from './Regions';
 import { RelicsPanel } from './Relics';
 import { SpirePanel } from './Spire';
@@ -9,32 +11,7 @@ import { WarPanel } from './War';
 
 type Panel<K extends KingdomTab> = FC<{ view: KingdomViews[K]; game: Game }>;
 
-const Rows = ({ rows }: { rows: HubRow[] }) => (
-  <div className="hub-rows">
-    {rows.map((r) => (
-      <div key={r.label} className="hub-row">
-        <span>{r.icon}</span>
-        <span className="hub-row-label">{r.label}</span>
-        <b>{r.value}</b>
-      </div>
-    ))}
-  </div>
-);
-
-const Records: Panel<'records'> = ({ view }) => (
-  <>
-    {view.records.length > 0 && (
-      <>
-        <h4>Personal bests</h4>
-        <Rows rows={view.records} />
-      </>
-    )}
-    <h4>All time</h4>
-    <Rows rows={view.life} />
-  </>
-);
-
-const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, regions: RegionsPanel, war: WarPanel, spire: SpirePanel, records: Records };
+const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, regions: RegionsPanel, war: WarPanel, spire: SpirePanel, orders: OrdersPanel, records: RecordsPanel };
 
 export function Kingdom({ k, game }: { k: HudKingdom; game: Game }) {
   // the game is paused behind the window, so it refreshes itself

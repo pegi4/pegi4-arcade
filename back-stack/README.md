@@ -30,7 +30,7 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 
 - **Stonemason** (in the Quarry, after Pine Ridge) turns stones into **bricks**, which sell for 16 gold each. Hire **miners** to feed it. Carriers haul bricks to the market as well as planks.
 - **More upgrades:** Better Prices, Crew Training (faster, stronger helpers that carry more), Stonemason speed and capacity, and higher level caps on everything else.
-- **Goals:** a goal card under the top bar always shows the next goal and its gold reward. Once the story goals are done, endless goals keep scaling.
+- **Goals:** a goal card under the top bar always shows the next goal and its gold reward. Once the 22 story goals are done, **Orders** take over the card (see The Long Reign).
 - **Golden Statue and New Season:** build the statue in Pine Ridge, then stand on the star pad to start a New Season. The camp resets, but you keep **stars**. Each star gives +25% gold from sales, +4% move speed (up to +40%) and +60 starting gold. The more gold you earn in a season, the more stars it awards.
 - **Frontier update:**
   - **Crystal Caverns:** a big new region north of the quarry, unlocked after the Stonemason. Mine glowing crystal clusters, and build the **Jeweler** to cut crystals into **gems** worth 60 gold each. **Prospectors** mine crystals for you, and carriers haul gems to the market.
@@ -46,11 +46,16 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Diggers** mine ore and obsidian, and carriers haul bars and runes to the market first.
   - The **Monster Truck** gives +40 capacity and +15% speed.
   - Higher caps on the classic upgrades, with a steeper "tier 2" price past the old caps.
-- **Achievements (🏆):** 55 trophies across chopping, fighting, earning, crafting, exploring, seasons and more. They're kept forever (counts marked "in one season" start over each season); most pay gold, and the hardest pay permanent stars.
+- **Achievements (🏆):** 122 trophies, kept forever. Season trophies (chopping, fighting, earning, crafting, exploring, seasons) pay gold, the hardest permanent stars; counts marked "in one season" start over each season. Lifetime and feature trophies pay dust and chests. Trophies of systems you haven't met stay hidden, and **Almost there** lists the three closest.
 - **Advisor (💡):** instant tips from your current game state. **Ask Claude** sends a compact summary of your save to Claude (`claude-opus-5-5`, low effort, streamed) and returns personal advice in your language. It uses your own Anthropic API key, which stays in this browser's localStorage and is sent only to api.anthropic.com. Server-side refusal fallbacks are enabled.
 - **Elder Dragon finale:** starting a New Season unleashes a giant golden-black Elder Dragon that sets the camp on fire for 50 seconds. Slay it for +50% bonus stars, or watch the town burn.
 - **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold). Up to four **Fishers** (Upgrades pad) do it for you and carry the catch to the market.
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
+
+### The Long Reign
+
+Long-term systems that survive every New Season. Each one appears when you reach it, all of them live in the **🏰 Kingdom** window or the Star Shop, and every ladder is paid in something gold can't buy: sweeps, dust, marks, carried goods or stars.
+
 - **Relics and chests (🏰 Kingdom, or the Relics pad by the campfire):** Goblin Kings, dragons, Elder Dragons and every 6th Treasure Goblin carry chests. They hold 28 relics in six sets plus four Legendaries; wear 3 to 6 of them, level them with dust from duplicates, and complete sets for permanent bonuses. The odds and guarantees are shown in the game.
 - **Region Renown (🏰 Kingdom, Regions tab):** from the Bridge & Quarry on, felling a region's trees and rocks ranks it up forever (helpers count a tenth, golden finds five times). Every rank raises the price of its goods; milestones make it regrow faster, give +1 item to you (rank 5) and your helpers (rank 12), raise a banner, and pay chests. A thin line under the goal card shows the region you stand in. From rank 10 an **Ancient Node** wakes in it every 8 minutes of play (5 from rank 20): too tough for helpers, it pays 30 + rank items, dust and renown, and what your back can't hold is sold on the spot.
 - **War Horn:**
@@ -64,6 +69,8 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 - **Star softcap:** up to 500 stars (or as many as an older save owned when it updated) every star adds +25% gold; past that each further one counts a little less. Gold earned while away counts half towards a season's stars. The best **Mastery** ever reached adds +0.5% prices per level (up to 100) in every later season.
 - **Vows:** from the second season on, the New Season window offers six handicaps for the whole next season (No Towers, Swift Raids, Scarce Roots, Heavy Back, Thin Crew, Iron Purse). Each point raises its stars by 8%, and a new points record (wave 20 and a slain Elder) pays Wooden chests.
 - **Elder tiers:** once an Elder Dragon has been slain, its tier can be raised: more HP, more time, more bonus stars, and new tricks (a ring of fire, two Goblin Kings, a healing roar). The first kill of every tier pays two Royal chests and +1% damage for good.
+- **Orders (tap the goal card, or 🏰 Kingdom, Orders tab):** after the story goals, and from the second season on, three goals run at once, forever. **Now** takes a few minutes (4 dust, every 5th a Wooden chest), **Soon** about half an hour (30 dust and a Wooden chest), and **Big** is one of three you choose (120 dust and a Royal chest). They are drawn from shuffle bags out of every system you have opened, none runs out, and a New Season keeps their progress. One free swap a minute for Now, every 10 minutes for Soon, any time for Big; an order that can't be done this season changes for free.
+- **Records (🏰 Kingdom, Records tab):** personal bests and all-time totals. Beating a best by 5% is announced and pays 10 dust, at most once every 10 minutes each.
 
 Progress auto-saves to `localStorage`.
 

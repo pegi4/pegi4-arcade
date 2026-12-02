@@ -2,12 +2,15 @@
 // To add a tab: add its view type to KingdomViews, an entry to TABS (in
 // display order) and a panel to PANELS in ui/Kingdom.tsx. Tabs whose `open`
 // is false stay hidden, and the button itself only appears once a tab is open.
-import { RECORD_KEYS, type RecordKey, type SaveData, lifetime } from '../state';
+import { RECORD_KEYS, type SaveData, lifetime } from '../state';
 import { fmt } from '../util';
+import type { OrdersView } from './orders';
+import { RECORD_LABEL } from './records';
 import type { RelicsView } from './relics';
 import type { RenownView } from './renown';
 import type { WarView } from './siege';
 import type { SpireView } from './spire';
+import type { HudAchievement } from './trophies';
 import type { Game } from '../Game';
 
 export interface HubRow {
@@ -21,7 +24,8 @@ export interface KingdomViews {
   regions: RenownView;
   war: WarView;
   spire: SpireView;
-  records: { records: HubRow[]; life: HubRow[] };
+  orders: OrdersView;
+  records: { records: HubRow[]; life: HubRow[]; near: HudAchievement[]; trophies: { done: number; known: number } };
 }
 export type KingdomTab = keyof KingdomViews;
 
@@ -67,12 +71,20 @@ const TABS: { [K in KingdomTab]: TabDef<K> } = {
     open: (g) => g.spire.founded,
     view: (g) => g.spire.view(),
   },
+  orders: {
+    id: 'orders',
+    icon: '📋',
+    label: 'Orders',
+    open: (g) => g.orders.open,
+    badge: (g) => (g.orders.choosing ? 1 : 0),
+    view: (g) => g.orders.view(),
+  },
   records: {
     id: 'records',
     icon: '📜',
     label: 'Records',
     open: (g) => g.save.meta.seasons > 0 || !!g.save.unlocks.quarry?.done,
-    view: (g) => recordsView(g.save),
+    view: (g) => recordsView(g),
   },
 };
 const ORDER = Object.keys(TABS) as KingdomTab[];
@@ -90,16 +102,8 @@ export function unopened(s: SaveData): number {
   return n;
 }
 
-const RECORD_LABEL: Record<RecordKey, { icon: string; label: string }> = {
-  combo: { icon: '🔥', label: 'Longest sale combo' },
-  rush: { icon: '📯', label: 'Highest Rush' },
-  stack: { icon: '🎒', label: 'Tallest stack' },
-  bestSale: { icon: '💰', label: 'Best single sale' },
-  frenzy: { icon: '⚡', label: 'Most hits in one FRENZY' },
-  cleanWaves: { icon: '🛡️', label: 'Clean waves in a row' },
-};
-
-function recordsView(s: SaveData): KingdomViews['records'] {
+function recordsView(g: Game): KingdomViews['records'] {
+  const s = g.save;
   const row = (icon: string, label: string, n: number): HubRow => ({ icon, label, value: fmt(Math.floor(n)) });
   // anything still at zero stays hidden, so later systems don't spoil themselves
   const records = RECORD_KEYS.filter((k) => (s.meta.records[k] ?? 0) >= 1).map((k) => row(RECORD_LABEL[k].icon, RECORD_LABEL[k].label, s.meta.records[k]!));
@@ -136,7 +140,7 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('🗝️', 'Chests opened', lifetime(s, 'chests')),
     row('💥', 'Critical hits', lifetime(s, 'crits')),
   ].filter((r) => r.value !== '0');
-  return { records, life };
+  return { records, life, near: g.trophies.near(3), trophies: g.trophies.tally() };
 }
 
 export class Hub {

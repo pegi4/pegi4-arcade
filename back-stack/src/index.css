@@ -365,7 +365,7 @@ body,
   box-shadow: var(--shadow);
   font-size: 13px;
   font-weight: 700;
-  animation: hintIn 0.35s ease-out;
+  animation: goalIn 0.35s ease-out;
 }
 .goal-fill {
   position: absolute;
@@ -491,6 +491,12 @@ body,
   transform-origin: left;
   background: linear-gradient(90deg, rgba(79, 208, 200, 0.75), rgba(110, 198, 255, 0.75));
   transition: transform 0.3s ease-out;
+}
+@keyframes goalIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 @keyframes hintIn {
   from {
@@ -3030,4 +3036,213 @@ button.chest.ready .chest-ico {
 }
 .dragon-bar .roar {
   color: #7dff9f;
+}
+
+/* ---- The Long Reign: orders & trophies --------------------------------------- */
+button.goal {
+  border: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  overflow: visible;
+}
+button.goal .goal-fill {
+  border-radius: 12px;
+}
+/* a bigger target than the card looks (the line below it isn't for tapping) */
+button.goal::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0 -14px;
+}
+.goal.live {
+  padding-right: 9px;
+}
+.goal-bars {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 1px;
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+.goal-bars i {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(30, 50, 30, 0.18);
+}
+.goal-bars b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  transform-origin: left;
+  background: #3d9df2;
+  transition: transform 0.3s ease-out;
+}
+.goal-bars .big b {
+  background: #a846e0;
+}
+.goal-bars .choose {
+  background: #f0a52a;
+  animation: goalChoose 1.2s ease-in-out infinite;
+}
+@keyframes goalChoose {
+  50% {
+    opacity: 0.25;
+  }
+}
+.goal.live .goal-txt,
+.goal.live .goal-num,
+.goal.live .goal-rew {
+  top: -1px;
+}
+.order {
+  --tone: #3bb54a;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-radius: 14px;
+  background: #f2f6f1;
+  box-shadow: inset 4px 0 0 var(--tone);
+  text-align: left;
+}
+.order.soon {
+  --tone: #3d9df2;
+}
+.order.big {
+  --tone: #a846e0;
+}
+.order.blocked .order-main {
+  opacity: 0.75;
+}
+.order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-left: 4px;
+}
+.order-tag {
+  padding: 1px 9px 0;
+  border-radius: 9px;
+  background: var(--tone);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.order-pay {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8a5a00;
+  text-align: right;
+}
+.order-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.order-ico {
+  flex: none;
+  width: 30px;
+  font-size: 23px;
+  text-align: center;
+}
+.order-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.order-txt b {
+  font-size: 15px;
+}
+.order-txt small {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+.order-swap {
+  flex: none;
+  min-width: 64px;
+  min-height: 44px;
+}
+.order-bar {
+  position: relative;
+  height: 18px;
+  margin-left: 4px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.1);
+}
+.order-bar div {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: var(--tone);
+  opacity: 0.6;
+  transition: transform 0.3s ease-out;
+}
+.order-bar span {
+  position: relative;
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 19px;
+}
+.order-sure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.order-sure span {
+  flex: 1;
+}
+.order-sure .btn {
+  min-height: 44px;
+}
+.order-pick {
+  padding-left: 4px;
+  font-size: 15px;
+}
+.order-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12);
+  font-family: var(--font);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.order-offer:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.ach-title {
+  margin: 4px 0 0;
+  text-align: left;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #6c8a63;
+}
+.ach-list.near .ach {
+  background: linear-gradient(#f3f0ff, #e6ecff);
 }

@@ -1,8 +1,18 @@
 // Achievements: kept forever (save.meta.achievements), checked every second.
-// Most pay gold; the hardest pay permanent stars. Anything read from the season's
-// stats or camp starts over with a New Season, and its description says so.
+// Season ones pay gold, the hardest stars; anything read from the season's stats
+// or camp starts over with a New Season, and its description says so. Lifetime
+// and feature trophies pay dust and chests.
 import { UPGRADE_MAX } from './config';
-import type { SaveData } from './state';
+import { REGION_IDS, rankAt } from './renown';
+import { lifetime, type SaveData, type StatKey } from './state';
+
+export interface AchievementReward {
+  gold?: number;
+  stars?: number;
+  dust?: number;
+  /** Chest tier (CHESTS order). */
+  chest?: number;
+}
 
 export interface AchievementDef {
   id: string;
@@ -11,25 +21,46 @@ export interface AchievementDef {
   icon: string;
   goal: number;
   metric: (s: SaveData) => number;
-  reward: { gold?: number; stars?: number };
+  reward: AchievementReward;
+  /** Hidden in the list until the player can know about it. */
+  show?: (s: SaveData) => boolean;
 }
 
 const done = (s: SaveData, ...ids: string[]) => ids.filter((id) => s.unlocks[id]?.done).length;
 const ZONE_IDS = ['north', 'quarry', 'west', 'south', 'caverns', 'meadow', 'frost', 'ember', 'lagoon'];
 
 /** Tiered helper: same metric, rising goals. In `unit`, # is the goal and {one|many} picks by it. */
-function tiers(base: string, name: string, icon: string, unit: string, metric: (s: SaveData) => number, steps: Array<[number, { gold?: number; stars?: number }]>): AchievementDef[] {
+function tiers(base: string, name: string, icon: string, unit: string, metric: (s: SaveData) => number, steps: Array<[number, AchievementReward]>, show?: (s: SaveData) => boolean): AchievementDef[] {
   const roman = ['I', 'II', 'III', 'IV'];
   return steps.map(([goal, reward], i) => ({
     id: `${base}${i + 1}`,
-    name: `${name} ${roman[i]}`,
+    name: steps.length > 1 ? `${name} ${roman[i]}` : name,
     desc: unit.replace('#', goal.toLocaleString('en-US')).replace(/\{(.*?)\|(.*?)\}/g, (_, one, many) => (goal === 1 ? one : many)),
     icon,
     goal,
     metric,
     reward,
+    show,
   }));
 }
+
+/** What lifetime and feature trophies pay, by tier. */
+const PRIZES: AchievementReward[] = [{ dust: 30, chest: 1 }, { dust: 80, chest: 1 }, { dust: 200, chest: 2 }, { dust: 500, chest: 3 }];
+const prized = (goals: number[]): Array<[number, AchievementReward]> => goals.map((g, i) => [g, PRIZES[i]]);
+
+/** The kingdom has begun: the bridge stands, or it isn't the first season. */
+const known = (s: SaveData) => s.meta.seasons > 0 || !!s.unlocks.quarry?.done;
+
+function lifeTiers(id: string, name: string, icon: string, unit: string, k: StatKey, goals: number[]): AchievementDef[] {
+  return tiers(`l_${id}`, name, icon, `${unit} (all-time)`, (s) => lifetime(s, k), prized(goals), (s) => known(s) && lifetime(s, k) > 0);
+}
+
+function featTiers(id: string, name: string, icon: string, unit: string, metric: (s: SaveData) => number, goals: number[], show: (s: SaveData) => boolean): AchievementDef[] {
+  return tiers(`f_${id}`, name, icon, unit, metric, prized(goals), show);
+}
+
+const owned = (o: Record<string, unknown>) => Object.keys(o).length;
+const regionsAt = (s: SaveData, rank: number) => REGION_IDS.reduce((n, id) => n + (rankAt(s.meta.renown[id] ?? 0) >= rank ? 1 : 0), 0);
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   ...tiers('chop', 'Lumberjack', '🪓', 'Chop # trees in one season', (s) => s.stats.felled, [[100, { gold: 500 }], [1000, { gold: 5000 }], [5000, { stars: 1 }]]),
@@ -60,6 +91,27 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   ...tiers('star', 'Stargazer', '⭐', 'Earn # stars (all-time)', (s) => s.meta.stars, [[10, { gold: 5000 }], [50, { stars: 2 }], [150, { stars: 5 }]]),
   ...tiers('master', 'Grandmaster', '👑', 'Reach Mastery # in one season', (s) => s.upgrades.mastery, [[1, { gold: 50000 }], [25, { stars: 3 }]]),
   { id: 'million', name: 'Millionaire', desc: 'Hold 1,000,000 gold at once', icon: '🤑', goal: 1000000, metric: (s) => s.gold, reward: { stars: 1 } },
+  // The Long Reign: new ids only, so nothing earned earlier moves
+  ...lifeTiers('chop', 'Forest Legend', '🌳', 'Chop # trees', 'felled', [10000, 50000, 250000, 1000000]),
+  ...lifeTiers('slay', 'Goblin Bane', '⚔️', 'Defeat # goblins', 'kills', [10000, 50000, 250000, 1000000]),
+  ...lifeTiers('gems', 'Gem Magnate', '💎', 'Sell # gems', 'gems', [5000, 25000, 100000, 400000]),
+  ...lifeTiers('bars', 'Bullion Baron', '🏅', 'Smelt # gold bars', 'bars', [1000, 10000, 50000, 250000]),
+  ...lifeTiers('runes', 'Rune Keeper', '🔷', 'Forge # runes', 'runes', [1000, 10000, 50000, 250000]),
+  ...lifeTiers('pearls', 'Pearl Hoarder', '🦪', 'Collect # pearls', 'pearls', [500, 2500, 10000, 50000]),
+  ...lifeTiers('fish', 'Sea Master', '🐟', 'Catch # fish', 'fish', [500, 2500, 10000, 50000]),
+  ...lifeTiers('kings', 'King Breaker', '👑', 'Defeat # Goblin Kings', 'bosses', [50, 200, 800, 3000]),
+  ...lifeTiers('dragons', 'Dragon Bane', '🐲', 'Slay # dragons', 'dragons', [25, 75, 250, 1000]),
+  ...lifeTiers('golden', 'Golden Hand', '✨', 'Harvest # golden finds', 'golden', [200, 1000, 5000, 20000]),
+  ...lifeTiers('treasures', 'Goblin Catcher', '🪙', 'Catch # Treasure Goblins', 'treasures', [100, 500, 2000, 8000]),
+  ...lifeTiers('crits', 'Thousand Cuts', '💥', 'Land # critical hits', 'crits', [10000, 100000, 1000000, 10000000]),
+  ...featTiers('siege', 'Siege Breaker', '📯', 'Break siege rank #', (s) => s.meta.siege.best, [5, 10, 20, 30], (s) => s.meta.siege.best > 0),
+  ...featTiers('spire', 'Spire Builder', '🗼', 'Finish Great Spire stage #', (s) => Math.max(0, s.meta.spire.stage), [10, 25, 50, 100], (s) => s.meta.spire.stage >= 0),
+  ...featTiers('relics', 'Relic Seeker', '🗝️', 'Find # different relics', (s) => owned(s.meta.relics), [10, 20, 28], (s) => owned(s.meta.relics) > 0),
+  ...featTiers('atlas', 'Star Reader', '🌌', 'Light # Star Atlas nodes', (s) => owned(s.meta.atlas), [10, 28], (s) => owned(s.meta.atlas) > 0),
+  ...featTiers('elder', 'Elder Bane', '🌋', 'Slay Elder tier #', (s) => s.meta.elderTier, [5, 10], (s) => s.meta.elders > 0),
+  ...featTiers('combo', 'Smooth Trader', '🔥', 'Sell # items in one combo', (s) => s.meta.records.combo ?? 0, [100, 300], known),
+  ...featTiers('rush', 'Warmonger', '📣', 'Reach Rush #', (s) => s.meta.records.rush ?? 0, [10], (s) => (s.meta.records.rush ?? 0) > 0),
+  ...featTiers('regions', 'Land Baron', '🗺️', 'Reach rank 10 in all # regions', (s) => regionsAt(s, 10), [REGION_IDS.length], (s) => REGION_IDS.some((id) => (s.meta.renown[id] ?? 0) > 0)),
 ];
 
 export const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a])) as Record<string, AchievementDef>;

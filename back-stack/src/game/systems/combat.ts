@@ -847,6 +847,7 @@ export class Combat {
         const held = this.waveKills + this.waveRepelled;
         const total = held + this.waveEscaped;
         const clean = this.waveEscaped === 0;
+        if (clean) s.stats.clean++;
         const { chestMul, dust } = g.war.settleWave(clean, this.waveElites);
         const bonus = Math.round(waveChest(s.wave) * g.valueMul * chestMul * (total ? held / total : 1) * (clean ? 1.5 : 1));
         // a king that fell leaves a chest: in the save with the finished wave

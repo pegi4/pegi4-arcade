@@ -6,11 +6,13 @@ import { fmt } from '../util';
 import { Kingdom } from './Kingdom';
 import { LuckyWheel } from './LuckyWheel';
 import { NewSeason } from './NewSeason';
+import { GoalCard } from './Orders';
 import { RegionLine } from './Regions';
 import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
 import { SpireCard } from './Spire';
 import { StarShop } from './StarShop';
+import { Trophies } from './Trophies';
 import { SiegeBar, SiegeEnd } from './War';
 
 function useHud(store: HudStore): HudState {
@@ -182,25 +184,6 @@ const UPG_ICON: Record<HudUpgrade['id'], string> = {
   fishers: '🎣',
 };
 
-function GoalCard({ goal }: { goal: NonNullable<HudState['goal']> }) {
-  const frac = goal.need ? Math.min(1, goal.have / goal.need) : 0;
-  return (
-    <div className="goal" key={goal.id}>
-      <div className="goal-fill" style={{ transform: `scaleX(${frac})` }} />
-      <span className="goal-txt">🎯 {goal.text}</span>
-      {goal.need > 1 && (
-        <span className="goal-num">
-          {fmt(goal.have)}/{fmt(goal.need)}
-        </span>
-      )}
-      <span className="goal-rew">
-        <img src={iconUrl('gold', 32)} alt="" />
-        {fmt(goal.reward)}
-      </span>
-    </div>
-  );
-}
-
 const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrade; gold: number; onBuy: (id: HudUpgrade['id']) => void }) {
   const maxed = u.level >= u.max;
   const afford = gold >= u.cost;
@@ -243,44 +226,6 @@ const UpgradeCard = memo(function UpgradeCard({ u, gold, onBuy }: { u: HudUpgrad
     </button>
   );
 });
-
-function Trophies({ list, game }: { list: NonNullable<HudState['achievements']>; game: Game }) {
-  const done = list.filter((a) => a.done).length;
-  const sorted = [...list].sort((a, b) => Number(a.done) - Number(b.done) || b.have / b.goal - a.have / a.goal);
-  return (
-    <div className="modal-bg" data-ui onClick={() => game.openAchievements(false)}>
-      <div className="modal trophies" onClick={(e) => e.stopPropagation()}>
-        <h3>🏆 Achievements</h3>
-        <p className="shop-avail">
-          {done} / {list.length}
-        </p>
-        <p className="modal-foot">Yours forever once earned. “In one season” counts start over with each New Season.</p>
-        <div className="ach-list">
-          {sorted.map((a) => (
-            <div key={a.id} className={`ach ${a.done ? 'done' : ''}`}>
-              <span className="ach-ico">{a.icon}</span>
-              <span className="ach-body">
-                <b>{a.name}</b>
-                <small>{a.desc}</small>
-                {!a.done && (
-                  <span className="ach-bar">
-                    <span style={{ transform: `scaleX(${Math.min(1, a.have / a.goal)})` }} />
-                  </span>
-                )}
-              </span>
-              <span className="ach-rew">
-                {a.done ? '✅' : a.stars ? `+${a.stars}⭐` : `+${fmt(a.gold)}`}
-              </span>
-            </div>
-          ))}
-        </div>
-        <button className="btn" onClick={() => game.openAchievements(false)}>
-          Close
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function Advisor({ adv, game }: { adv: NonNullable<HudState['advisor']>; game: Game }) {
   const [q, setQ] = useState('');
@@ -391,7 +336,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             {s.carried}/{s.capacity}
           </span>
         </div>
-        {s.goal && !splash && <GoalCard goal={s.goal} />}
+        {s.goal && !splash && <GoalCard goal={s.goal} game={game} />}
         {s.stars > 0 && (
           <div className="stars-pill" title="Stars: permanent bonuses">
             <img src={iconUrl('star', 40)} alt="" />
@@ -452,7 +397,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       {s.spire && !splash && <SpireCard s={s.spire} />}
       {!splash && (
         <div className="side-btns">
-          <button className="icon-btn" data-ui onClick={() => game.openAchievements(true)} aria-label="Achievements">
+          <button className="icon-btn" data-ui onClick={() => game.trophies.show(true)} aria-label="Achievements">
             🏆<small>{s.achCount}</small>
           </button>
           <button className="icon-btn" data-ui onClick={() => game.openAdvisor(true)} aria-label="Advisor">
@@ -511,7 +456,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {prestige && !splash && !menu && <NewSeason p={prestige} game={game} />}
 
-      {trophies && !splash && !menu && <Trophies list={trophies} game={game} />}
+      {trophies && !splash && !menu && <Trophies t={trophies} game={game} />}
       {advisor && !splash && !menu && <Advisor adv={advisor} game={game} />}
       {kingdom && !splash && !menu && <Kingdom k={kingdom} game={game} />}
       {reveal && !splash && !menu && <ChestReveal key={reveal.seq} r={reveal} game={game} />}

@@ -11,6 +11,9 @@ import { type RegionNums, cleanAncientT, cleanRenown, cleanRenownPaid } from './
 import type { HudRegion } from './systems/renown';
 import { MEMORY, NORTH, STAR_K, type AtlasOwned, cleanAtlas } from './atlas';
 import { MAX_TIER, MAX_VOW, VOWS, VOW_IDS, type VowId } from './vows';
+import { type OrdersMeta, cleanOrders, defaultOrders } from './orders';
+import type { HudGoal } from './systems/orders';
+import type { HudTrophies } from './systems/trophies';
 import type { AtlasView } from './systems/atlas';
 import type { HudPrestige } from './systems/season';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
@@ -20,6 +23,8 @@ export const STAT_KEYS = [
   'felled', 'kills', 'earned', 'bricks', 'bosses', 'gems', 'dragons', 'spins', 'crits', 'frenzies', 'golden', 'treasures', 'bars', 'runes', 'pearls', 'fish', 'jackpots',
   // The Long Reign
   'sold', 'soldRunes', 'soldBars', 'soldPearls', 'soldFish', 'elites', 'waves', 'calls', 'sieges', 'ancients', 'chests', 'spireItems', 'offlineEarned',
+  // Orders: nodes the player felled, waves nobody escaped from
+  'nodes', 'clean',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -81,7 +86,7 @@ export interface SaveData {
   /** Jeweler piles (crystals waiting / gems ready). */
   jewelIn: number;
   jewelOut: number;
-  /** Index into the goal chain. */
+  /** Index into the goal chain (anything past its end: all done). */
   goal: number;
   /** Epoch ms of the last save, for offline earnings. */
   lastSeen: number;
@@ -152,6 +157,7 @@ export interface Meta {
   finaleTier: number;
   /** Most vow points a season was cleared with. */
   vowBest: number;
+  orders: OrdersMeta;
 }
 
 export function reducedMotion(): boolean {
@@ -172,7 +178,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0 };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -261,6 +267,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   ancientT: cleanAncientT,
   spire: cleanSpire,
   atlas: cleanAtlas,
+  orders: cleanOrders,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -469,14 +476,6 @@ export interface HudWall {
   hit: boolean;
 }
 
-export interface HudGoal {
-  id: number;
-  text: string;
-  have: number;
-  need: number;
-  reward: number;
-}
-
 export interface HudState {
   gold: number;
   wood: number;
@@ -517,8 +516,8 @@ export interface HudState {
   wheel: HudWheel | null;
   /** Dragon HP while one is in the sky (elder = the New Season finale). */
   dragon: HudDragon | null;
-  /** Achievements list while the trophy room is open. */
-  achievements: HudAchievement[] | null;
+  /** Achievements while the trophy room is open. */
+  achievements: HudTrophies | null;
   achCount: number;
   /** Advisor panel: local tips + Claude chat. */
   advisor: HudAdvisor | null;
@@ -564,18 +563,6 @@ export interface HudToast {
   text: string;
   /** How many identical messages it stands for. */
   n: number;
-}
-
-export interface HudAchievement {
-  id: string;
-  name: string;
-  desc: string;
-  icon: string;
-  have: number;
-  goal: number;
-  done: boolean;
-  gold: number;
-  stars: number;
 }
 
 export interface HudAdvisor {
