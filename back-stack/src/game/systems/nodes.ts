@@ -78,6 +78,8 @@ export interface ResNode {
   ancient: { hp: number; size: number; radius: number } | null;
   /** Seconds since it turned golden (it fades back after a while). */
   goldenAge: number;
+  /** Something else stands here: never shown. */
+  blocked: boolean;
 }
 
 const KINDS: NodeKind[] = ['round', 'roundBig', 'pine', 'pineBig', 'rock', 'crystal', 'ore', 'obsidian', 'clam', 'fishspot'];
@@ -217,14 +219,19 @@ export class Nodes {
       claimedBy: -1,
       radius: kind === 'fishspot' ? 0.5 : kind === 'clam' ? 0.6 : crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: kind === 'clam' ? 1 : crystal ? 2 : isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: false, ancient: null,
+      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: false, ancient: null, blocked: false,
     };
+  }
+
+  /** Nodes in this circle never appear (the seeded layout itself stays as it is). */
+  blockArea(x: number, z: number, r: number): void {
+    for (const n of this.list) if ((n.x - x) ** 2 + (n.z - z) ** 2 < r * r) n.blocked = true;
   }
 
   /** Reveal all nodes of a zone, optionally with a staggered pop-in. */
   revealZone(zone: ZoneId, animate: boolean, ox = 0, oz = 0): void {
     for (const n of this.list) {
-      if (n.zone !== zone || n.state !== 'hidden') continue;
+      if (n.zone !== zone || n.state !== 'hidden' || n.blocked) continue;
       if (animate) {
         n.state = 'growing';
         n.t = 0;

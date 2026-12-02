@@ -295,6 +295,37 @@ export class Sfx {
     lfo.stop(t + 1.6);
   }
 
+  /** An item lands in the Spire: a bell that climbs as the stage fills up (k 0..1). */
+  spireItem(k: number): void {
+    if (!this.ok('spire', 0.035)) return;
+    const scale = [0, 2, 4, 7, 9];
+    const st = Math.round(Math.max(0, Math.min(1, k)) * 14) + ((Math.random() * 2) | 0);
+    const f = 294 * Math.pow(2, (scale[st % 5] + 12 * Math.floor(st / 5)) / 12);
+    this.tone(f, 0.16, 'triangle', 0.16);
+    this.tone(f * 2.76, 0.09, 'sine', 0.045);
+    this.tone(120, 0.05, 'sine', 0.16, 70);
+  }
+
+  /** The finished segment winds up … */
+  spireRise(): void {
+    if (!this.ok('spireRise', 0.4)) return;
+    this.tone(110, 1.0, 'sawtooth', 0.07, 660, 0, 0.3);
+    this.tone(165, 1.0, 'triangle', 0.1, 990, 0, 0.3);
+    this.noise(1.0, 0.1, 'bandpass', 500, 1.5, 0, 5000);
+    for (let i = 0; i < 12; i++) this.tone(523 * Math.pow(2, i / 6), 0.1, 'sine', 0.05, undefined, 0.1 + i * 0.07);
+  }
+
+  /** … and slams down: thump, gong and a chord (richer for a blueprint). */
+  spireSlam(big: boolean): void {
+    if (!this.ok('spireSlam', 0.3)) return;
+    this.tone(64, 0.7, 'sine', 0.75, 28);
+    this.noise(0.3, 0.45, 'lowpass', 1400, 1, 0, 180);
+    for (const [f, v] of [[196, 0.13], [293, 0.08], [417, 0.06], [588, 0.05], [811, 0.03]] as const) this.tone(f, 2.2, 'sine', v, f * 0.995, 0.01);
+    const chord = big ? [523, 659, 784, 1047, 1319, 1568] : [523, 659, 784, 1047];
+    chord.forEach((f, i) => this.tone(f, 0.7, 'triangle', 0.13, undefined, 0.16 + i * 0.07));
+    this.noise(0.9, 0.06, 'highpass', 6500, 0.6, 0.2);
+  }
+
   tick(): void {
     if (!this.ok('tick', 0.5)) return;
     this.tone(1100, 0.05, 'square', 0.05);

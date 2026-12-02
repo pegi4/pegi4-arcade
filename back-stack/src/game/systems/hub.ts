@@ -7,6 +7,7 @@ import { fmt } from '../util';
 import type { RelicsView } from './relics';
 import type { RenownView } from './renown';
 import type { WarView } from './siege';
+import type { SpireView } from './spire';
 import type { Game } from '../Game';
 
 export interface HubRow {
@@ -19,6 +20,7 @@ export interface KingdomViews {
   relics: RelicsView;
   regions: RenownView;
   war: WarView;
+  spire: SpireView;
   records: { records: HubRow[]; life: HubRow[] };
 }
 export type KingdomTab = keyof KingdomViews;
@@ -57,6 +59,13 @@ const TABS: { [K in KingdomTab]: TabDef<K> } = {
     label: 'War',
     open: (g) => g.siege.unlocked,
     view: (g) => g.siege.view(),
+  },
+  spire: {
+    id: 'spire',
+    icon: '🗼',
+    label: 'Spire',
+    open: (g) => g.spire.founded,
+    view: (g) => g.spire.view(),
   },
   records: {
     id: 'records',
@@ -117,6 +126,8 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('🌋', 'Elder Dragons slain', s.meta.elders),
     row('✨', 'Golden nodes', lifetime(s, 'golden')),
     row('🌟', 'Ancients felled', lifetime(s, 'ancients')),
+    row('🗼', 'Great Spire stages', Math.max(0, s.meta.spire.stage)),
+    row('🧱', 'Goods built into the Spire', lifetime(s, 'spireItems')),
     row('🗝️', 'Chests opened', lifetime(s, 'chests')),
     row('💥', 'Critical hits', lifetime(s, 'crits')),
   ].filter((r) => r.value !== '0');

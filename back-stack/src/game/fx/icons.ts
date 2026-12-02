@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'chest' | 'horn' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'chest' | 'horn' | 'spire' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -297,6 +297,27 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.fillStyle = '#ffd23f';
       ctx.beginPath();
       ctx.roundRect(-s * 0.1, -s * 0.14, s * 0.2, s * 0.22, s * 0.05);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'spire': {
+      const drum = (y: number, w: number, h: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, y, w, h, s * 0.04);
+        ctx.fill();
+        ctx.stroke();
+      };
+      drum(s * 0.24, s * 0.74, s * 0.2, '#b3bcc6');
+      drum(s * 0.02, s * 0.54, s * 0.22, '#e8b877');
+      drum(-s * 0.18, s * 0.42, s * 0.2, '#e85ae0');
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.5);
+      ctx.lineTo(s * 0.2, -s * 0.18);
+      ctx.lineTo(-s * 0.2, -s * 0.18);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
       break;

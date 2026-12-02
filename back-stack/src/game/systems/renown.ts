@@ -61,7 +61,7 @@ interface Region {
 
 /** Ground a sleeping spot keeps clear of pads, buildings and portals. */
 const CLEAR = 4;
-const HOUSES = [BUILDINGS.sawmill, BUILDINGS.market, BUILDINGS.hut, BUILDINGS.upgrade, BUILDINGS.mason, BUILDINGS.statue, BUILDINGS.jeweler, BUILDINGS.smelter, BUILDINGS.runeforge];
+const HOUSES = [BUILDINGS.sawmill, BUILDINGS.market, BUILDINGS.hut, BUILDINGS.upgrade, BUILDINGS.mason, BUILDINGS.statue, BUILDINGS.jeweler, BUILDINGS.smelter, BUILDINGS.runeforge, BUILDINGS.spire];
 const GLOW = 0x7af0ff;
 const SPARK = [0x7af0ff, 0xffffff, 0xb6ffe8];
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
@@ -84,7 +84,7 @@ export class Renown {
 
   constructor(private g: Game) {
     const count: Partial<Record<RegionId, number>> = {};
-    for (const n of g.nodes.list) if (isRegion(n.zone)) count[n.zone] = (count[n.zone] ?? 0) + 1;
+    for (const n of g.nodes.list) if (isRegion(n.zone) && !n.blocked) count[n.zone] = (count[n.zone] ?? 0) + 1;
     for (const id of REGION_IDS) {
       const r: Region = { id, def: REGIONS[id], name: ZONE_BY_ID[id].name, rank: 0, nextXp: 0, share: 1 / (TREE.respawn * (count[id] ?? 1)), node: this.pickSpot(id) };
       this.list.push(r);
@@ -212,7 +212,7 @@ export class Renown {
     let best: ResNode | null = null;
     let bs = Infinity;
     for (const n of this.g.nodes.list) {
-      if (n.zone !== id) continue;
+      if (n.zone !== id || n.blocked) continue;
       const kind = REGIONS[id].kinds.indexOf(n.kind);
       if (kind < 0) continue;
       // how far it hides the ground behind it (the camera looks along -x -z)

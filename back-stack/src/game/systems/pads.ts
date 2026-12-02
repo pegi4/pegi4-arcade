@@ -5,7 +5,7 @@ import { padRingGeometry } from '../world/meshes';
 import { clamp, damp, easeOutBack } from '../util';
 import { CAMERA_YAW } from '../config';
 
-export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'relics' | 'horn' | 'facIn' | 'facOut';
+export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'relics' | 'horn' | 'facIn' | 'facOut' | 'spire';
 
 export interface PadLine {
   icon: IconKind;
@@ -107,7 +107,9 @@ export class Pad {
     const font = (px: number) => `800 ${px}px "Baloo 2", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
     // title on top (outside pad area)
     if (title) {
-      ctx.font = font(44);
+      let px = 44;
+      ctx.font = font(px);
+      while (px > 28 && ctx.measureText(title).width > W - 12) ctx.font = font((px -= 2));
       ctx.lineWidth = 10;
       ctx.strokeStyle = 'rgba(30,50,25,0.85)';
       ctx.strokeText(title, W / 2, 36);

@@ -2386,3 +2386,221 @@ button.chest.ready .chest-ico {
   color: #a35a00;
   font-weight: 800;
 }
+
+/* ---- The Long Reign: the Great Spire ---------------------------------------- */
+.spire-card {
+  --spire: #ffc93c;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 50px);
+  transform: translateX(-50%);
+  width: min(300px, calc(100vw - 32px));
+  padding: 6px 10px 5px;
+  border-radius: 16px;
+  background: rgba(34, 28, 52, 0.72);
+  box-shadow: inset 0 0 0 2px var(--spire), 0 0 18px -4px var(--spire);
+  color: #fff;
+  pointer-events: none;
+  animation: spireIn 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.spire-card.done {
+  animation: spireDone 1.15s ease-in forwards;
+}
+@keyframes spireDone {
+  70% {
+    transform: translateX(-50%) scale(1.04);
+  }
+  100% {
+    transform: translateX(-50%) scale(1.1);
+    box-shadow: inset 0 0 0 3px #fff, 0 0 40px 2px var(--spire);
+  }
+}
+@keyframes spireIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.92);
+  }
+}
+.spire-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 15px;
+  line-height: 1.1;
+}
+.spire-n {
+  min-width: 30px;
+  padding: 2px 8px 0;
+  border-radius: 10px;
+  background: var(--spire);
+  color: #2a1f3a;
+  font-weight: 800;
+  text-align: center;
+}
+.spire-card p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  color: #ffe9b0;
+}
+.spire-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.spire-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.spire-bar img {
+  width: 20px;
+  height: 20px;
+}
+.spire-track {
+  position: relative;
+  flex: 1;
+  height: 17px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.spire-track > div {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transition: transform 0.15s linear;
+}
+.spire-carry {
+  background: rgba(255, 255, 255, 0.28);
+}
+.spire-fill {
+  background: linear-gradient(#ffe07a, #f2a91f);
+}
+.spire-bar.done .spire-fill {
+  background: linear-gradient(#8ee88a, #46b354);
+}
+.spire-track > span {
+  position: relative;
+}
+.spire-top {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.spire-big {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 4px 3px;
+  border-radius: 12px;
+  background: linear-gradient(#fff7da, #ffeec0);
+  line-height: 1.1;
+  text-align: center;
+}
+.spire-big small {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8a6a20;
+}
+.spire-big b {
+  font-size: 21px;
+  color: #a35a00;
+}
+.spire-stage {
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: #3a3152;
+  color: #fff;
+}
+.spire-stage-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-size: 16px;
+  font-weight: 800;
+}
+.spire-closed {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffe9b0;
+}
+.spire-next {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.spire-next span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px 2px;
+  border-radius: 10px;
+  background: #f2f6f1;
+  font-size: 18px;
+  line-height: 1.1;
+}
+.spire-next small {
+  font-size: 12px;
+  font-weight: 700;
+  color: #587052;
+}
+.spire-chest {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.spire-bps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.spire-bp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 4px;
+  border-radius: 10px;
+  background: #f2f6f1;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  color: #5c6b58;
+}
+.spire-bp-at {
+  flex: none;
+  width: 30px;
+  font-weight: 800;
+  font-size: 15px;
+  text-align: center;
+  color: #7d8b78;
+}
+.spire-bp-ico {
+  font-size: 17px;
+}
+.spire-bp.done {
+  background: #e3f6dd;
+  color: #2f6f3a;
+}
+.spire-bp.done .spire-bp-at {
+  color: #2f8a3e;
+}
+.spire-bp.next {
+  background: #fff3cc;
+  box-shadow: inset 0 0 0 2px #ffc93c;
+  color: #6b4a00;
+}
+.spire-bp.next .spire-bp-at {
+  color: #a35a00;
+}

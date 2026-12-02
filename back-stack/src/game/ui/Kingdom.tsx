@@ -4,6 +4,7 @@ import type { Game } from '../Game';
 import type { HubRow, HudKingdom, KingdomTab, KingdomViews } from '../systems/hub';
 import { RegionsPanel } from './Regions';
 import { RelicsPanel } from './Relics';
+import { SpirePanel } from './Spire';
 import { WarPanel } from './War';
 
 type Panel<K extends KingdomTab> = FC<{ view: KingdomViews[K]; game: Game }>;
@@ -33,7 +34,7 @@ const Records: Panel<'records'> = ({ view }) => (
   </>
 );
 
-const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, regions: RegionsPanel, war: WarPanel, records: Records };
+const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, regions: RegionsPanel, war: WarPanel, spire: SpirePanel, records: Records };
 
 export function Kingdom({ k, game }: { k: HudKingdom; game: Game }) {
   // the game is paused behind the window, so it refreshes itself

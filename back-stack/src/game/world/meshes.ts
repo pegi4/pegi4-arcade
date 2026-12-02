@@ -78,6 +78,38 @@ export const occludeUniforms = {
   uCam: { value: new THREE.Vector3() },
 };
 
+/** Makes a lit material dissolve between the camera and the player (and adds the varying vOccWp: world position). */
+export function addOcclusion(sh: THREE.WebGLProgramParametersWithUniforms): void {
+  sh.uniforms.uPlayer = occludeUniforms.uPlayer;
+  sh.uniforms.uCam = occludeUniforms.uCam;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vOccWp;')
+    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_INSTANCING\nvOccWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvOccWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uPlayer;\nuniform vec3 uCam;\nvarying vec3 vOccWp;')
+    .replace(
+      '#include <clipping_planes_fragment>',
+      `#include <clipping_planes_fragment>
+      {
+        vec3 seg = uCam - uPlayer;
+        float segL = length(seg);
+        vec3 dir = seg / segL;
+        float t = dot(vOccWp - uPlayer, dir);
+        if (t > 0.6 && t < segL) {
+          float d = length(vOccWp - (uPlayer + dir * t));
+          float r = 1.5 + t * 0.06;
+          if (d < r) {
+            // screen-door dissolve so it stays cheap & sort-free
+            vec2 g = floor(gl_FragCoord.xy);
+            float dither = fract(dot(g, vec2(0.5, 0.25)) + fract(g.y * 0.5) * 0.5);
+            float k = smoothstep(r, r * 0.55, d) * 0.8;
+            if (dither < k) discard;
+          }
+        }
+      }`,
+    );
+}
+
 function makeLambert(opts: THREE.MeshLambertMaterialParameters = {}) {
   return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...opts });
 }
@@ -88,11 +120,9 @@ export const MAT = {
     const m = makeLambert();
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uWind = windUniform;
-      sh.uniforms.uPlayer = occludeUniforms.uPlayer;
-      sh.uniforms.uCam = occludeUniforms.uCam;
+      addOcclusion(sh);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uWind;\nvarying vec3 vOccWp;')
-        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_INSTANCING\nvOccWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvOccWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif')
+        .replace('#include <common>', '#include <common>\nuniform float uWind;')
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
@@ -105,29 +135,6 @@ export const MAT = {
           float ph = uWind * 1.7 + wp.x * 0.37 + wp.y * 0.23;
           transformed.x += sin(ph) * 0.045 * sway;
           transformed.z += cos(ph * 0.8 + 1.3) * 0.035 * sway;`,
-        );
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uPlayer;\nuniform vec3 uCam;\nvarying vec3 vOccWp;')
-        .replace(
-          '#include <clipping_planes_fragment>',
-          `#include <clipping_planes_fragment>
-          {
-            vec3 seg = uCam - uPlayer;
-            float segL = length(seg);
-            vec3 dir = seg / segL;
-            float t = dot(vOccWp - uPlayer, dir);
-            if (t > 0.6 && t < segL) {
-              float d = length(vOccWp - (uPlayer + dir * t));
-              float r = 1.5 + t * 0.06;
-              if (d < r) {
-                // screen-door dissolve so it stays cheap & sort-free
-                vec2 g = floor(gl_FragCoord.xy);
-                float dither = fract(dot(g, vec2(0.5, 0.25)) + fract(g.y * 0.5) * 0.5);
-                float k = smoothstep(r, r * 0.55, d) * 0.8;
-                if (dither < k) discard;
-              }
-            }
-          }`,
         );
     };
     m.customProgramCacheKey = () => 'canopy-sway';

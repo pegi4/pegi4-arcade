@@ -156,7 +156,17 @@ export const BUILDINGS = {
   relics: { x: -3.9, z: -0.6 },
   /** War Horn: sieges and the War Forge. */
   horn: { x: 3.9, z: -0.6 },
+  /** The Great Spire in Pine Ridge: up-screen of most of the region, so it is seen from all over it. */
+  spire: { x: -9, z: 17.7 },
+  spirePad: { x: -5.4, z: 18.7 },
 };
+
+/** Ground the Great Spire clears: nodes in here never show up (x, z, r). */
+export const SPIRE_CLEAR: ReadonlyArray<readonly [number, number, number]> = [
+  [BUILDINGS.spire.x, BUILDINGS.spire.z, 3.1],
+  [BUILDINGS.spirePad.x, BUILDINGS.spirePad.z, 2.2],
+];
+export const SPIRE_COLLIDER: [number, number, number] = [BUILDINGS.spire.x, BUILDINGS.spire.z, 2.1];
 
 /** Colliders that only exist once their building has been built. */
 export const MASON_COLLIDERS: Array<[number, number, number]> = [

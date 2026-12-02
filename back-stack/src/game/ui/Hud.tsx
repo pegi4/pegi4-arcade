@@ -8,6 +8,7 @@ import { LuckyWheel } from './LuckyWheel';
 import { RegionLine } from './Regions';
 import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
+import { SpireCard } from './Spire';
 import { SiegeBar, SiegeEnd } from './War';
 
 function useHud(store: HudStore): HudState {
@@ -492,6 +493,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {/* before every dialog, so none is covered by it */}
       {s.siege && !splash && <SiegeBar s={s.siege} />}
+      {s.spire && !splash && <SpireCard s={s.spire} />}
       {!splash && (
         <div className="side-btns">
           <button className="icon-btn" data-ui onClick={() => game.openAchievements(true)} aria-label="Achievements">

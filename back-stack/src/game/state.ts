@@ -5,6 +5,8 @@ import type { HudReveal } from './systems/relics';
 import type { HudSiege, HudSiegeEnd } from './systems/siege';
 import { PITY_EPIC, PITY_LEGENDARY, cleanRelics, cleanWorn, trimWorn } from './relics';
 import { CALL, SCALE_FROM, type SiegeMeta, cleanSiege, defaultSiege } from './war';
+import { type SpireMeta, cleanSpire, defaultSpire } from './spire';
+import type { HudSpire } from './systems/spire';
 import { type RegionNums, cleanAncientT, cleanRenown, cleanRenownPaid } from './renown';
 import type { HudRegion } from './systems/renown';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
@@ -127,6 +129,8 @@ export interface Meta {
   renown: RegionNums;
   renownPaid: RegionNums;
   ancientT: RegionNums;
+  /** The Great Spire. */
+  spire: SpireMeta;
 }
 
 export function reducedMotion(): boolean {
@@ -147,7 +151,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {} };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -232,6 +236,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   renown: cleanRenown,
   renownPaid: cleanRenownPaid,
   ancientT: cleanAncientT,
+  spire: cleanSpire,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -491,6 +496,8 @@ export interface HudState {
   rush: number;
   /** Renown of the region you stand in (null until the system opens). */
   region: HudRegion | null;
+  /** The Great Spire's running stage, while you stand near it. */
+  spire: HudSpire | null;
   /** Siege in progress. */
   siege: HudSiege | null;
   /** How the last siege ended (its reward is already in the save). */
@@ -567,6 +574,7 @@ export class HudStore {
     call: 0,
     rush: 0,
     region: null,
+    spire: null,
     siege: null,
     siegeEnd: null,
   };

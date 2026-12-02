@@ -56,12 +56,13 @@ import { Combat, type Enemy } from './systems/combat';
 import { WALL_REPAIR, Walls } from './systems/walls';
 import { Dragon } from './systems/dragon';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
-import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
+import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { HudStore, STAT_KEYS, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
 import { Feel, type Tier } from './systems/feel';
 import { Hub, unopened } from './systems/hub';
 import { Relics } from './systems/relics';
 import { Renown } from './systems/renown';
+import { Spire } from './systems/spire';
 import { War } from './systems/war';
 import { Siege } from './systems/siege';
 import { Crates } from './fx/crates';
@@ -125,6 +126,7 @@ export class Game {
   hub: Hub;
   relics: Relics;
   renown: Renown;
+  spire: Spire;
   war: War;
   siege: Siege;
   crates: Crates;
@@ -235,8 +237,9 @@ export class Game {
     this.overlay = new Overlay(container);
     this.world = new World(this.scene);
     this.nodes = new Nodes(this.scene);
+    for (const c of SPIRE_CLEAR) this.nodes.blockArea(...c);
     this.nodes.onFelled = (n) => this.onFelled(n);
-    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n);
+    this.nodes.respawnMul = (n) => this.relics.regrow(n) * this.renown.regrow(n) * this.spire.regrow;
     this.nodes.goldenMul = (n) => this.relics.goldenOften() * this.renown.golden(n);
     this.crates = new Crates(this.scene);
     this.player = new Player(this.scene);
@@ -251,6 +254,7 @@ export class Game {
     this.hub = new Hub(this);
     this.relics = new Relics(this);
     this.renown = new Renown(this);
+    this.spire = new Spire(this);
     this.war = new War(this);
     this.siege = new Siege(this);
     this.feel.applySettings();
@@ -346,6 +350,7 @@ export class Game {
       po.setLabel(f.label, [], f.output as IconKind);
       po.hide(false);
     }
+    add(new Pad('spire', 'spire', B.spirePad.x, B.spirePad.z, 2.6, 0xffd23f, true)).hide(false);
     // fun corner by the campfire: always there
     add(new Pad('wheel', 'wheel', B.wheel.x, B.wheel.z, 2.0, 0xff7ab6)).setLabel('Lucky Wheel', [], 'wheel');
     add(new Pad('starShop', 'starShop', B.starShop.x, B.starShop.z, 2.0, 0x6ec6ff)).setLabel('Star Shop', [], 'star');
@@ -368,6 +373,8 @@ export class Game {
       if (st && !st.done && (!u.requires || s.unlocks[u.requires]?.done) && Object.values(this.unlockRemaining(u)).every((v) => v <= 0)) this.completeUnlock(u, false);
     }
     this.refreshUnlockPads(false);
+    this.spire.settle();
+    this.spire.refresh(false);
     // workers
     s.workers.forEach((k, i) => {
       const w = this.workers.hire(WORKER_KINDS.includes(k) ? k : 'lumberjack', false);
@@ -417,18 +424,22 @@ export class Game {
 
   applyUpgrades(): void {
     const u = this.save.upgrades;
-    this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0) + (u.truck ? 40 : 0) + this.relics.capacity();
+    this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0) + (u.truck ? 40 : 0) + this.relics.capacity() + this.spire.capacity;
     this.caps = buildingCaps(u);
     for (const w of this.workers.list) w.carrier.capacity = Worker.baseCapacity(w.kind) + this.crewCap;
   }
 
   /** Sale price multiplier: Better Prices upgrade x prestige stars. */
   get valueMul(): number {
-    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar) * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel) * this.relics.priceMul;
+    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar) * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel) * this.relics.priceMul * this.spire.price;
   }
   /** What the market pays for one item right now. */
   priceOf(t: CarryType): number {
     return ITEM_VALUE[t] * this.valueMul * this.relics.goods(t) * this.renown.price(t);
+  }
+  /** A pad that always exists. */
+  padOf(id: 'spire'): Pad {
+    return this.padById.get(id)!;
   }
   get maxHp(): number {
     return PLAYER.maxHp + this.relics.maxHp() + this.war.armor();
@@ -441,7 +452,7 @@ export class Game {
     return (1 + this.save.upgrades.crew * 0.08) * this.relics.helpers();
   }
   get crewCap(): number {
-    return this.save.upgrades.crew;
+    return this.save.upgrades.crew + this.spire.helperCap;
   }
   get crewPower(): number {
     return 1 + this.save.upgrades.crew * 0.15;
@@ -588,6 +599,7 @@ export class Game {
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack, ...w.carrier.inFlight]),
       walls: Object.fromEntries(Object.entries(s.walls).map(([id, hp]) => [id, Math.min(this.walls.maxHp(), hp + (this.repairIncoming.get(id) ?? 0))])),
       dropped: dropped.slice(0, 300),
+      meta: { ...s.meta, spire: this.spire.snapshot() },
       // never move backwards (a rewound clock can't re-earn the same hours)
       lastSeen: Math.max(s.lastSeen, Date.now()),
       waveTimer: this.siege.active ? Math.max(s.waveTimer, SIEGE.after) : this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
@@ -666,6 +678,8 @@ export class Game {
       bestWave: Math.max(s.meta.bestWave, s.wave),
       perks: { ...s.meta.perks },
       life: { ...s.meta.life },
+      // goods still flying to the Spire arrive in the new season
+      spire: this.spire.snapshot(),
     };
     // the season's counters live on in the all-time totals
     for (const k of STAT_KEYS) next.meta.life[k] = (next.meta.life[k] ?? 0) + s.stats[k];
@@ -1240,6 +1254,7 @@ export class Game {
       // regions and buildings are milestones; towers and walls just pop
       this.react(u.kind === 'tower' || u.kind === 'wall' ? 3 : 4, u.kind === 'monument' ? 'monument' : 'unlock', this.tmp.set(u.x, 0, u.z));
       this.refreshUnlockPads(true);
+      this.spire.refresh(true);
       this.persist();
     }
   }
@@ -1480,6 +1495,7 @@ export class Game {
     this.walls.update(dt, fr);
     this.nodes.update(dt);
     this.renown.update(dt);
+    this.spire.update(dt);
     this.world.update(dt, this.time);
 
     // pickups: player auto-collects nearby items & coins
@@ -1884,7 +1900,7 @@ export class Game {
 
   /** Back-to-back sales build a combo that pays bonus gold on the spot. */
   private saleCombo(t: CarryType, priceFactor = 1): void {
-    this.comboN = this.time - this.lastSaleT < 0.9 + this.relics.v('longCombo') ? this.comboN + 1 : 1;
+    this.comboN = this.time - this.lastSaleT < 0.9 + this.relics.v('longCombo') + this.spire.combo ? this.comboN + 1 : 1;
     this.lastSaleT = this.time;
     this.record('combo', this.comboN);
     const level = Math.floor(this.comboN / 8);
@@ -1986,12 +2002,15 @@ export class Game {
         onWheel = pad.stay > 0.35;
         continue;
       }
+      // so does the Spire: running past it never spends a rune
+      if (pad.kind === 'spire' && p.speed01 > 0.4) pad.stay = 0;
       // repair pads need a deliberate stop, so just walking through a gate doesn't spend items
-      if (pad.stay < (pad.kind === 'repair' ? 0.5 : 0.18)) continue;
+      if (pad.stay < (pad.kind === 'repair' ? 0.5 : pad.kind === 'spire' ? 0.3 : 0.18)) continue;
       pad.acc += dt;
       const interval = Math.max(0.03, 0.11 - pad.stay * 0.025);
+      const most = pad.kind === 'spire' ? this.spire.ticks : 4;
       let n = 0;
-      while (pad.acc >= interval && n < 4) {
+      while (pad.acc >= interval && n < most) {
         pad.acc -= interval;
         n++;
         if (!this.transfer(pad)) {
@@ -2281,6 +2300,7 @@ export class Game {
         hp.setLabel('War Horn', [{ icon: 'horn', text: this.siege.active ? 'SIEGE!' : `Rank ${this.siege.maxRank}`, done: this.siege.active }]);
       }
     }
+    this.spire.relabel();
     if (this.world.mason) {
       this.padById.get('masonIn')!.setLabel('Stonemason', [{ icon: 'stone', text: `${s.masonIn + this.masonInIncoming}/${this.caps.masonIn}` }]);
       this.padById.get('masonOut')!.setLabel('Bricks', [{ icon: 'brick', text: `${s.masonOut}` }]);
@@ -2375,6 +2395,8 @@ export class Game {
         this.takeGemFromJeweler(c);
         return true;
       }
+      case 'spire':
+        return this.spire.transfer();
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
           // stock is full: a trader buys the rest on the spot at 70% (Merchant's Seal: more)
@@ -2501,14 +2523,14 @@ export class Game {
     );
     this.focus.lerp(look, damp(5.5, dt));
     const stackH = p.carrier.totalHeight();
-    const want = this.baseDist + Math.min(10, Math.max(0, stackH - 2) * 0.55);
+    const want = this.baseDist + Math.max(Math.min(10, Math.max(0, stackH - 2) * 0.55), this.spire.pull);
     this.camDist += (want - this.camDist) * damp(2.5, dt);
     const pitch = (52 * Math.PI) / 180;
     const d = this.camDist;
     const ox = Math.sin(CAMERA_YAW) * Math.cos(pitch) * d;
     const oy = Math.sin(pitch) * d;
     const oz = Math.cos(CAMERA_YAW) * Math.cos(pitch) * d;
-    this.look.set(this.focus.x, 0.8 + Math.min(2.5, stackH * 0.15), this.focus.z);
+    this.look.set(this.focus.x, 0.8 + Math.max(Math.min(2.5, stackH * 0.15), this.spire.lift), this.focus.z);
     this.camera.position.set(this.focus.x + ox, oy, this.focus.z + oz);
     // trauma-based shake
     if (this.trauma > 0) {
@@ -2602,6 +2624,8 @@ export class Game {
         }
       }
     }
+    const spire = this.spire.hint();
+    if (spire) return spire;
     const bricks = c.countOf('brick');
     const statueWantsBricks = s.unlocks.mason?.done && !s.unlocks.monument?.done && (this.unlockRemaining(UNLOCK_BY_ID.monument).brick ?? 0) > 0;
     if (!statueWantsBricks && (bricks >= 6 || (bricks > 0 && c.full))) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: `Sell bricks at the Market (${fmt(Math.round(this.priceOf('brick')))} gold each!)` };
@@ -2745,6 +2769,7 @@ export class Game {
       rush: s.rush,
       region: this.renown.hud(),
       siege: this.siege.hud(),
+      spire: this.spire.hud(),
     };
     this.record('stack', c.count);
     if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
@@ -2825,6 +2850,8 @@ export class Game {
     },
     /** Set a region's renown rank (its chests are paid as usual). */
     renown: (id: RegionId, rank: number) => this.renown.debugRank(id, rank),
+    /** Put the Great Spire at a stage (founds it). */
+    spire: (n: number) => this.spire.debugStage(n),
     /** The Ancient is due now. */
     ancient: (id: RegionId, secs = 0) => (this.save.meta.ancientT[id] = secs),
     dust: (n: number) => (this.save.meta.dust = Math.max(0, this.save.meta.dust + n)),

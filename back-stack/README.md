@@ -59,6 +59,7 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
   - **Endless scaling:** past wave 20 (or the wave an older save was on) raiders keep getting stronger.
   - **Sieges:** stand on the War Horn (two arrow towers, the North Wall and wave 10), pick a rank, and break five waves and a Warlord within 8 minutes and 3 knockouts. Nothing is stolen and losing is free. Sieges pay marks, dust and chests.
   - **War Forge:** marks buy permanent damage, HP, armour, tower damage and ammo savings.
+- **The Great Spire (Pine Ridge, 🏰 Kingdom, Spire tab):** once the Jeweler has been built, carry goods to the pad by the foundation to raise an endless tower that no New Season resets. Five kinds of stage repeat (Timber, Gem, Gilded, Rune, Tide), each 4% dearer than the last. Every stage adds +2% to all sale prices for good, every 5th pays an Iron chest, and blueprints at 5, 10, 15, 20, 25, 30, 40, 50, 75 and 100 give back capacity, a faster pad, longer combos, stronger helpers, a Golden Hour, self-mending walls and finally the Golden Beacon (x1.25 prices). Stages past 100 orbit the tower.
 
 Progress auto-saves to `localStorage`.
 
