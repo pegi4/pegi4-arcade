@@ -66,7 +66,7 @@ function Login({ s, online }: { s: OnlineState; online: Online }) {
         {fresh ? (
           <p className="on-warn">⚠️ Write the password down. Without an email there is no way to get it back if you forget it.</p>
         ) : (
-          s.who === 'guest' && <p className="on-warn">Your guest entry on the leaderboard is replaced by the account's.</p>
+          s.who === 'guest' && <p className="on-warn">Your guest entry moves to the account; one that already has a nickname keeps its own.</p>
         )}
         <button className="btn primary small" disabled={s.busy || !user || !pass}>
           {s.busy ? '…' : fresh ? 'Create account' : 'Sign in'}

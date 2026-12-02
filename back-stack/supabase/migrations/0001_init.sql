@@ -26,6 +26,8 @@ create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   nickname extensions.citext not null unique,
   created_at timestamptz not null default now(),
+  -- cheaters: kept off the leaderboards without them noticing
+  hidden boolean not null default false,
   -- 3-16 letters, digits and single separators, with a letter in it somewhere
   constraint nickname_form check (
     char_length(nickname::text) between 3 and 16
@@ -66,22 +68,26 @@ create index submit_log_idx on public.submit_log (user_id, action, at);
 
 -- Boards that exist, and what is plausible on them: at most `hard_max`, and at
 -- most `base` + `per_hour` for every hour since the account was created.
--- `base` leaves room for players who were far along before they joined.
+-- `base` leaves room for players who were far along before they joined, for
+-- guests (made in seconds, by any script) less of it: `guest_base`. A score past
+-- that is held, and sent again by the game until the account is old enough.
 create table private.boards (
   game text not null,
   board text not null,
   base numeric not null,
+  guest_base numeric not null,
   per_hour numeric not null,
   hard_max numeric not null,
   primary key (game, board)
 );
-insert into private.boards (game, board, base, per_hour, hard_max) values
-  ('back-stack', 'lifetime_gold', 1e13, 1e12, 1e18),
-  ('back-stack', 'best_wave', 2000, 60, 50000),
-  ('back-stack', 'seasons', 300, 2, 10000),
-  ('back-stack', 'spire_stage', 150, 4, 2000),
-  ('back-stack', 'siege_rank', 60, 3, 1000),
-  ('back-stack', 'trophies', 150, 20, 400);
+insert into private.boards (game, board, base, guest_base, per_hour, hard_max) values
+  ('back-stack', 'lifetime_gold', 1e12, 1e10, 1e12, 1e18),
+  ('back-stack', 'best_wave', 600, 300, 60, 50000),
+  ('back-stack', 'seasons', 60, 30, 2, 10000),
+  ('back-stack', 'spire_stage', 60, 30, 4, 2000),
+  ('back-stack', 'siege_rank', 20, 10, 3, 1000),
+  -- hard_max: as many as there are (src/game/achievements.ts)
+  ('back-stack', 'trophies', 110, 60, 20, 122);
 
 -- Basic list. `whole` words only count as a separate word, the others anywhere.
 create table private.banned_words (
@@ -155,19 +161,21 @@ begin
 end;
 $$;
 
--- Rude or official-sounding? Looks through digits for letters, separators and repeats.
+-- Rude or official-sounding? Looks through digits for letters, separators, vv
+-- for w and letters that are repeated more often than in the word itself.
 create function private.bad_name(p_name text) returns boolean
 language plpgsql stable security definer set search_path = ''
 as $$
 declare
-  spaced text := translate(lower(p_name), '013457ČŠŽĆĐčšžćđ._-', 'oieastcszcdcszcd   ');
+  spaced text := translate(lower(p_name), '0134579ČŠŽĆĐčšžćđ._-', 'oieastgcszcdcszcd   ');
   joined text := replace(spaced, ' ', '');
-  folded text := regexp_replace(joined, '(.)\1+', '\1', 'g');
 begin
   return exists (
     select 1 from private.banned_words b
     where case when b.whole then b.word = any (string_to_array(spaced, ' ')) or b.word = joined
-      else strpos(joined, b.word) > 0 or strpos(folded, b.word) > 0 end
+      -- 'nigger' looks for n+i+g+g+e+r+: more of a letter is found, fewer (niger) are not
+      else joined ~ regexp_replace(b.word, '(.)', '\1+', 'g')
+        or replace(joined, 'vv', 'w') ~ regexp_replace(b.word, '(.)', '\1+', 'g') end
   );
 end;
 $$;
@@ -258,7 +266,7 @@ begin
       res := res || jsonb_build_object(k, 'invalid');
       continue;
     end if;
-    if v > least(b.hard_max, b.base + b.per_hour * hours) then
+    if v > least(b.hard_max, case when u.is_anonymous then b.guest_base else b.base end + b.per_hour * hours) then
       res := res || jsonb_build_object(k, 'held');
       continue;
     end if;
@@ -325,6 +333,22 @@ begin
 end;
 $$;
 
+-- The same for a guest login whose player signed in to an account, with the
+-- guest's own token. Never removes an account: a guest may have become one.
+create function public.delete_guest() returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  u auth.users := private.caller();
+begin
+  delete from auth.users where id = u.id and is_anonymous;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'not_guest');
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
 -- Public. Equal values share a rank; whoever got there first is listed first.
 create function public.leaderboard(p_game text, p_board text, p_limit int default 50) returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -344,14 +368,15 @@ begin
     from (
       select rank() over (order by s.value desc) as rank, p.nickname::text as nickname, s.value, s.updated_at, coalesce(s.user_id = me, false) as me
       from public.scores s join public.profiles p on p.id = s.user_id
-      where s.game = p_game and s.board = p_board and s.value > 0
+      where s.game = p_game and s.board = p_board and s.value > 0 and not p.hidden
       order by s.value desc, s.updated_at
       limit n
     ) t;
   if me is not null then
     select s.value into mine from public.scores s where s.user_id = me and s.game = p_game and s.board = p_board and s.value > 0;
     if mine is not null then
-      select count(*) into above from public.scores s where s.game = p_game and s.board = p_board and s.value > mine;
+      select count(*) into above from public.scores s join public.profiles p on p.id = s.user_id
+        where s.game = p_game and s.board = p_board and s.value > mine and not p.hidden;
     end if;
   end if;
   return jsonb_build_object('ok', true, 'rows', list, 'my_rank', above + 1, 'my_value', mine);
@@ -364,10 +389,10 @@ $$;
 revoke all on all functions in schema private from public, anon, authenticated;
 revoke all on function
   public.set_nickname(text), public.my_profile(), public.submit_scores(text, jsonb),
-  public.put_save(text, jsonb, int), public.delete_my_account(), public.leaderboard(text, text, int)
+  public.put_save(text, jsonb, int), public.delete_my_account(), public.delete_guest(), public.leaderboard(text, text, int)
   from public, anon, authenticated;
 grant execute on function
   public.set_nickname(text), public.my_profile(), public.submit_scores(text, jsonb),
-  public.put_save(text, jsonb, int), public.delete_my_account()
+  public.put_save(text, jsonb, int), public.delete_my_account(), public.delete_guest()
   to authenticated;
 grant execute on function public.leaderboard(text, text, int) to anon, authenticated;

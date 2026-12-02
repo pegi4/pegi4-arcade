@@ -46,6 +46,7 @@ select t.is('anon calls set_nickname', t.try($$select public.set_nickname('Hacke
 select t.is('anon calls submit_scores', t.try($$select public.submit_scores('back-stack', '{"best_wave":5}')$$), '42501');
 select t.is('anon calls put_save', t.try($$select public.put_save('back-stack', '{}', 0)$$), '42501');
 select t.is('anon calls delete_my_account', t.try('select public.delete_my_account()'), '42501');
+select t.is('anon calls delete_guest', t.try('select public.delete_guest()'), '42501');
 select t.is('anon calls my_profile', t.try('select public.my_profile()'), '42501');
 select t.is('anon calls private.caller', t.try('select private.caller()'), '42501');
 select t.is('anon reads a leaderboard', t.try($$select public.leaderboard('back-stack', 'best_wave') ->> 'rows'$$), '[]');
@@ -96,12 +97,20 @@ select t.is('player that no longer exists', t.try($$select public.submit_scores(
 select set_config('request.jwt.claims', '{}', false);
 select t.is('no token at all', t.try($$select public.set_nickname('Nobody') ->> 'ok'$$), '28000');
 
+-- ---- nickname filter ---------------------------------------------------------
+reset role;
+select t.is('rude: ' || n, private.bad_name(n)::text, 'true') from unnest(array['niggger', 'N1gggers', 'nigger', 'puussy', 'pusssy', 'faggggot', 'fa99ot', 'assshole', 'a55hole', 'vvhore', 'VVhoore', 'f.u.c.k', 'Fuuuck', 'ass', 'The Admin', 'sh1ttt']) n;
+select t.is('fine: ' || n, private.bad_name(n)::text, 'false') from unnest(array['Niger', 'Nigeria', 'Finnigan', 'Savvy', 'Moody', 'Cassandra', 'Assembler', 'Bassist', 'Passion', 'Titan', 'Peacock', 'Essex', 'Scunner', 'Fagus', 'Classic 99', 'Bobby', 'Analyst', 'Žiga']) n;
+set role authenticated;
+
 -- ---- scores ----------------------------------------------------------------
 select t.login('00000000-0000-0000-0000-00000000000a');
 select t.is('first scores', t.try($$select public.submit_scores('back-stack', '{"best_wave":40,"lifetime_gold":1234567.9,"seasons":2}') ->> 'results'$$), '{"seasons": "saved", "best_wave": "saved", "lifetime_gold": "saved"}');
 select t.is('lower is kept', t.try($$select public.submit_scores('back-stack', '{"best_wave":30}') #>> '{results,best_wave}'$$), 'kept');
 select t.is('equal is kept', t.try($$select public.submit_scores('back-stack', '{"best_wave":40}') #>> '{results,best_wave}'$$), 'kept');
 select t.is('higher is saved', t.try($$select public.submit_scores('back-stack', '{"best_wave":55}') #>> '{results,best_wave}'$$), 'saved');
+select t.is('an account may be further than a guest', t.try($$select public.submit_scores('back-stack', '{"spire_stage":45}') #>> '{results,spire_stage}'$$), 'saved');
+select t.is('more trophies than there are', t.try($$select public.submit_scores('back-stack', '{"trophies":123}') #>> '{results,trophies}'$$), 'held');
 select t.is('implausible is held', t.try($$select public.submit_scores('back-stack', '{"best_wave":2500}') #>> '{results,best_wave}'$$), 'held');
 select t.is('over the hard cap', t.try($$select public.submit_scores('back-stack', '{"lifetime_gold":1e400}') #>> '{results,lifetime_gold}'$$), 'held');
 select t.is('negative', t.try($$select public.submit_scores('back-stack', '{"best_wave":-1}') #>> '{results,best_wave}'$$), 'invalid');
@@ -119,8 +128,10 @@ select t.is('but not past the hard cap', t.try($$select public.submit_scores('ba
 select t.login('00000000-0000-0000-0000-00000000000b');
 select t.is('equal score, later', t.try($$select public.submit_scores('back-stack', '{"best_wave":55,"spire_stage":0}') #>> '{results,best_wave}'$$), 'saved');
 select t.login('00000000-0000-0000-0000-00000000000c');
+select t.is('a fresh guest cannot fill the boards', t.try($$select string_agg(distinct v, ',') from jsonb_each_text(public.submit_scores('back-stack', '{"lifetime_gold":1e13,"best_wave":2000,"seasons":300,"spire_stage":150,"siege_rank":60,"trophies":150}') -> 'results') x(k, v)$$), 'held');
+select t.is('guests start with less room than accounts', t.try($$select public.submit_scores('back-stack', '{"best_wave":500}') #>> '{results,best_wave}'$$), 'held');
 select t.is('guests may score', t.try($$select public.submit_scores('back-stack', '{"best_wave":7}') #>> '{results,best_wave}'$$), 'saved');
-select count(public.submit_scores('back-stack', '{"best_wave":7}')) as _ from generate_series(1, 39) \gset
+select count(public.submit_scores('back-stack', '{"best_wave":7}')) as _ from generate_series(1, 37) \gset
 select t.is('score limit', t.try($$select public.submit_scores('back-stack', '{"best_wave":8}') ->> 'error'$$), 'rate_limited');
 
 -- ---- leaderboard -----------------------------------------------------------
@@ -129,7 +140,7 @@ select t.is('rows, ranks, ties', t.try($$select string_agg((r ->> 'rank') || ' '
 select t.is('own rank outside the list', t.try($$select (b ->> 'my_rank') || ' ' || (b ->> 'my_value') || ' ' || jsonb_array_length(b -> 'rows') from public.leaderboard('back-stack', 'best_wave', 2) b$$), '4 7 2');
 select t.is('no own score', t.try($$select coalesce(b ->> 'my_rank', 'none') from public.leaderboard('back-stack', 'seasons') b$$), 'none');
 select t.is('only these fields', t.try($$select string_agg(distinct k, ',' order by k) from jsonb_array_elements(public.leaderboard('back-stack', 'best_wave') -> 'rows') r, jsonb_object_keys(r) k$$), 'me,nickname,rank,value');
-select t.is('zero is not listed', t.try($$select public.leaderboard('back-stack', 'spire_stage') ->> 'rows'$$), '[]');
+select t.is('zero is not listed', t.try($$select jsonb_array_length(public.leaderboard('back-stack', 'spire_stage') -> 'rows')$$), '1');
 reset role;
 insert into auth.users (id) select ('10000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 150) i;
 insert into public.profiles (id, nickname) select ('10000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, ('Bot' || i)::extensions.citext from generate_series(1, 150) i;
@@ -140,6 +151,19 @@ select t.is('at most 100 rows', t.try($$select jsonb_array_length(public.leaderb
 select t.is('at least 1 row', t.try($$select jsonb_array_length(public.leaderboard('back-stack', 'trophies', -5) -> 'rows')$$), '1');
 select t.is('50 by default', t.try($$select jsonb_array_length(public.leaderboard('back-stack', 'trophies') -> 'rows')$$), '50');
 select t.is('first is the highest', t.try($$select public.leaderboard('back-stack', 'trophies') #>> '{rows,0,value}'$$), '150');
+
+-- ---- hidden players ----------------------------------------------------------
+reset role;
+update public.profiles set hidden = true where nickname = 'Old Timer';
+set role anon;
+select t.is('hidden players are not listed', t.try($$select string_agg((r ->> 'rank') || ' ' || (r ->> 'nickname'), ', ') from jsonb_array_elements(public.leaderboard('back-stack', 'best_wave') -> 'rows') r$$), '1 Žiga Classic, 1 BOB-2, 3 Guest One');
+reset role;
+set role authenticated;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.is('nor counted', t.try($$select public.leaderboard('back-stack', 'best_wave') ->> 'my_rank'$$), '3');
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.is('a hidden player still sees their score', t.try($$select public.leaderboard('back-stack', 'best_wave') ->> 'my_value'$$), '2500');
+select t.is('and cannot unhide themselves', t.try('update public.profiles set hidden = false returning 1'), '42501');
 
 -- ---- saves -----------------------------------------------------------------
 reset role;
@@ -164,6 +188,17 @@ select t.is('own first save', t.try($$select public.put_save('back-stack', '{"b"
 select t.is('sees only their own', t.try($$select count(*) || ' ' || min(data::text) from public.saves$$), '1 {"b": 1}');
 select count(public.put_save('back-stack', '{"b":1}', 0)) as _ from generate_series(1, 119) \gset
 select t.is('save limit', t.try($$select public.put_save('back-stack', '{"b":2}', 1) ->> 'error'$$), 'rate_limited');
+
+-- ---- guests that signed in to an account -------------------------------------
+select t.login('00000000-0000-0000-0000-00000000000b');
+select t.is('delete_guest never removes an account', t.try($$select public.delete_guest() ->> 'error'$$), 'not_guest');
+select t.is('the account is still there', t.try($$select public.my_profile() ->> 'nickname'$$), 'BOB-2');
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.is('delete_guest removes a guest', t.try($$select public.delete_guest() ->> 'ok'$$), 'true');
+select t.is('once', t.try($$select public.delete_guest() ->> 'ok'$$), '28000');
+reset role;
+select t.is('with nickname and scores', t.try($$select (select count(*) from public.profiles p where p.nickname = 'Guest One') || ' ' || (select count(*) from public.scores s where s.user_id = '00000000-0000-0000-0000-00000000000c')$$), '0 0');
+set role authenticated;
 
 -- ---- delete ----------------------------------------------------------------
 select t.login('00000000-0000-0000-0000-00000000000a');

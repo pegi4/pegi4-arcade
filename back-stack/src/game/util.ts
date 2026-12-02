@@ -72,3 +72,10 @@ export function fmt(n: number): string {
   }
   return String(n);
 }
+
+/** Random id, for this device only. */
+export function newId(): string {
+  const a = new Uint32Array(3);
+  crypto.getRandomValues(a);
+  return Array.from(a, (n) => n.toString(36)).join('');
+}

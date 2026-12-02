@@ -4,16 +4,21 @@
 // the player chooses. The save that loses is kept on this device.
 import { checkSave, lifetime, rawSave, writeSave, type SaveData } from '../game/state';
 import { isObj } from '../game/sanitize';
-import { OnlineError, asError, call, currentSession, rawRpc, rpc, type RpcResult } from './client';
+import { newId } from '../game/util';
+import { OnlineError, asError, call, currentSession, rawRpc, rpc, signed, type RpcResult } from './client';
 import { GAME_ID } from './config';
 
 const STATE_KEY = 'backstack.cloud';
 /** The save that was replaced last. */
 const REPLACED_KEY = 'backstack.save.replaced';
+/** A cloud save that is being replaced: the backup once that's certain. */
+const REPLACING_KEY = 'backstack.save.replacing';
 const HIDE_GAP_MS = 15_000;
 const FRESH_MS = 60_000;
 /** The server refuses more (as JSON text); stay below it. */
 const MAX_BYTES = 240_000;
+/** Failures that pass by themselves. */
+const TEMPORARY = new Set(['network', 'server', 'rate_limited', 'refused', 'gone', 'switched']);
 
 export interface SaveInfo {
   season: number;
@@ -57,6 +62,8 @@ interface SyncState {
   rev: number;
   earned: number;
   seasons: number;
+  /** The game (meta.line) they agreed on. */
+  line: string;
 }
 
 interface CloudSave {
@@ -81,6 +88,14 @@ function read(key: string): string | null {
   }
 }
 
+function remove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
 function write(key: string, v: string): boolean {
   try {
     localStorage.setItem(key, v);
@@ -90,19 +105,14 @@ function write(key: string, v: string): boolean {
   }
 }
 
-function newId(): string {
-  const a = new Uint32Array(3);
-  crypto.getRandomValues(a);
-  return Array.from(a, (n) => n.toString(36)).join('');
-}
-
 function loadState(): SyncState {
-  const out: SyncState = { device: '', uid: '', rev: 0, earned: 0, seasons: 0 };
+  const out: SyncState = { device: '', uid: '', rev: 0, earned: 0, seasons: 0, line: '' };
   try {
     const raw: unknown = JSON.parse(read(STATE_KEY) ?? 'null');
     if (isObj(raw)) {
       if (typeof raw.device === 'string') out.device = raw.device.slice(0, 40);
       if (typeof raw.uid === 'string') out.uid = raw.uid;
+      if (typeof raw.line === 'string') out.line = raw.line;
       for (const k of ['rev', 'earned', 'seasons'] as const) if (typeof raw[k] === 'number' && Number.isFinite(raw[k])) out[k] = Math.max(0, raw[k]);
     }
   } catch {
@@ -134,7 +144,7 @@ function stable(v: unknown): string {
 
 /** Two saves that only differ in this are the same. */
 function sameAs(s: SaveData): string {
-  return stable({ ...s, lastSeen: 0, px: 0, pz: 0, waveTimer: 0, muted: false, meta: { ...s.meta, settings: 0 } });
+  return stable({ ...s, lastSeen: 0, px: 0, pz: 0, waveTimer: 0, muted: false, meta: { ...s.meta, settings: 0, line: 0 } });
 }
 
 function parseOr(raw: string | null): SaveData | null {
@@ -146,10 +156,29 @@ function parseOr(raw: string | null): SaveData | null {
   }
 }
 
+/** The cloud save of `uid` that "Keep this" was replacing when its answer got lost. */
+function replacing(uid: string | null): { raw: string; save: SaveData } | null {
+  try {
+    const o: unknown = JSON.parse(read(REPLACING_KEY) ?? 'null');
+    if (!isObj(o) || o.uid !== uid || typeof o.raw !== 'string') return null;
+    const save = parseOr(o.raw);
+    return save && { raw: o.raw, save };
+  } catch {
+    return null;
+  }
+}
+
+function backup(): SaveInfo | null {
+  const b = parseOr(read(REPLACED_KEY));
+  return b && infoOf(b);
+}
+
 export class CloudSync {
   view: CloudView = { status: 'off', at: 0, error: null, choice: null, backup: null };
   private st = loadState();
   private uid: string | null = null;
+  /** Counts logins: an answer that belongs to an earlier one changes nothing. */
+  private gen = 0;
   /** The cloud was compared with this device since signing in. */
   private checked = false;
   /** Waiting for the player to choose: nothing is uploaded. */
@@ -168,8 +197,7 @@ export class CloudSync {
     /** When the save was last played before this start. */
     private playedBefore: number,
   ) {
-    const b = parseOr(read(REPLACED_KEY));
-    this.view.backup = b && infoOf(b);
+    this.view.backup = backup();
   }
 
   private set(p: Partial<CloudView>): void {
@@ -177,68 +205,104 @@ export class CloudSync {
     this.changed();
   }
 
-  /** An account is signed in. */
-  start(uid: string): void {
-    if (this.uid === uid) return;
+  /** Forget everything that is going on. */
+  private restart(uid: string | null): void {
+    this.gen++;
     this.uid = uid;
     this.checked = false;
     this.pending = null;
+    this.busy = false;
     this.lastSig = '';
+    this.ask(false);
+  }
+
+  /** An account is signed in. */
+  start(uid: string): void {
+    if (this.uid === uid || this.gone) return;
+    this.restart(uid);
     this.set({ status: 'checking', choice: null, error: null });
   }
 
   /** Signed out: the save stays here, its link to the cloud goes. */
   stop(): void {
-    this.uid = null;
-    this.checked = false;
-    this.pending = null;
+    if (this.gone) return;
+    this.restart(null);
     this.st.uid = '';
     this.st.rev = 0;
     if (read(STATE_KEY) !== null) this.keep();
-    this.ask(false);
     this.set({ status: 'off', choice: null, error: null, at: 0 });
+  }
+
+  /** The game goes on in another tab. */
+  halt(): void {
+    this.gone = true;
+    this.restart(this.uid);
   }
 
   private keep(): void {
     write(STATE_KEY, JSON.stringify(this.st));
   }
 
-  private agree(rev: number, s: Progress): void {
-    this.st = { ...this.st, uid: this.uid ?? '', rev, earned: s.earned, seasons: s.seasons };
+  private agree(rev: number, s: SaveData): void {
+    this.st = { ...this.st, uid: this.uid ?? '', rev, ...progressOf(s), line: s.meta.line };
     this.keep();
     this.pending = null;
     this.checked = true;
+    this.ask(false);
     this.set({ status: rev ? 'saved' : 'saving', at: rev ? Date.now() : 0, choice: null, error: null });
   }
 
   private failed(e: unknown): void {
     const code = asError(e).code;
-    const wait = code === 'network' || code === 'server' || code === 'rate_limited';
+    const wait = TEMPORARY.has(code);
     this.set({ status: this.pending ? 'choice' : wait ? 'offline' : 'error', error: code });
     if (code === 'not_signed_in') throw asError(e);
   }
 
-  /** Regular upload (also does the first comparison). Throws only when the login is gone. */
-  async sync(): Promise<void> {
-    if (!this.uid || this.busy || this.gone || this.host.leaving || this.pending) return;
+  /**
+   * One thing at a time, for the login it started under. What it finds out later
+   * than that counts for nothing. Throws only when the login is gone.
+   */
+  private async alone(fn: (now: () => boolean) => Promise<void>): Promise<void> {
+    const gen = this.gen;
+    const now = () => gen === this.gen && !this.gone;
     this.busy = true;
     try {
-      if (!this.checked && !(await this.compare())) return;
-      await this.push();
+      await fn(now);
     } catch (e) {
-      this.failed(e);
+      if (now()) this.failed(e);
     } finally {
-      this.busy = false;
+      if (gen === this.gen) this.busy = false;
     }
+  }
+
+  private get idle(): boolean {
+    return !!this.uid && !this.busy && !this.gone && !this.host.leaving;
+  }
+
+  /** Regular upload (also does the first comparison). */
+  async sync(): Promise<void> {
+    if (!this.idle || this.pending) return;
+    await this.alone(async (now) => {
+      if (!this.checked && !(await this.compare(now))) return;
+      await this.push(now);
+    });
   }
 
   private payload(s: SaveData): Record<string, unknown> {
     return { v: 1, device: this.st.device, save: s };
   }
 
+  /** The save as it is now (null: it isn't this tab's to speak for any more). */
   private local(): SaveData | null {
-    if (!this.host.leaving) this.host.persist();
-    return parseOr(rawSave());
+    if (this.host.leaving) return null;
+    this.host.persist();
+    return this.host.leaving ? null : parseOr(rawSave());
+  }
+
+  /** The save here isn't a later version of what was agreed on (reset, lost, or another game). */
+  private strange(s: SaveData): boolean {
+    return s.meta.line !== this.st.line || behind(progressOf(s), this.st);
   }
 
   /** Just started: opening the game isn't playing it yet. */
@@ -246,30 +310,36 @@ export class CloudSync {
     return performance.now() - this.bornAt < FRESH_MS ? { ...infoOf(s), played: this.playedBefore } : infoOf(s);
   }
 
-  private async push(): Promise<void> {
+  private async push(now: () => boolean): Promise<void> {
     const s = this.local();
     if (!s) return;
     const sig = sameAs(s);
     if (sig === this.lastSig) return;
-    // the save here was reset or lost: never on top of a better one without asking
-    if (behind(progressOf(s), this.st)) {
-      await this.compare();
+    // never on top of a better one without asking
+    if (this.strange(s)) {
+      await this.compare(now);
       return;
     }
     const data = this.payload(s);
     if (JSON.stringify(data).length > MAX_BYTES) throw new OnlineError('too_large');
     this.set({ status: 'saving' });
-    const r = await rpc<PutResult>('put_save', { p_game: GAME_ID, p_data: data, p_expected_rev: this.st.rev });
-    await this.taken(r, s, sig);
+    const r = await this.put(data, this.st.rev);
+    if (now()) await this.taken(r, s, sig, now);
   }
 
-  private async taken(r: PutResult, s: SaveData, sig: string): Promise<void> {
+  private put(data: Record<string, unknown>, rev: number): Promise<PutResult> {
+    // the device id has to outlive the page, or its upload isn't recognised later
+    if (read(STATE_KEY) === null) this.keep();
+    return rpc<PutResult>('put_save', { p_game: GAME_ID, p_data: data, p_expected_rev: rev }, this.uid ?? undefined);
+  }
+
+  private async taken(r: PutResult, s: SaveData, sig: string, now: () => boolean): Promise<void> {
     if (r.ok) {
       this.lastSig = sig;
-      this.agree(r.rev ?? 1, progressOf(s));
+      this.agree(r.rev ?? 1, s);
     } else if (r.error === 'conflict') {
       // an upload whose answer got lost, or another device
-      if (await this.compare()) this.lastSig = '';
+      if (await this.compare(now)) this.lastSig = '';
     } else throw new OnlineError(r.error ?? 'server');
   }
 
@@ -279,23 +349,22 @@ export class CloudSync {
    */
   hide(): void {
     const ses = currentSession();
-    if (!this.uid || !this.checked || this.busy || this.pending || this.gone || !ses || ses.user.id !== this.uid) return;
+    if (!this.idle || !this.checked || this.pending || !ses || ses.user.id !== this.uid) return;
     if ((ses.expires_at ?? 0) * 1000 < Date.now() + 2000 || Date.now() - this.lastHide < HIDE_GAP_MS) return;
     const s = this.local();
-    if (!s || behind(progressOf(s), this.st)) return;
+    if (!s || this.strange(s)) return;
     const sig = sameAs(s);
     const data = this.payload(s);
     if (sig === this.lastSig || JSON.stringify(data).length > MAX_BYTES) return;
     this.lastHide = Date.now();
-    this.busy = true;
-    rawRpc('put_save', { p_game: GAME_ID, p_data: data, p_expected_rev: this.st.rev }, ses.access_token)
-      .then((r) => this.taken(r, s, sig))
-      .catch((e) => this.set({ status: this.pending ? 'choice' : 'offline', error: asError(e).code }))
-      .finally(() => (this.busy = false));
+    void this.alone(async (now) => {
+      const r = await rawRpc('put_save', { p_game: GAME_ID, p_data: data, p_expected_rev: this.st.rev }, ses.access_token);
+      if (now()) await this.taken(r, s, sig, now);
+    }).catch(() => undefined);
   }
 
   private async download(): Promise<CloudSave | null> {
-    const row: unknown = await call((c) => c.from('saves').select('rev,data').eq('game', GAME_ID).maybeSingle());
+    const row: unknown = await signed((token) => call((c) => c.from('saves').select('rev,data').eq('game', GAME_ID).maybeSingle().setHeader('Authorization', `Bearer ${token}`)), this.uid ?? undefined);
     if (!isObj(row) || typeof row.rev !== 'number') return null;
     const data = isObj(row.data) ? row.data : {};
     const raw = JSON.stringify(data.save ?? null);
@@ -308,26 +377,27 @@ export class CloudSync {
     return out;
   }
 
-  /** Compare with the cloud. True: go on uploading. False: the player has to choose. */
-  private async compare(): Promise<boolean> {
+  /** Compare with the cloud. True: go on uploading. False: the player has to choose (or it's no longer their turn). */
+  private async compare(now: () => boolean): Promise<boolean> {
     const uid = this.uid;
     const cloud = await this.download();
+    if (!now()) return false;
     const s = this.local();
-    // signed out meanwhile, or there's nothing to compare with
-    if (!s || this.uid !== uid) return false;
-    const mine = this.st.uid === uid;
-    const now = progressOf(s);
+    // closing, or there's nothing to compare with
+    if (!s) return false;
+    const mine = this.st.uid === uid && this.st.line === s.meta.line;
     if (!cloud) {
-      this.agree(0, now);
+      this.agree(0, s);
       return true;
     }
+    this.settle(cloud);
     if (cloud.save) {
       const theirs = progressOf(cloud.save);
       const same = sameAs(cloud.save) === sameAs(s);
       // nobody else wrote since this device did
       const own = mine && (cloud.rev === this.st.rev || cloud.device === this.st.device);
-      if (same || (own && !behind(now, theirs) && !behind(now, this.st))) {
-        this.agree(cloud.rev, now);
+      if (same || (own && !behind(progressOf(s), theirs) && !behind(progressOf(s), this.st))) {
+        this.agree(cloud.rev, s);
         return true;
       }
     }
@@ -337,6 +407,22 @@ export class CloudSync {
     return false;
   }
 
+  /** A "Keep this" whose answer got lost: did it replace the cloud save? Then that one is the backup. */
+  private settle(cloud: CloudSave): void {
+    const r = replacing(this.uid);
+    if (!r) return;
+    if (cloud.device === this.st.device && cloud.save && sameAs(cloud.save) !== sameAs(r.save)) this.replaced(r.raw);
+    else remove(REPLACING_KEY);
+  }
+
+  /** The save in `raw` was replaced for good: it is the backup now. */
+  private replaced(raw: string): boolean {
+    remove(REPLACING_KEY);
+    const done = write(REPLACED_KEY, raw);
+    this.set({ backup: backup(), ...(done ? {} : { error: 'storage' }) });
+    return done;
+  }
+
   /** "Decide later": no cloud save until then. */
   later(): void {
     this.ask(false);
@@ -344,84 +430,77 @@ export class CloudSync {
 
   /** Open the choice again (with fresh data). */
   async askAgain(): Promise<void> {
+    if (!this.idle) return;
     this.pending = null;
     this.checked = false;
     await this.sync();
   }
 
-  private keepReplaced(raw: string): boolean {
-    if (write(REPLACED_KEY, raw)) return true;
-    this.set({ error: 'storage' });
-    return false;
-  }
-
-  /** Keep this device's save; the cloud's one becomes the backup. */
+  /** Keep this device's save; the cloud's one becomes the backup (if it's of any use). */
   async useLocal(): Promise<void> {
     const cloud = this.pending;
-    if (!cloud || cloud.problem === 'newer' || this.busy) return;
+    if (!cloud || cloud.problem === 'newer' || !this.idle) return;
     const s = this.local();
-    if (!s || !this.keepReplaced(cloud.raw)) return;
-    this.busy = true;
-    try {
-      const r = await rpc<PutResult>('put_save', { p_game: GAME_ID, p_data: this.payload(s), p_expected_rev: cloud.rev });
-      if (r.ok) this.ask(false);
-      await this.taken(r, s, sameAs(s));
-      if (r.ok) this.set({ backup: cloud.save && infoOf(cloud.save) });
-    } catch (e) {
-      this.failed(e);
-    } finally {
-      this.busy = false;
+    if (!s) return;
+    // the backup there is stays until the cloud really took this save
+    if (cloud.save && !write(REPLACING_KEY, JSON.stringify({ uid: this.uid, raw: cloud.raw }))) {
+      this.set({ error: 'storage' });
+      return;
     }
+    await this.alone(async (now) => {
+      const r = await this.put(this.payload(s), cloud.rev);
+      if (!now()) return;
+      if (r.ok && cloud.save) this.replaced(cloud.raw);
+      const full = this.view.error === 'storage';
+      await this.taken(r, s, sameAs(s), now);
+      if (r.ok && full) this.set({ error: 'storage' });
+    });
   }
 
   /** Play on with the cloud's save; this device's one becomes the backup. */
   useCloud(): void {
     const cloud = this.pending;
-    if (!cloud?.save || this.busy) return;
-    this.local();
-    const raw = rawSave();
-    if (raw !== null && !this.keepReplaced(raw)) return;
-    const next = this.adopt(cloud.save, parseOr(raw));
-    if (!writeSave(next)) {
-      this.set({ error: 'storage' });
-      return;
-    }
-    this.agree(cloud.rev, progressOf(cloud.save));
-    this.gone = true;
-    this.host.replaceSave(next);
+    if (!cloud?.save || !this.idle) return;
+    this.swap(cloud.save, (next) => this.agree(cloud.rev, next));
   }
 
   /** Swap the running save with the one that was replaced. */
   restore(): void {
     const b = parseOr(read(REPLACED_KEY));
     if (!b || this.busy || this.gone) return;
-    this.local();
+    this.swap(b, () => {
+      // another game than the cloud knows: it has to ask
+      this.st.uid = '';
+      this.keep();
+    });
+  }
+
+  /** Play on with `save`; the running game becomes the backup. */
+  private swap(save: SaveData, then: (next: SaveData) => void): void {
+    const here = this.local();
+    if (this.host.leaving) return;
+    const before = read(REPLACED_KEY);
     const raw = rawSave();
-    if (raw !== null && !this.keepReplaced(raw)) return;
-    const next = this.adopt(b, parseOr(raw));
+    if (raw !== null && !this.replaced(raw)) return;
+    const next = this.adopt(save, here);
     if (!writeSave(next)) {
-      this.set({ error: 'storage' });
+      if (before === null) remove(REPLACED_KEY);
+      else write(REPLACED_KEY, before);
+      this.set({ error: 'storage', backup: backup() });
       return;
     }
-    // another game than the cloud knows: it has to ask
-    this.st.uid = '';
-    this.keep();
+    then(next);
     this.gone = true;
     this.host.replaceSave(next);
   }
 
-  /** A save from elsewhere, with this device's settings. */
+  /** A save from elsewhere, with this device's settings (and a line of its own from here on). */
   private adopt(s: SaveData, here: SaveData | null): SaveData {
-    return { ...s, muted: here?.muted ?? s.muted, lastSeen: Math.min(s.lastSeen, Date.now()), meta: { ...s.meta, settings: here?.meta.settings ?? s.meta.settings } };
+    return { ...s, muted: here?.muted ?? s.muted, lastSeen: Math.min(s.lastSeen, Date.now()), meta: { ...s.meta, line: newId(), settings: here?.meta.settings ?? s.meta.settings } };
   }
 }
 
 /** Reset progress: this device has nothing to do with the cloud any more (the next start asks). */
 export function forgetCloud(): void {
-  try {
-    localStorage.removeItem(STATE_KEY);
-    localStorage.removeItem(REPLACED_KEY);
-  } catch {
-    /* ignore */
-  }
+  for (const k of [STATE_KEY, REPLACED_KEY, REPLACING_KEY]) remove(k);
 }

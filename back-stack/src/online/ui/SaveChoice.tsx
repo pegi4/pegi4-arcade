@@ -1,4 +1,5 @@
 // Two different games: this device's and the cloud's. One of them goes on.
+import { useEffect } from 'react';
 import { fmt } from '../../game/util';
 import type { SaveInfo } from '../cloud';
 import { message } from '../messages';
@@ -26,6 +27,10 @@ function Card({ title, info, newer, button, busy, onPick }: { title: string; inf
 export function SaveChoice({ online }: { online: Online }) {
   const s = useOnline(online);
   const c = s.cloud.choice;
+  // the question went away by itself: the game behind goes on
+  useEffect(() => {
+    if (!c) online.closeChoice();
+  }, [c, online]);
   if (!c) return null;
   const cloudNewer = !!c.cloud && c.cloud.played > c.local.played;
   return (

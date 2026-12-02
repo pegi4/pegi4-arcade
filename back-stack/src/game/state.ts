@@ -121,6 +121,8 @@ export interface Meta {
   life: Partial<Record<StatKey, number>>;
   settings: Settings;
   records: Partial<Record<RecordKey, number>>;
+  /** Id of this game: a new one whenever another save takes its place, so the cloud knows them apart. */
+  line: string;
   /** Veteran gift already granted. */
   gifted: number;
   /** Unopened chests by tier: Wooden, Iron, Royal, Elder. */
@@ -178,7 +180,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -257,6 +259,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
       fastOpen: oneOf(raw.fastOpen, [0, 1] as const, d.fastOpen),
     };
   },
+  line: (raw) => (typeof raw === 'string' ? raw.slice(0, 40) : ''),
   records: (raw) => numMap(raw, RECORD_KEYS, 0, 1e18, false),
   chests: (raw) => numList(raw, CHESTS.length, 0, 9999, true),
   relics: cleanRelics,
@@ -561,6 +564,8 @@ export interface HudState {
   siegeEnd: HudSiegeEnd | null;
   /** Online window that is open. */
   online: OnlineWindow | null;
+  /** Another tab took over: this one is stopped. */
+  elsewhere: boolean;
 }
 
 export type OnlineWindow = 'board' | 'account' | 'choice';
@@ -646,6 +651,7 @@ export class HudStore {
     siege: null,
     siegeEnd: null,
     online: null,
+    elsewhere: false,
   };
   private listeners = new Set<Listener>();
 
