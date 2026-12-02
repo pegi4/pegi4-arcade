@@ -44,6 +44,35 @@ export const ITEM_VALUE: Record<CarryType, number> = {
 /** Every carryable type, most valuable first (used for selling / dropping). */
 export const CARRY_TYPES: CarryType[] = ['rune', 'goldbar', 'pearl', 'gem', 'obsidian', 'fish', 'brick', 'ore', 'plank', 'crystal', 'meat', 'log', 'stone'];
 
+/** What things are called in hints and messages: one, many. */
+const ITEM_NAME: Record<CarryType, [string, string]> = {
+  log: ['log', 'logs'],
+  plank: ['plank', 'planks'],
+  stone: ['stone', 'stones'],
+  meat: ['meat', 'meat'],
+  brick: ['brick', 'bricks'],
+  crystal: ['crystal', 'crystals'],
+  gem: ['gem', 'gems'],
+  ore: ['gold ore', 'gold ore'],
+  goldbar: ['gold bar', 'gold bars'],
+  obsidian: ['obsidian', 'obsidian'],
+  rune: ['rune', 'runes'],
+  pearl: ['pearl', 'pearls'],
+  fish: ['fish', 'fish'],
+};
+
+export function itemName(t: CarryType | 'gold', n = 2): string {
+  return t === 'gold' ? 'gold' : ITEM_NAME[t][n === 1 ? 0 : 1];
+}
+
+/** "40 gold + 12 gold bars": what a cost still needs. */
+export function costText(rem: Record<string, number>, sep = ' + ', num: (n: number) => string = String): string {
+  return (['gold', ...CARRY_TYPES] as const)
+    .filter((k) => (rem[k] ?? 0) > 0)
+    .map((k) => `${num(Math.ceil(rem[k]))} ${itemName(k, Math.ceil(rem[k]))}`)
+    .join(sep);
+}
+
 export const PLAYER = {
   baseSpeed: 4.6,
   speedPerLevel: 0.45,

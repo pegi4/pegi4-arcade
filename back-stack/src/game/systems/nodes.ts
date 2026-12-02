@@ -16,6 +16,26 @@ export function nodeItem(k: NodeKind): CarryType {
   return k === 'rock' ? 'stone' : k === 'crystal' ? 'crystal' : k === 'ore' ? 'ore' : k === 'obsidian' ? 'obsidian' : k === 'clam' ? 'pearl' : k === 'fishspot' ? 'fish' : 'log';
 }
 
+/** What a node is called, and what you do to it. */
+export function nodeLabel(k: NodeKind): { name: string; verb: string } {
+  switch (k) {
+    case 'rock':
+      return { name: 'rock', verb: 'Smash' };
+    case 'crystal':
+      return { name: 'crystal', verb: 'Smash' };
+    case 'ore':
+      return { name: 'ore vein', verb: 'Mine' };
+    case 'obsidian':
+      return { name: 'obsidian spire', verb: 'Mine' };
+    case 'clam':
+      return { name: 'oyster', verb: 'Open' };
+    case 'fishspot':
+      return { name: 'fishing spot', verb: 'Fish' };
+    default:
+      return { name: 'tree', verb: 'Chop' };
+  }
+}
+
 /** Seconds until a felled node grows back. */
 export function respawnOf(k: NodeKind): number {
   return !isMineral(k) ? TREE.respawn : k === 'crystal' ? CRYSTAL.respawn : k === 'ore' ? ORE.respawn : k === 'obsidian' ? OBSIDIAN.respawn : k === 'clam' ? CLAM.respawn : k === 'fishspot' ? FISH.respawn : ROCK.respawn;

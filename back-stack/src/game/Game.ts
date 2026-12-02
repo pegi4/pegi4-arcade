@@ -21,6 +21,8 @@ import {
   starsForSeason,
   ITEM_HEIGHT,
   ITEM_VALUE,
+  costText,
+  itemName,
   PLAYER,
   TOWER,
   UPGRADE_MAX,
@@ -43,7 +45,7 @@ import { Particles } from './fx/particles';
 import { Fireworks } from './fx/fireworks';
 import { Overlay } from './fx/overlay';
 import { World } from './world/World';
-import { Nodes, isMineral, nodeItem, type ResNode } from './systems/nodes';
+import { Nodes, isMineral, nodeItem, nodeLabel, type ResNode } from './systems/nodes';
 import { Player } from './entities/Player';
 import { Pet } from './entities/Pet';
 import { Carrier, Flyers, Pickups } from './systems/stack';
@@ -83,6 +85,10 @@ const HEMI_DUSK = new THREE.Color(0x8f86ff);
 
 const WINDOW_PADS: ReadonlySet<PadKind> = new Set<PadKind>(['prestige', 'starShop', 'relics', 'horn', 'wheel']);
 const COIN_ONLY: readonly ItemType[] = ['coin'];
+/** Late-game builds in the order the hints suggest them. */
+const BUILD_ORDER = ['mason', 'monument', 'caverns', 'jeweler', 'meadow', 'frost', 'smelter', 'lagoon', 'ember', 'runeforge'];
+/** Upgrades whose card is not called like the upgrade itself. */
+const UPG_NAME: Partial<Record<UpgradeId, string>> = { workers: 'Your crew', miners: 'The miners', prospectors: 'The prospectors', diggers: 'The diggers', fishers: 'The fishers' };
 /** All bonus yields together add at most this per node. */
 const MAX_EXTRA_YIELD = 2;
 
@@ -1142,7 +1148,7 @@ export class Game {
   private updateUnlockLabel(u: UnlockDef, pad: Pad): void {
     const rem = this.unlockRemaining(u);
     const lines: PadLine[] = Object.entries(rem).map(([k, v]) => ({ icon: ICON[k], text: fmt(Math.ceil(v)), done: v <= 0 }));
-    pad.setLabel(u.label, lines, u.kind === 'tower' ? (u.tower === 'arrow' ? 'bow' : 'cata') : u.kind === 'monument' ? 'statue' : u.kind === 'building' ? 'brick' : u.kind === 'jeweler' ? 'gem' : u.id === 'caverns' ? 'crystal' : u.id === 'smelter' || u.id === 'frost' ? 'goldbar' : u.id === 'runeforge' || u.id === 'ember' ? 'rune' : u.kind === 'wall' ? 'wall' : 'lock');
+    pad.setLabel(u.label, lines, u.kind === 'tower' ? (u.tower === 'arrow' ? 'bow' : 'cata') : u.kind === 'monument' ? 'statue' : u.kind === 'building' ? 'brick' : u.kind === 'jeweler' ? 'gem' : u.id === 'caverns' ? 'crystal' : u.id === 'lagoon' ? 'pearl' : u.id === 'smelter' || u.id === 'frost' ? 'goldbar' : u.id === 'runeforge' || u.id === 'ember' ? 'rune' : u.kind === 'wall' ? 'wall' : 'lock');
     let total = 0;
     let paid = 0;
     for (const [k, v] of Object.entries(u.cost)) {
@@ -1166,6 +1172,7 @@ export class Game {
           this.world.showZone(z.id);
         }
       }
+      if (animate && u.id === 'lagoon') this.addTimer(1.2, () => this.toast('Fish at the shore, open oysters for pearls, or hire Fishers!'));
     } else if (u.tower && u.towerSlot !== undefined) {
       const slot = u.towerSlot;
       if (!this.save.towers[slot]) this.save.towers[slot] = { kind: u.tower, ammo: Math.round(this.ammoCap(u.tower) * 0.4) };
@@ -1200,7 +1207,7 @@ export class Game {
       for (const k of ['in', 'out']) this.padById.get(`${id}:${k}`)!.show(animate);
       this.applyUpgrades();
       const d = FACTORY_BY_ID[id];
-      if (animate) this.addTimer(1.2, () => this.toast(`Bring ${d.input} to the ${d.label}: it makes ${d.output === 'goldbar' ? 'gold bars' : 'runes'}!`));
+      if (animate) this.addTimer(1.2, () => this.toast(`Bring ${itemName(d.input)} to the ${d.label}: it makes ${itemName(d.output)}!`));
     } else if (u.kind === 'jeweler') {
       this.world.addJeweler(animate);
       for (const c of JEWELER_COLLIDERS) this.addCollider(...c);
@@ -1393,8 +1400,10 @@ export class Game {
     if (!hadMastery && this.masteryOpen) {
       this.addTimer(0.8, () => this.toast('👑 Everything maxed! MASTERY unlocked: endless upgrades'));
       this.react(4, 'allmaxed');
-    } else if (u[id] >= UPGRADE_MAX[id] && id !== 'mastery') {
-      this.toast(`MAXED OUT! ${id[0].toUpperCase() + id.slice(1)} is fully upgraded`);
+    } else if (UPGRADE_MAX[id] > 1 && u[id] >= UPGRADE_MAX[id] && id !== 'mastery') {
+      // one-off purchases have their own message
+      const crew = UPG_NAME[id];
+      this.toast(crew ? `MAXED OUT! ${crew} ${id === 'workers' ? 'is' : 'are'} complete` : `MAXED OUT! ${this.upgradeList().find((x) => x.id === id)?.label ?? id} is fully upgraded`);
       this.react(3, 'maxed');
     }
     const p = this.player.pos;
@@ -1858,7 +1867,8 @@ export class Game {
     n.goldenAge = 0;
     n.dirty = true;
     this.particles.burst(n.x, 1.5, n.z, { count: 30, color: [0xffe14a, 0xffffff, 0xffc93c], speed: 4, up: 6, size: 0.14, life: 1 });
-    this.toast(n.kind === 'crystal' ? '✨ A golden crystal appeared! Smash it!' : n.kind === 'rock' ? '✨ A golden rock appeared! Smash it!' : '✨ A golden tree appeared! Chop it!');
+    const label = nodeLabel(n.kind);
+    this.toast(`✨ A golden ${label.name} appeared! ${label.verb} it!`);
   }
 
   /** Back-to-back sales build a combo that pays bonus gold on the spot. */
@@ -2233,7 +2243,7 @@ export class Game {
       const st = this.factories.slot(f.id);
       const caps = this.factories.caps(f);
       this.padById.get(`${f.id}:in`)!.setLabel(f.label, [{ icon: f.input as IconKind, text: `${st.in}/${caps.in}` }]);
-      this.padById.get(`${f.id}:out`)!.setLabel(f.output === 'goldbar' ? 'Gold Bars' : 'Runes', [{ icon: f.output as IconKind, text: `${st.out}` }]);
+      this.padById.get(`${f.id}:out`)!.setLabel(title(itemName(f.output)), [{ icon: f.output as IconKind, text: `${st.out}` }]);
     }
     if (this.world.jeweler) {
       this.padById.get('jewelIn')!.setLabel('Jeweler', [{ icon: 'crystal', text: `${s.jewelIn + this.jewelInIncoming}/${this.caps.jewelIn}` }]);
@@ -2547,7 +2557,7 @@ export class Game {
     if (tg) return { x: tg.pos.x, z: tg.pos.z, hint: '💰 Catch the Treasure Goblin!' };
     if (c.free > 0) {
       for (const n of this.nodes.list) {
-        if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: isMineral(n.kind) ? '✨ Smash the golden rock!' : '✨ Chop the golden tree!' };
+        if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: `✨ ${nodeLabel(n.kind).verb} the golden ${nodeLabel(n.kind).name}!` };
       }
     }
     // standing on a build pad you can't pay into: say exactly what's missing
@@ -2557,10 +2567,10 @@ export class Game {
       const rem = this.unlockRemaining(u);
       const canPay = ((rem.gold ?? 0) > 0 && s.gold >= 1) || CARRY_TYPES.some((k) => (rem[k] ?? 0) > 0 && c.countOf(k) > 0);
       if (canPay) break;
-      const parts = (['gold', ...CARRY_TYPES] as const).filter((k) => (rem[k] ?? 0) > 0).map((k) => `${Math.ceil(rem[k]!)} ${k === 'gold' ? 'gold' : k + 's'}`);
-      if (!parts.length) break;
+      const parts = costText(rem);
+      if (!parts) break;
       const tip = (rem.plank ?? 0) > 0 && c.countOf('log') > 0 ? ' (logs → planks at the Sawmill)' : (rem.brick ?? 0) > 0 && c.countOf('stone') > 0 ? ' (stones → bricks at the Stonemason)' : '';
-      return { x: u.x, z: u.z, hint: `${u.label} needs ${parts.join(' + ')}${tip}` };
+      return { x: u.x, z: u.z, hint: `${u.label} needs ${parts}${tip}` };
     }
     const stones = c.countOf('stone');
     if (stones > 0) {
@@ -2582,7 +2592,7 @@ export class Game {
     }
     const bricks = c.countOf('brick');
     const statueWantsBricks = s.unlocks.mason?.done && !s.unlocks.monument?.done && (this.unlockRemaining(UNLOCK_BY_ID.monument).brick ?? 0) > 0;
-    if (!statueWantsBricks && (bricks >= 6 || (bricks > 0 && c.full))) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: 'Sell bricks at the Market (16 gold each!)' };
+    if (!statueWantsBricks && (bricks >= 6 || (bricks > 0 && c.full))) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: `Sell bricks at the Market (${fmt(Math.round(this.priceOf('brick')))} gold each!)` };
     if (this.world.mason && s.masonOut >= 8 && c.free >= 4 && c.count === 0 && Math.hypot(this.player.pos.x - BUILDINGS.masonOut.x, this.player.pos.z - BUILDINGS.masonOut.z) < 16)
       return { x: BUILDINGS.masonOut.x, z: BUILDINGS.masonOut.z, hint: 'Pick up the fresh bricks' };
     if (s.unlocks.monument?.done && !this.hud.state.prestige && s.stats.earned >= 8000 && Math.hypot(this.player.pos.x, this.player.pos.z) < 14 && c.count === 0)
@@ -2590,26 +2600,24 @@ export class Game {
     // late game: point at the next big build when hands are free (or carrying what it needs)
     // crystals on your back: the Jeweler (or its build pad) wants them
     if (c.countOf('crystal') > 0 && s.unlocks.jeweler?.done) return { x: BUILDINGS.jewelerIn.x, z: BUILDINGS.jewelerIn.z, hint: 'Bring crystals to the Jeweler' };
-    if (c.countOf('gem') > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💎 Sell gems at the market!' };
+    // goods the next builds still need are kept for them (see nextBuild)
+    if (c.countOf('gem') > 0 && !this.buildWants('gem')) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💎 Sell gems at the market!' };
+    const pearls = c.countOf('pearl');
+    const sea = pearls + c.countOf('fish');
+    // while in the lagoon: fill up first
+    if (sea > 0 && (sea >= 10 || c.full || !inRect(ZONE_BY_ID.lagoon.rect, this.player.pos.x, this.player.pos.z))) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: pearls ? '🦪 Sell pearls at the market!' : '🐟 Sell fish at the market!' };
     if (this.world.jeweler && s.jewelOut >= 6 && c.free > 0) return { x: BUILDINGS.jewelerOut.x, z: BUILDINGS.jewelerOut.z, hint: 'Gems are ready: grab them' };
     if (c.count === 0 && unopened(s) > 0 && lifetime(s, 'chests') === 0) return { x: BUILDINGS.relics.x, z: BUILDINGS.relics.z, hint: '🗝️ Open your first chest!' };
     if (this.wheelReadyIn() <= 0 && s.stats.spins === 0 && s.unlocks.north?.done) return { x: BUILDINGS.wheel.x, z: BUILDINGS.wheel.z, hint: '🎡 Free spin on the Lucky Wheel!' };
     for (const f of FACTORIES) {
       if (!this.factories.built.has(f.id)) continue;
-      if (c.countOf(f.input) > 0) return { x: f.inPad.x, z: f.inPad.z, hint: `Bring ${f.input} to the ${f.label}` };
-      if (this.factories.slot(f.id).out >= 6 && c.free > 0) return { x: f.outPad.x, z: f.outPad.z, hint: `${f.output === 'goldbar' ? 'Gold bars' : 'Runes'} are ready: grab them` };
+      if (c.countOf(f.input) > 0) return { x: f.inPad.x, z: f.inPad.z, hint: `Bring ${itemName(f.input)} to the ${f.label}` };
+      if (this.factories.slot(f.id).out >= 6 && c.free > 0) return { x: f.outPad.x, z: f.outPad.z, hint: `${title(itemName(f.output))} are ready: grab them` };
     }
-    // gold bars still pay for the next unlocks: only suggest selling them when nothing needs them
-    const needBar = UNLOCKS.some((u) => !s.unlocks[u.id]?.done && (!u.requires || s.unlocks[u.requires]?.done) && (this.unlockRemaining(u).goldbar ?? 0) > 0);
-    if (c.countOf('rune') + (needBar ? 0 : c.countOf('goldbar')) > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💰 Sell them at the market!' };
-    for (const id of ['mason', 'monument', 'caverns', 'jeweler', 'meadow', 'frost', 'smelter', 'ember', 'runeforge']) {
-      const u = UNLOCK_BY_ID[id];
-      if (s.unlocks[id]?.done || !(u.requires && s.unlocks[u.requires]?.done)) continue;
-      const rem = this.unlockRemaining(u);
-      const carrying = CARRY_TYPES.some((k) => (rem[k] ?? 0) > 0 && c.countOf(k) > 0);
-      if (c.count === 0 || carrying) return { x: u.x, z: u.z, hint: carrying ? `Bring it to the ${u.label}` : `Next: build the ${u.label}` };
-      break;
-    }
+    const loot = c.countOf('rune') + (this.buildWants('goldbar') ? 0 : c.countOf('goldbar'));
+    if (loot > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💰 Sell them at the market!' };
+    const build = this.nextBuild();
+    if (build) return build;
     if (s.unlocks.quarry?.done) return null;
     const logs = c.countOf('log');
     if (s.stats.felled === 0 || (c.count === 0 && s.sawIn === 0 && s.sawOut === 0 && s.marketStock.length === 0 && s.coinPile < 1 && s.gold < 5)) {
@@ -2624,6 +2632,28 @@ export class Game {
     if (s.unlocks.north?.done && !s.unlocks.quarry?.done && c.countOf('plank') >= 4) return { x: UNLOCK_BY_ID.quarry.x, z: UNLOCK_BY_ID.quarry.z, hint: 'Build the bridge with planks & stone' };
     if (logs > 0) return { x: BUILDINGS.sawmillIn.x, z: BUILDINGS.sawmillIn.z, hint: 'Drop logs at the Sawmill' };
     return null;
+  }
+
+  /** An unlock that can be worked on now still needs this. */
+  private buildWants(t: CarryType): boolean {
+    for (const u of UNLOCKS) if (!this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done) && (this.unlockRemaining(u)[t] ?? 0) > 0) return true;
+    return false;
+  }
+
+  /** Late game: the build that wants what you carry, else (hands free) the next one. */
+  private nextBuild(): { x: number; z: number; hint: string } | null {
+    const s = this.save;
+    const c = this.player.carrier;
+    let next: UnlockDef | null = null;
+    for (const id of BUILD_ORDER) {
+      const u = UNLOCK_BY_ID[id];
+      if (s.unlocks[id]?.done || !(u.requires && s.unlocks[u.requires]?.done)) continue;
+      next ??= u;
+      if (c.count === 0) break;
+      const rem = this.unlockRemaining(u);
+      if (CARRY_TYPES.some((k) => (rem[k] ?? 0) > 0 && c.countOf(k) > 0)) return { x: u.x, z: u.z, hint: `Bring it to ${the(u)}` };
+    }
+    return next && c.count === 0 ? { x: next.x, z: next.z, hint: `Next: ${next.kind === 'zone' ? 'open' : 'build'} ${the(next)}` } : null;
   }
 
   private updateGuide(dt: number): void {
@@ -2794,6 +2824,9 @@ export class Game {
     },
   };
 }
+
+const the = (u: UnlockDef) => (u.id === 'frost' ? u.label : `the ${u.label}`);
+const title = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 function removeOne<T>(arr: T[], v: T): void {
   const i = arr.indexOf(v);
