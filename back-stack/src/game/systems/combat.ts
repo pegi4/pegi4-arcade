@@ -131,6 +131,7 @@ export class Combat {
   private q = new THREE.Quaternion();
   private warned = false;
   private waveKills = 0;
+  private waveKings = 0;
   private waveEscaped = 0;
   /** Waves in a row without a thief getting away. */
   private cleanStreak = 0;
@@ -219,6 +220,7 @@ export class Combat {
     this.waveActive = true;
     this.warned = false;
     this.waveKills = 0;
+    this.waveKings = 0;
     this.waveEscaped = 0;
     this.waveStolen = 0;
     this.waveLootLost = 0;
@@ -444,11 +446,12 @@ export class Combat {
     g.sfx.enemyDie();
     g.save.stats.kills++;
     if (e.kind === 'treasure') {
-      const gold = Math.round((80 + g.save.wave * 25) * g.valueMul * (1 + g.perk('jackpot') * 0.5));
+      const gold = Math.round((80 + g.save.wave * 25) * g.valueMul * (1 + g.perk('jackpot') * 0.5) * g.relics.treasureDrop());
       for (let i = 0; i < 26; i++) g.pickups.spawn('coin', e.pos.x, 1, e.pos.z, gold / 26, 5);
       g.sfx.jackpot();
       g.shake(0.6);
       g.save.stats.treasures++;
+      g.relics.treasureCaught();
       g.toast(`💰 JACKPOT! Treasure Goblin dropped ${gold.toLocaleString('en-US')} gold`);
       g.react(3, 'treasure', e.pos);
       g.particles.burst(e.pos.x, 1.4, e.pos.z, { count: 70, color: [0xffc93c, 0xffe27a, 0xffffff, 0x9ad04a], speed: 8, up: 10, size: 0.17, life: 1.5, gravity: 10 });
@@ -465,6 +468,7 @@ export class Combat {
     for (let i = 0; i < pieces; i++) g.pickups.spawn('coin', e.pos.x, 0.8, e.pos.z, total / pieces, e.kind === 'boss' ? 4.5 : 2.6);
     if (e.kind === 'boss') {
       g.save.stats.bosses++;
+      this.waveKings++;
       g.shake(0.7);
       g.sfx.unlock2();
       g.toast(`The Goblin King is defeated! +${fmt(Math.round(total))} gold dropped`);
@@ -539,7 +543,13 @@ export class Combat {
         const total = held + this.waveEscaped;
         const clean = this.waveEscaped === 0;
         const bonus = Math.round(waveChest(s.wave) * g.valueMul * (total ? held / total : 1) * (clean ? 1.5 : 1));
+        // a king that fell leaves a chest: in the save with the finished wave
+        const king = this.waveKings > 0 && s.wave % BOSS.every === 0 ? g.relics.kingChest(s.wave) : null;
         if (bonus > 0) this.chest(bonus);
+        if (king) {
+          g.persist();
+          g.relics.announce(king.tier, king.n);
+        } else if (this.waveKings === 0 && s.wave % BOSS.every === 0 && s.chestWave < s.wave) g.toast('👑 The Goblin King got away with his chest!');
         this.cleanStreak = clean ? this.cleanStreak + 1 : 0;
         g.record('cleanWaves', this.cleanStreak);
         if (!clean) {
@@ -592,7 +602,7 @@ export class Combat {
       const pd = Math.hypot(pdx, pdz);
       const playerOk = pl.dead <= 0;
       if (e.kind === 'treasure') {
-        if (e.spawnT > TREASURE_LIFE) {
+        if (e.spawnT > TREASURE_LIFE + g.relics.treasureStay()) {
           this.vanish(e, i, 'It got away!');
           continue;
         }
@@ -775,7 +785,7 @@ export class Combat {
     for (const t of this.towers) {
       const cfg = TOWER[t.kind];
       const st = s.towers[t.slot];
-      t.cooldown -= dt;
+      t.cooldown -= dt * g.relics.towerRate(t.x, t.z);
       t.fireAnim = Math.max(0, t.fireAnim - dt * 3);
       const target = this.nearest(t.x, t.z, cfg.range, true);
       const dr = g.dragon;

@@ -7,6 +7,7 @@ import type { Game } from '../Game';
 
 const ORANGE = new THREE.MeshLambertMaterial({ color: 0xff8a2a, flatShading: true });
 const WHITE = new THREE.MeshLambertMaterial({ color: 0xfff4e6, flatShading: true });
+const GOLD = new THREE.MeshLambertMaterial({ color: 0xffc93c, emissive: 0x4a3000, flatShading: true });
 const DARK = new THREE.MeshLambertMaterial({ color: 0x2a1d16, flatShading: true });
 
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.Mesh {
@@ -21,6 +22,7 @@ export class Pet {
   group = new THREE.Group();
   pos = new THREE.Vector3();
   private body = new THREE.Group();
+  private crown = new THREE.Group();
   private tail: THREE.Object3D;
   private legs: THREE.Object3D[] = [];
   private yaw = 0;
@@ -51,6 +53,14 @@ export class Pet {
       head.add(part(new THREE.ConeGeometry(0.07, 0.18, 4), ORANGE, s * 0.1, 0.17, -0.02, 0, 0, -s * 0.2));
       head.add(part(new THREE.SphereGeometry(0.03, 6, 4), DARK, s * 0.07, 0.04, 0.13));
     }
+    // only worn once every relic has been found
+    this.crown.position.set(0, 0.2, -0.02);
+    this.crown.add(part(new THREE.CylinderGeometry(0.1, 0.085, 0.06, 8), GOLD, 0, 0, 0));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      this.crown.add(part(new THREE.ConeGeometry(0.03, 0.09, 4), GOLD, Math.cos(a) * 0.085, 0.07, Math.sin(a) * 0.085));
+    }
+    head.add(this.crown);
     b.add(head);
     // fluffy tail
     const tail = new THREE.Group();
@@ -78,15 +88,16 @@ export class Pet {
   }
 
   get radius(): number {
-    return PET.baseRadius + (this.level - 1) * PET.radiusPerLevel;
+    return (PET.baseRadius + (this.level - 1) * PET.radiusPerLevel) * this.g.relics.fox();
   }
 
   update(dt: number, time: number): void {
     const g = this.g;
     const p = g.player.pos;
-    const speed = Math.max(PET.baseSpeed + this.level * PET.speedPerLevel, g.speed * 1.12);
+    const speed = Math.max(PET.baseSpeed + this.level * PET.speedPerLevel, g.speed * 1.12) * g.relics.fox();
     // grow in after adoption
     if (this.group.scale.x < 1) this.group.scale.setScalar(Math.min(1, this.group.scale.x + dt * 2.5));
+    this.crown.visible = g.relics.complete;
     // look for something to fetch every so often
     this.seekT -= dt;
     if (this.seekT <= 0) {

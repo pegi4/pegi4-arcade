@@ -1,6 +1,8 @@
 // Persistent game state + a tiny observable store the React HUD subscribes to.
 import { type CarryType, type PerkId, type UpgradeId, CARRY_TYPES, CHESTS, PERKS, TOWER, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
 import type { HudKingdom } from './systems/hub';
+import type { HudReveal } from './systems/relics';
+import { PITY_EPIC, PITY_LEGENDARY, cleanRelics, cleanWorn, trimWorn } from './relics';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
 
 /** Season counters; folded into meta.life when a New Season starts. */
@@ -46,6 +48,8 @@ export interface SaveData {
   wave: number;
   /** Last wave whose dragon already appeared (reloading can't bring it back). */
   dragonWave: number;
+  /** Last king wave whose chest was paid this season. */
+  chestWave: number;
   waveTimer: number;
   px: number;
   pz: number;
@@ -100,6 +104,15 @@ export interface Meta {
   /** Unopened chests by tier: Wooden, Iron, Royal, Elder. */
   chests: number[];
   dust: number;
+  /** Relic id -> level 1-5 (only owned ones). */
+  relics: Record<string, number>;
+  /** Relics being worn. */
+  worn: string[];
+  /** Chests opened since the last Epic (or better) / Legendary. */
+  pityEpic: number;
+  pityLeg: number;
+  /** Treasure Goblins caught, ever (every 6th drops a chest). */
+  treasureN: number;
 }
 
 export function reducedMotion(): boolean {
@@ -120,7 +133,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0 };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0 };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -149,6 +162,7 @@ export function defaultSave(): SaveData {
     dropped: [],
     wave: 0,
     dragonWave: 0,
+    chestWave: 0,
     waveTimer: WAVES.firstDelay,
     px: 0,
     pz: 2.5,
@@ -196,6 +210,8 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   },
   records: (raw) => numMap(raw, RECORD_KEYS, 0, 1e18, false),
   chests: (raw) => numList(raw, CHESTS.length, 0, 9999, true),
+  relics: cleanRelics,
+  worn: cleanWorn,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -213,6 +229,10 @@ function cleanMeta(raw: unknown): Meta {
   m.wheelPending = wp >= 0 && wp < 8 ? wp : -1;
   m.gifted = m.gifted ? 1 : 0;
   m.dust = clampNum(m.dust, 0, 1e9, true, 0);
+  m.worn = trimWorn(m.worn, m.relics);
+  m.pityEpic = clampNum(m.pityEpic, 0, PITY_EPIC - 1, true, 0);
+  m.pityLeg = clampNum(m.pityLeg, 0, PITY_LEGENDARY - 1, true, 0);
+  m.treasureN = clampNum(m.treasureN, 0, 1e9, true, 0);
   return m;
 }
 
@@ -249,7 +269,7 @@ function parseSave(raw: string): SaveData {
   if (isObj(parsed.factories)) {
     for (const [k, f] of Object.entries(parsed.factories as Record<string, unknown>)) if (isObj(f)) merged.factories[k] = { in: clampNum(f.in, 0, 1e6, true, 0), out: clampNum(f.out, 0, 1e6, true, 0) };
   }
-  for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave'] as const) {
+  for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave', 'chestWave'] as const) {
     if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
   }
   // saves from before the goal chain: let the game fast-forward it
@@ -438,6 +458,8 @@ export interface HudState {
   hubBadge: number;
   /** Kingdom hub modal. */
   kingdom: HudKingdom | null;
+  /** Chest being opened (its result is already in the save). */
+  reveal: HudReveal | null;
 }
 
 export interface HudToast {
@@ -506,6 +528,7 @@ export class HudStore {
     settings: defaultSettings(),
     hubBadge: -1,
     kingdom: null,
+    reveal: null,
   };
   private listeners = new Set<Listener>();
 

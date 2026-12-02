@@ -52,10 +52,13 @@ import { WALL_REPAIR, Walls } from './systems/walls';
 import { Dragon } from './systems/dragon';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
-import { HudStore, STAT_KEYS, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultSave, defaultUpgrades, loadInfo, loadSave, migrate, writeSave } from './state';
+import { HudStore, STAT_KEYS, type HudUpgrade, type HudWall, type RecordKey, type SaveData, type Settings, clearSave, defaultSave, defaultUpgrades, lifetime, loadInfo, loadSave, migrate, writeSave } from './state';
 import { Feel, type Tier } from './systems/feel';
-import { Hub } from './systems/hub';
+import { Hub, unopened } from './systems/hub';
+import { Relics } from './systems/relics';
+import { Crates } from './fx/crates';
 import { Toasts } from './toasts';
+import { RELICS } from './relics';
 import { goalAt } from './goals';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID } from './achievements';
 import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
@@ -70,6 +73,10 @@ const DUSK_FOG = new THREE.Color(0x2b2558);
 const WALL_SHORT: Record<string, string> = { wallN: 'North', wallE: 'Gate', wallW: 'West', wallS: 'South' };
 const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
+
+const COIN_ONLY: readonly ItemType[] = ['coin'];
+/** All bonus yields together add at most this per node. */
+const MAX_EXTRA_YIELD = 2;
 
 export class Game {
   renderer: THREE.WebGLRenderer;
@@ -100,6 +107,8 @@ export class Game {
   factories: Factories;
   feel: Feel;
   hub: Hub;
+  relics: Relics;
+  crates: Crates;
   private toasts: Toasts;
   pads: Pad[] = [];
   private repairPads = new Map<string, Pad>();
@@ -148,6 +157,8 @@ export class Game {
   private prestigeDismissed = false;
   private shopDismissed = false;
   private wheelDismissed = false;
+  /** Starts true: a save made on the pad doesn't open the window by itself. */
+  private relicsDismissed = true;
   /** Wheel prize waiting for the spin animation to finish. */
   private wheelPrize: number | null = null;
   pet: Pet | null = null;
@@ -205,6 +216,9 @@ export class Game {
     this.world = new World(this.scene);
     this.nodes = new Nodes(this.scene);
     this.nodes.onFelled = (n) => this.onFelled(n);
+    this.nodes.respawnMul = (n) => this.relics.regrow(n);
+    this.nodes.goldenMul = () => this.relics.goldenOften();
+    this.crates = new Crates(this.scene);
     this.player = new Player(this.scene);
     this.economy = new Economy(this);
     this.workers = new Workers(this);
@@ -215,6 +229,7 @@ export class Game {
     this.toasts = new Toasts(hud);
     this.feel = new Feel(this);
     this.hub = new Hub(this);
+    this.relics = new Relics(this);
     this.feel.applySettings();
     hud.set({ settings: this.save.meta.settings });
 
@@ -311,6 +326,8 @@ export class Game {
     // fun corner by the campfire: always there
     add(new Pad('wheel', 'wheel', B.wheel.x, B.wheel.z, 2.0, 0xff7ab6)).setLabel('Lucky Wheel', [], 'wheel');
     add(new Pad('starShop', 'starShop', B.starShop.x, B.starShop.z, 2.0, 0x6ec6ff)).setLabel('Star Shop', [], 'star');
+    add(new Pad('relics', 'relics', B.relics.x, B.relics.z, 2.0, 0xc9a8ff)).setLabel('Relics', [], 'chest');
+    if (!this.relics.unlocked) this.padById.get('relics')!.hide(false);
   }
 
   private applySave(): void {
@@ -343,6 +360,7 @@ export class Game {
     const cap = this.player.carrier.capacity;
     this.player.carrier.setStack(stk.slice(0, cap));
     for (const t of stk.slice(cap)) this.pickups.spawn(t, this.player.pos.x + (Math.random() - 0.5) * 2, 0.6, this.player.pos.z + (Math.random() - 0.5) * 2, 1, 2);
+    this.player.hp = this.maxHp;
     this.player.setTractor(s.upgrades.tractor > 0);
     if (s.upgrades.truck > 0) this.player.setTruck(true);
     if (s.upgrades.pet > 0) this.spawnPet(false);
@@ -371,23 +389,30 @@ export class Game {
     s.lastSeen = Math.max(s.lastSeen, Date.now());
   }
 
-  private applyUpgrades(): void {
+  applyUpgrades(): void {
     const u = this.save.upgrades;
-    this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0) + (u.truck ? 40 : 0);
+    this.player.carrier.capacity = PLAYER.baseCapacity + u.capacity * PLAYER.capacityPerLevel + (u.tractor ? 20 : 0) + (u.truck ? 40 : 0) + this.relics.capacity();
     this.caps = buildingCaps(u);
     for (const w of this.workers.list) w.carrier.capacity = Worker.baseCapacity(w.kind) + this.crewCap;
   }
 
   /** Sale price multiplier: Better Prices upgrade x prestige stars. */
   get valueMul(): number {
-    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar) * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel);
+    return (1 + this.save.upgrades.value * 0.1) * (1 + this.save.meta.stars * STARS.valuePerStar) * (1 + this.save.upgrades.mastery * MASTERY.valuePerLevel) * this.relics.priceMul;
+  }
+  /** What the market pays for one item right now. */
+  priceOf(t: CarryType): number {
+    return ITEM_VALUE[t] * this.valueMul * this.relics.goods(t);
+  }
+  get maxHp(): number {
+    return PLAYER.maxHp + this.relics.maxHp();
   }
   /** Star Shop perk level. */
   perk(id: PerkId): number {
     return this.save.meta.perks[id] ?? 0;
   }
   get crewSpeed(): number {
-    return 1 + this.save.upgrades.crew * 0.08;
+    return (1 + this.save.upgrades.crew * 0.08) * this.relics.helpers();
   }
   get crewCap(): number {
     return this.save.upgrades.crew;
@@ -401,7 +426,11 @@ export class Game {
 
   /** Chance that a building's craft comes out double. */
   overdrive(id: OverdriveId): number {
-    return overdriveChance(id, this.save.upgrades[id]);
+    return this.overdriveAt(id, this.save.upgrades[id]);
+  }
+
+  private overdriveAt(id: OverdriveId, level: number): number {
+    return overdriveChance(id, level) + this.relics.double();
   }
 
   ammoCap(kind: TowerKind): number {
@@ -410,7 +439,7 @@ export class Game {
 
   get speed(): number {
     const u = this.save.upgrades;
-    return (PLAYER.baseSpeed + speedBonus(u.speed)) * (u.tractor ? 1.22 : 1) * (u.truck ? 1.15 : 1) * this.starSpeed * (this.frenzyT > 0 ? 1.4 : 1);
+    return (PLAYER.baseSpeed + speedBonus(u.speed)) * (u.tractor ? 1.22 : 1) * (u.truck ? 1.15 : 1) * this.starSpeed * this.relics.speed() * (this.frenzyT > 0 ? 1.4 : 1);
   }
   get power(): number {
     return PLAYER.basePower + this.save.upgrades.power * PLAYER.powerPerLevel;
@@ -556,7 +585,7 @@ export class Game {
 
   /** Stars a New Season would award right now. */
   prestigeGain(): number {
-    return starsForSeason(this.save.stats.earned);
+    return starsForSeason(this.save.stats.earned, this.relics.stars());
   }
 
   /** The Elder Dragon finale is raging (the season ends when it's over). */
@@ -577,7 +606,9 @@ export class Game {
       const bonus = slain ? Math.max(1, Math.round(this.prestigeGain() * ELDER.bonusStarFrac)) : 0;
       s.meta.finaleState = 2;
       s.meta.finaleBonus = bonus;
+      if (slain) this.relics.addChest(2);
       this.persist();
+      if (slain) this.relics.announce(2);
       if (slain) this.toast(`🌋 +${bonus} bonus stars for slaying the Elder Dragon!`);
       if (slain) this.react(5, 'elder');
       // let the moment land, then roll over into the new season
@@ -796,8 +827,7 @@ export class Game {
 
   /** Put unopened chests on the pile (tier 0 Wooden … 3 Elder). Persist before showing anything. */
   addChest(tier: number, n = 1): void {
-    const c = this.save.meta.chests;
-    c[tier] = Math.max(0, Math.min(9999, c[tier] + n));
+    this.relics.addChest(tier, n);
   }
 
   overlayText(pos: THREE.Vector3, text: string, kind: 'gold' | 'wood' | 'stone' | 'bad' | 'info' | 'big', yOff = 2): void {
@@ -885,15 +915,19 @@ export class Game {
     const byPlayer = carrier === this.player.carrier;
     const golden = n.golden;
     // felling something gives the FRENZY meter an extra kick
-    if (byPlayer) this.chargeFrenzy();
-    const yields = n.yields * (golden ? 4 : 1) * (byPlayer && this.frenzyT > 0 ? 2 : 1);
+    if (byPlayer) {
+      this.chargeFrenzy();
+      this.relics.onFelled(n);
+    }
+    const extra = Math.min(MAX_EXTRA_YIELD, byPlayer ? this.relics.extraYield(n) : 0);
+    const yields = (n.yields + extra) * (golden ? 4 : 1) * (byPlayer && this.frenzyT > 0 ? 2 : 1);
     if (type === 'pearl') this.save.stats.pearls += yields;
     else if (type === 'fish') this.save.stats.fish += yields;
     if (golden) {
       this.save.stats.golden++;
       n.golden = false;
       n.dirty = true;
-      const gold = Math.round((30 + this.save.wave * 12) * this.valueMul * (1 + this.perk('golden') * 0.35));
+      const gold = Math.round((30 + this.save.wave * 12) * this.valueMul * (1 + this.perk('golden') * 0.35) * this.relics.goldenPay());
       for (let i = 0; i < 18; i++) this.pickups.spawn('coin', n.x, 1.2, n.z, gold / 18, 4.5);
       this.overlay.text(this.tmp.set(n.x, 3.2, n.z), `GOLDEN! +${gold}`, 'big');
       this.sfx.jackpot();
@@ -1047,6 +1081,7 @@ export class Game {
     const l = Math.hypot(dx, dz) || 1;
     this.moveAgent(p.pos, p.pos.x + (dx / l) * 0.35, p.pos.z + (dz / l) * 0.35, PLAYER.radius, null);
     this.overlayText(p.pos, `-${Math.round(dmg)}`, 'bad', 2.2);
+    if (p.hp <= 0 && this.relics.revive()) return;
     if (p.hp <= 0) {
       p.hp = 0;
       p.dead = 2.2;
@@ -1243,7 +1278,7 @@ export class Game {
     mk('workers', nextHire === 'carrier' ? 'Hire Carrier' : 'Hire Lumberjack', `${u.workers} helpers`, nextHire === 'carrier' ? 'hauls planks → market' : 'chops trees → sawmill');
     const c = this.caps;
     const od = (id: OverdriveId, lvl = u[id]) => {
-      const p = overdriveChance(id, lvl);
+      const p = this.overdriveAt(id, lvl);
       return p > 0 ? ` · x2 ${Math.round(p * 1000) / 10}%` : '';
     };
     const nc = buildingCaps({ ...u, sawmill: u.sawmill + 1, market: u.market + 1, towers: u.towers + 1, mason: u.mason + 1 });
@@ -1398,12 +1433,13 @@ export class Game {
 
     // pickups: player auto-collects nearby items & coins
     if (this.player.dead <= 0) {
-      this.collectPickups(this.player.pos, this.player.carrier, 1.7, CARRY_TYPES);
-      this.collectPickups(this.player.pos, this.player.carrier, 3.6, ['coin']);
+      this.collectPickups(this.player.pos, this.player.carrier, 1.7 + this.relics.v('magnet'), CARRY_TYPES);
+      this.collectPickups(this.player.pos, this.player.carrier, 3.6 + this.relics.v('magnet'), COIN_ONLY);
     }
 
     // render dynamic items
     this.player.carrier.render(this.items, this.time, this.tmp);
+    this.crates.update(dt, this.time, this.player.carrier, this.save.meta.chests);
     this.workers.render(this.time);
     this.economy.render();
     this.factories.render();
@@ -1461,7 +1497,7 @@ export class Game {
       p.swingT = -1;
       if (p.dead <= 0) {
         p.pos.set(BUILDINGS.campfire.x, 0, BUILDINGS.campfire.z + 2.5);
-        p.hp = PLAYER.maxHp;
+        p.hp = this.maxHp;
         p.invuln = 2.5;
         this.particles.burst(p.pos.x, 1, p.pos.z, { count: 20, color: [0xffffff, 0x9dff8a], speed: 3, up: 5, size: 0.12 });
       }
@@ -1470,7 +1506,7 @@ export class Game {
       return;
     }
     if (p.invuln > 0) p.invuln -= dt;
-    if (this.time - p.lastHurt > PLAYER.regenDelay && p.hp < PLAYER.maxHp) p.hp = Math.min(PLAYER.maxHp, p.hp + PLAYER.regenRate * dt);
+    if (this.time - p.lastHurt > PLAYER.regenDelay && p.hp < this.maxHp) p.hp = Math.min(this.maxHp, p.hp + PLAYER.regenRate * dt);
 
     // input -> world direction (screen up = away from camera)
     const inp = this.joystick.read();
@@ -1515,7 +1551,7 @@ export class Game {
       p.swingT += dt / (PLAYER.swingTime * (p.hasTractor ? 0.85 : 1) * (this.frenzyT > 0 ? 0.55 : 1));
       if (!p.swingHit && p.swingT >= 0.55) {
         p.swingHit = true;
-        this.playerStrike(reach);
+        this.swing(reach);
       }
       if (p.swingT >= 1) p.swingT = -1;
     }
@@ -1532,7 +1568,21 @@ export class Game {
     }
   }
 
-  private playerStrike(reach: number): void {
+  /** One swing lands; the Echo Axe may repeat it a moment later (the echo never echoes). */
+  private swing(reach: number): void {
+    const echo = this.relics.onSwing();
+    this.playerStrike(reach);
+    this.relics.afterStrike();
+    if (!echo) return;
+    this.addTimer(0.11, () => {
+      if (this.player.dead > 0) return;
+      this.overlayText(this.player.pos, 'ECHO!', 'info', 2.6);
+      this.playerStrike(reach, true);
+      this.relics.afterStrike();
+    });
+  }
+
+  private playerStrike(reach: number, echo = false): void {
     const p = this.player;
     const cleave = 1 + Math.floor(this.save.upgrades.power / 4);
     // enemies in reach
@@ -1542,17 +1592,17 @@ export class Game {
       .slice(0, cleave + 1);
     if (enemies.length) {
       for (const e of enemies) {
-        const crit = this.critRoll(e.pos);
-        this.combat.damage(e, this.power * crit, p.pos.x, p.pos.z, true, crit > 1);
+        const crit = this.critRoll(e.pos, true);
+        this.combat.damage(e, this.power * crit * (e.kind === 'boss' ? this.relics.bane() : 1), p.pos.x, p.pos.z, true, crit > 1);
       }
-      this.chargeFrenzy();
+      if (!echo) this.chargeFrenzy();
       return;
     }
     const dr = this.dragon;
     if (dr.landed && dr.alt < 1 && Math.hypot(dr.pos.x - p.pos.x, dr.pos.z - p.pos.z) < reach + 2.4) {
-      const crit = this.critRoll(dr.pos);
-      dr.damage(this.power * 2 * crit * (this.frenzyT > 0 ? 1.5 : 1), true, crit > 1);
-      this.chargeFrenzy();
+      const crit = this.critRoll(dr.pos, true);
+      dr.damage(this.power * 2 * crit * this.relics.bane() * (this.frenzyT > 0 ? 1.5 : 1), true, crit > 1);
+      if (!echo) this.chargeFrenzy();
       return;
     }
     const nodes = this.nodes.list
@@ -1560,11 +1610,11 @@ export class Game {
       .sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))
       .slice(0, cleave);
     for (const n of nodes) this.hitNode(n, this.power * this.critRoll(this.tmp2.set(n.x, 0.4, n.z)), p.pos, p);
-    if (nodes.length) this.chargeFrenzy();
+    if (nodes.length && !echo) this.chargeFrenzy();
   }
 
   /** 15% chance (30% in FRENZY) of a 3x critical strike, with fanfare. */
-  private critRoll(at: THREE.Vector3): number {
+  private critRoll(at: THREE.Vector3, foe = false): number {
     if (Math.random() >= (this.frenzyT > 0 ? 0.3 : 0.15)) return 1;
     this.save.stats.crits++;
     this.sfx.crit();
@@ -1572,7 +1622,7 @@ export class Game {
     this.feel.haptic('crit');
     this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', 'big');
     this.particles.burst(at.x, 1.2, at.z, { count: 14, color: [0xffffff, 0xffe14a, 0xff9f1c], speed: 6, up: 4, size: 0.12, life: 0.5 });
-    return 3;
+    return foe ? this.relics.critFoe() : 3;
   }
 
   // ---------------------------------------------------------------------------
@@ -1723,7 +1773,7 @@ export class Game {
     if (this.frenzyMeter >= 1) {
       this.frenzyMeter = 0;
       this.frenzyHits = 0;
-      this.frenzyT = 10 + this.perk('frenzy') * 2;
+      this.frenzyT = 10 + this.perk('frenzy') * 2 + this.relics.v('aurora');
       this.save.stats.frenzies++;
       this.sfx.frenzy();
       this.shake(0.4);
@@ -1765,7 +1815,7 @@ export class Game {
       }
     }
     if (this.goldenT > 0) return;
-    this.goldenT = (45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35);
+    this.goldenT = (45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35) / this.relics.goldenOften();
     if (anyGolden) return;
     const p = this.player.pos;
     const cands = this.nodes.list.filter((n) => n.state === 'alive' && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < 26);
@@ -1780,13 +1830,19 @@ export class Game {
 
   /** Back-to-back sales build a combo that pays bonus gold on the spot. */
   private saleCombo(t: CarryType, priceFactor = 1): void {
-    this.comboN = this.time - this.lastSaleT < 0.9 ? this.comboN + 1 : 1;
+    this.comboN = this.time - this.lastSaleT < 0.9 + this.relics.v('longCombo') ? this.comboN + 1 : 1;
     this.lastSaleT = this.time;
     this.record('combo', this.comboN);
     const level = Math.floor(this.comboN / 8);
-    const price = ITEM_VALUE[t] * this.valueMul * priceFactor;
-    const mult = Math.min(3, 1 + level * 0.25);
-    this.record('bestSale', price * mult);
+    const price = this.priceOf(t) * priceFactor;
+    const mult = Math.min(3 + this.relics.v('goldScale'), 1 + level * 0.25);
+    const bell = this.relics.bellBonus();
+    this.record('bestSale', price * (mult + bell));
+    if (bell) {
+      this.addGold(price * bell, null);
+      this.addTally('combo', price * bell, 'gold');
+      this.sfx.combo(8);
+    }
     if (level <= 0) return;
     const bonus = price * (mult - 1);
     this.addGold(bonus, null);
@@ -1837,6 +1893,7 @@ export class Game {
     let onPrestige = false;
     let onShop = false;
     let onWheel = false;
+    let onRelics = false;
     for (const pad of this.pads) {
       const occ = p.dead <= 0 && pad.contains(p.pos.x, p.pos.z);
       pad.occupied = occ;
@@ -1857,6 +1914,11 @@ export class Game {
       }
       if (pad.kind === 'starShop') {
         onShop = pad.stay > 0.35;
+        continue;
+      }
+      if (pad.kind === 'relics') {
+        // it lies on the way to the west gate: only a deliberate stop opens it
+        onRelics = this.relicsDismissed || (pad.stay > 0.45 && p.speed01 < 0.25);
         continue;
       }
       if (pad.kind === 'wheel') {
@@ -1896,6 +1958,15 @@ export class Game {
       this.sfx.pop();
       this.hud.set({ shop: this.shopState() });
     } else if (!shop && this.hud.state.shop) this.hud.set({ shop: null });
+    // Relics: opens the Kingdom window once per visit
+    if (!onRelics) this.relicsDismissed = false;
+    else if (!this.relicsDismissed) {
+      this.relicsDismissed = true;
+      if (!this.hud.state.kingdom) {
+        this.sfx.pop();
+        this.hub.open('relics');
+      }
+    }
     // Lucky Wheel (a spin in progress keeps the dialog open until it lands)
     if (!onWheel) this.wheelDismissed = false;
     const wheel = (onWheel && !this.wheelDismissed) || this.wheelPrize !== null;
@@ -2117,6 +2188,12 @@ export class Game {
       wp.setLabel('Lucky Wheel', [{ icon: 'wheel', text: left <= 0 ? 'FREE SPIN!' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, done: left <= 0 }]);
       const avail = s.meta.stars - s.meta.starsSpent;
       this.padById.get('starShop')!.setLabel('Star Shop', [{ icon: 'star', text: `${avail}` }]);
+      const rp = this.padById.get('relics')!;
+      if (this.relics.unlocked) {
+        if (!rp.visible) rp.show(true);
+        const n = unopened(s);
+        rp.setLabel('Relics', [{ icon: 'chest', text: `${n}`, done: n > 0 }]);
+      }
     }
     if (this.world.mason) {
       this.padById.get('masonIn')!.setLabel('Stonemason', [{ icon: 'stone', text: `${s.masonIn + this.masonInIncoming}/${this.caps.masonIn}` }]);
@@ -2214,10 +2291,11 @@ export class Game {
       }
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
-          // stock is full: a trader buys the rest on the spot at 70%
+          // stock is full: a trader buys the rest on the spot at 70% (Merchant's Seal: more)
+          const seal = this.relics.traderPays();
           const t = c.take(['meat', 'stone', 'log', 'fish', 'plank', 'crystal', 'ore', 'brick', 'obsidian', 'gem', 'pearl', 'goldbar', 'rune'], from);
           if (!t) return false;
-          const v = ITEM_VALUE[t] * this.valueMul * 0.7;
+          const v = this.priceOf(t) * seal;
           this.pend.gold += v;
           const dest = new THREE.Vector3(BUILDINGS.market.x, 1.3, BUILDINGS.market.z + 0.6);
           this.flyers.launch(t, from.clone(), () => dest, () => {
@@ -2227,10 +2305,10 @@ export class Game {
             this.countSale(t);
             this.sfx.coin();
           }, 0.32, 1.3);
-          this.saleCombo(t, 0.7);
+          this.saleCombo(t, seal);
           if (!this.quickSellTold) {
             this.quickSellTold = true;
-            this.toast('Market full: a trader buys the rest now at 70% price');
+            this.toast(`Market full: a trader buys the rest now at ${Math.round(seal * 100)}% price`);
           }
           return true;
         }
@@ -2372,10 +2450,10 @@ export class Game {
     // MAX badge
     if (p.carrier.count >= p.carrier.capacity && p.dead <= 0) {
       p.carrier.slotWorld(p.carrier.count, this.tmp);
-      this.tmp.y += 0.35;
+      this.tmp.y += 0.35 + this.crates.height;
       this.overlay.setMax(this.tmp, cam, this.time);
     } else this.overlay.setMax(null, cam, this.time);
-    if (p.hp < PLAYER.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / PLAYER.maxHp, cam, 'hp');
+    if (p.hp < this.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / this.maxHp, cam, 'hp');
     for (const e of this.combat.enemies) {
       if (e.state === 'dying' || e.hp >= e.maxHp) continue;
       this.overlay.bar(this.tmp.set(e.pos.x, 1.9 * e.scale, e.pos.z), e.hp / e.maxHp, cam, 'enemy');
@@ -2449,6 +2527,7 @@ export class Game {
     if (c.countOf('crystal') > 0 && s.unlocks.jeweler?.done) return { x: BUILDINGS.jewelerIn.x, z: BUILDINGS.jewelerIn.z, hint: 'Bring crystals to the Jeweler' };
     if (c.countOf('gem') > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💎 Sell gems at the market!' };
     if (this.world.jeweler && s.jewelOut >= 6 && c.free > 0) return { x: BUILDINGS.jewelerOut.x, z: BUILDINGS.jewelerOut.z, hint: 'Gems are ready: grab them' };
+    if (c.count === 0 && unopened(s) > 0 && lifetime(s, 'chests') === 0) return { x: BUILDINGS.relics.x, z: BUILDINGS.relics.z, hint: '🗝️ Open your first chest!' };
     if (this.wheelReadyIn() <= 0 && s.stats.spins === 0 && s.unlocks.north?.done) return { x: BUILDINGS.wheel.x, z: BUILDINGS.wheel.z, hint: '🎡 Free spin on the Lucky Wheel!' };
     for (const f of FACTORIES) {
       if (!this.factories.built.has(f.id)) continue;
@@ -2544,7 +2623,7 @@ export class Game {
       muted: s.muted,
       hint: this.guideHint,
       hp: Math.ceil(this.player.hp),
-      maxHp: PLAYER.maxHp,
+      maxHp: this.maxHp,
       fps: this.showFps ? this.fps : 0,
       stars: s.meta.stars,
       season: s.meta.seasons + 1,
@@ -2623,6 +2702,12 @@ export class Game {
     chest: (tier = 0, n = 1) => {
       this.addChest(tier, n);
       this.persist();
+    },
+    /** Own a relic (all of them without an id); worn ones update at once. */
+    relic: (id?: string, level = 1, wear = false) => {
+      for (const d of RELICS) if (!id || d.id === id) this.save.meta.relics[d.id] = level;
+      if (id && wear && !this.save.meta.worn.includes(id)) this.save.meta.worn.push(id);
+      this.relics.refresh();
     },
     dust: (n: number) => (this.save.meta.dust = Math.max(0, this.save.meta.dust + n)),
     migrate: () => {

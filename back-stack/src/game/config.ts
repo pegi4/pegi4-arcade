@@ -293,8 +293,8 @@ export const STARS = {
   startGoldPerStar: 60,
 };
 
-export function starsForSeason(earned: number): number {
-  return Math.max(1, Math.floor(Math.sqrt(Math.max(0, earned) / STARS.divisor)));
+export function starsForSeason(earned: number, mul = 1): number {
+  return Math.max(1, Math.floor(Math.sqrt(Math.max(0, earned) / STARS.divisor) * mul));
 }
 
 export const BOSS = { every: 5, baseHp: 70, hpPerWave: 14, speed: 1.55, dmg: 5, scale: 1.75 };

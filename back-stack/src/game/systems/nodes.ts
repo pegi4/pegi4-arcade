@@ -15,6 +15,16 @@ export const isMineral = (k: NodeKind) => k === 'rock' || k === 'crystal' || k =
 export function nodeItem(k: NodeKind): CarryType {
   return k === 'rock' ? 'stone' : k === 'crystal' ? 'crystal' : k === 'ore' ? 'ore' : k === 'obsidian' ? 'obsidian' : k === 'clam' ? 'pearl' : k === 'fishspot' ? 'fish' : 'log';
 }
+
+/** Seconds until a felled node grows back. */
+export function respawnOf(k: NodeKind): number {
+  return !isMineral(k) ? TREE.respawn : k === 'crystal' ? CRYSTAL.respawn : k === 'ore' ? ORE.respawn : k === 'obsidian' ? OBSIDIAN.respawn : k === 'clam' ? CLAM.respawn : k === 'fishspot' ? FISH.respawn : ROCK.respawn;
+}
+/** All respawn bonuses together never go below this. */
+const RESPAWN_FLOOR = 0.5;
+/** Chance that a node grows back golden. */
+const GOLDEN_REGROW = 0.025;
+
 export type NodeState = 'hidden' | 'alive' | 'falling' | 'stump' | 'growing';
 
 export interface ResNode {
@@ -42,6 +52,8 @@ export interface ResNode {
   delay: number;
   /** Rare jackpot node: tinted gold, sparkles, pays out big. */
   golden: boolean;
+  /** Seismic Pick: this one regrows almost at once. */
+  quick: boolean;
   /** Seconds since it turned golden (it fades back after a while). */
   goldenAge: number;
 }
@@ -82,6 +94,9 @@ export class Nodes {
   private axis = new THREE.Vector3();
   private q2 = new THREE.Quaternion();
   onFelled: ((n: ResNode) => void) | null = null;
+  /** Respawn time factor (bonuses) and golden chance factor. */
+  respawnMul: (n: ResNode) => number = () => 1;
+  goldenMul: () => number = () => 1;
 
   constructor(scene: THREE.Scene) {
     const rnd = mulberry32(1337);
@@ -180,7 +195,7 @@ export class Nodes {
       claimedBy: -1,
       radius: kind === 'fishspot' ? 0.5 : kind === 'clam' ? 0.6 : crystal ? 0.75 : isRock ? 0.85 : big ? 0.42 : 0.34,
       yields: kind === 'clam' ? 1 : crystal ? 2 : isRock ? 2 : big ? 3 : 2,
-      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0,
+      lastHitter: null, dirty: true, delay: 0, golden: false, goldenAge: 0, quick: false,
     };
   }
 
@@ -281,9 +296,10 @@ export class Nodes {
           break;
         case 'stump':
           n.t += dt;
-          if (n.t >= (this.isTree(n) ? TREE.respawn : n.kind === 'crystal' ? CRYSTAL.respawn : n.kind === 'ore' ? ORE.respawn : n.kind === 'obsidian' ? OBSIDIAN.respawn : n.kind === 'clam' ? CLAM.respawn : n.kind === 'fishspot' ? FISH.respawn : ROCK.respawn)) {
+          if (n.t >= (n.quick ? 1 : respawnOf(n.kind) * Math.max(RESPAWN_FLOOR, this.respawnMul(n)))) {
+            n.quick = false;
             n.state = 'growing';
-            n.golden = Math.random() < 0.025;
+            n.golden = Math.random() < GOLDEN_REGROW * this.goldenMul();
             n.goldenAge = 0;
             n.t = 0;
             n.delay = 0;

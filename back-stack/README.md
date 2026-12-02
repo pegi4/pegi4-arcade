@@ -51,6 +51,7 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 - **Elder Dragon finale:** starting a New Season unleashes a giant golden-black Elder Dragon that sets the camp on fire for 50 seconds. Slay it for +50% bonus stars, or watch the town burn.
 - **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold).
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
+- **Relics and chests (🏰 Kingdom, or the Relics pad by the campfire):** Goblin Kings, dragons, Elder Dragons and every 6th Treasure Goblin carry chests. They hold 28 relics in six sets plus four Legendaries; wear 3 to 6 of them, level them with dust from duplicates, and complete sets for permanent bonuses. The odds and guarantees are shown in the game.
 
 Progress auto-saves to `localStorage`.
 

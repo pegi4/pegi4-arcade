@@ -4,6 +4,7 @@ import type { HudState, HudStore, HudUpgrade } from '../state';
 import { iconUrl, type IconKind } from '../fx/icons';
 import { fmt } from '../util';
 import { Kingdom } from './Kingdom';
+import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
 
 function useHud(store: HudStore): HudState {
@@ -423,10 +424,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const trophies = s.achievements;
   const advisor = s.advisor;
   const kingdom = s.kingdom;
+  const reveal = s.reveal;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom);
-  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal]);
 
   const buy = useCallback(
     (id: HudUpgrade['id']) => {
@@ -599,6 +601,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       {trophies && !splash && !menu && <Trophies list={trophies} game={game} />}
       {advisor && !splash && !menu && <Advisor adv={advisor} game={game} />}
       {kingdom && !splash && !menu && <Kingdom k={kingdom} game={game} />}
+      {reveal && !splash && !menu && <ChestReveal key={reveal.seq} r={reveal} game={game} />}
 
       {s.dragon && (
         <div className={`dragon-bar ${s.dragon.elder ? 'elder' : ''}`}>

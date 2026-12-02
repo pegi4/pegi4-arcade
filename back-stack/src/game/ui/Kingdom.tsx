@@ -2,26 +2,9 @@
 import { useEffect, type FC } from 'react';
 import type { Game } from '../Game';
 import type { HubRow, HudKingdom, KingdomTab, KingdomViews } from '../systems/hub';
-import { fmt } from '../util';
+import { RelicsPanel } from './Relics';
 
 type Panel<K extends KingdomTab> = FC<{ view: KingdomViews[K]; game: Game }>;
-
-const Relics: Panel<'relics'> = ({ view }) => (
-  <>
-    <p className="hub-lead">{view.total ? `${view.total} unopened chest${view.total > 1 ? 's' : ''}` : 'No unopened chests'}</p>
-    <div className="chest-row">
-      {view.chests.map((c) => (
-        <div key={c.name} className={`chest ${c.n ? '' : 'none'}`} style={{ ['--chest' as string]: c.color }}>
-          <span className="chest-ico">{c.icon}</span>
-          <b>{c.n}</b>
-          <small>{c.name}</small>
-        </div>
-      ))}
-    </div>
-    {view.dust > 0 && <p className="hub-lead">✨ {fmt(view.dust)} dust</p>}
-    <p className="modal-foot">Chests are yours forever, through every New Season.</p>
-  </>
-);
 
 const Rows = ({ rows }: { rows: HubRow[] }) => (
   <div className="hub-rows">
@@ -48,7 +31,7 @@ const Records: Panel<'records'> = ({ view }) => (
   </>
 );
 
-const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: Relics, records: Records };
+const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, records: Records };
 
 export function Kingdom({ k, game }: { k: HudKingdom; game: Game }) {
   // the game is paused behind the window, so it refreshes itself

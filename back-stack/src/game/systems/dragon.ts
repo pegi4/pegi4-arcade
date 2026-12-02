@@ -239,7 +239,11 @@ export class Dragon {
     this.state = 'dying';
     this.t = 0;
     if (this.elder) g.save.meta.elders++;
-    else g.save.stats.dragons++;
+    else {
+      g.save.stats.dragons++;
+      // paid here, not with the hoard: that one only drops 1.6 s later
+      g.relics.grant(1);
+    }
     // drop the hoard somewhere the player can actually reach
     let x = this.pos.x;
     let z = this.pos.z;

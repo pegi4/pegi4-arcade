@@ -1,6 +1,6 @@
 // Sawmill (logs -> planks), market stall with queuing customers, coin pile.
 import * as THREE from 'three';
-import { ITEM_VALUE, type CarryType, type OverdriveId } from '../config';
+import { type CarryType, type OverdriveId } from '../config';
 import { BUILDINGS, CUSTOMER_PATH } from '../world/layout';
 import { Humanoid } from '../entities/humanoid';
 import type { Game } from '../Game';
@@ -30,6 +30,9 @@ const MASON_BENCH = new THREE.Vector3(BUILDINGS.mason.x + 0.9, 1.45, BUILDINGS.m
 export const JEWEL_IN_PILE = new THREE.Vector3(BUILDINGS.jewelerIn.x - 0.3, 0, BUILDINGS.jeweler.z + 0.8);
 export const JEWEL_OUT_PILE = new THREE.Vector3(BUILDINGS.jewelerOut.x + 0.3, 0, BUILDINGS.jeweler.z + 0.8);
 const JEWEL_BENCH = new THREE.Vector3(BUILDINGS.jeweler.x, 1.55, BUILDINGS.jeweler.z + 1.3);
+
+/** Items drawn per pile at most. */
+const PILE_DRAW = 900;
 
 export class Economy {
   /** 0..1 progress of the log currently on the saw, -1 when idle. */
@@ -247,7 +250,7 @@ export class Economy {
           this.g.countSale(t);
           this.g.flyers.launch(t, from, () => this.tmp2.set(cpos.x, 1.0, cpos.z), () => {
             c.rig.squash = 1;
-            this.payCoins(c.pos, ITEM_VALUE[t] * this.g.valueMul);
+            this.payCoins(c.pos, this.g.priceOf(t));
           }, 0.3, 0.8);
           if (c.got >= c.wants) c.state = 'leave';
         }
@@ -308,12 +311,12 @@ export class Economy {
     const s = this.g.save;
     const items = this.g.items;
     const p = this.tmp;
-    const inN = Math.min(s.sawIn, this.g.caps.sawIn);
+    const inN = Math.min(PILE_DRAW, s.sawIn, this.g.caps.sawIn);
     for (let i = 0; i < inN; i++) {
       this.logPileSlot(i, p);
       items.push('log', p.x, p.y, p.z, 0, 0, 0, 1);
     }
-    for (let i = 0; i < Math.min(s.sawOut, this.g.caps.sawOut); i++) {
+    for (let i = 0; i < Math.min(PILE_DRAW, s.sawOut, this.g.caps.sawOut); i++) {
       this.plankPileSlot(i, p);
       items.push('plank', p.x, p.y, p.z, 0, Math.PI / 2, 0, 1);
     }
@@ -350,7 +353,7 @@ export class Economy {
       }
       if (this.jewelT >= 0) items.push(this.jewelT < 0.5 ? 'crystal' : 'gem', JEWEL_BENCH.x, JEWEL_BENCH.y + 0.1, JEWEL_BENCH.z, 0, this.jewelT * 12, 0, 1.2);
     }
-    for (let i = 0; i < s.marketStock.length; i++) {
+    for (let i = 0; i < Math.min(PILE_DRAW, s.marketStock.length); i++) {
       this.stockSlot(i, p);
       items.push(s.marketStock[i], p.x, p.y, p.z, 0, 0, 0, 0.9);
     }

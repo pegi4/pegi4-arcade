@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'chest' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -275,6 +275,28 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.fillStyle = '#fff';
       ctx.beginPath();
       ctx.arc(0, 0, s * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'chest': {
+      ctx.fillStyle = '#c58a4e';
+      ctx.beginPath();
+      ctx.roundRect(-s * 0.42, -s * 0.06, s * 0.84, s * 0.4, s * 0.06);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#a86c35';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.42, -s * 0.06);
+      ctx.quadraticCurveTo(-s * 0.42, -s * 0.36, -s * 0.2, -s * 0.36);
+      ctx.lineTo(s * 0.2, -s * 0.36);
+      ctx.quadraticCurveTo(s * 0.42, -s * 0.36, s * 0.42, -s * 0.06);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.roundRect(-s * 0.1, -s * 0.14, s * 0.2, s * 0.22, s * 0.05);
       ctx.fill();
       ctx.stroke();
       break;

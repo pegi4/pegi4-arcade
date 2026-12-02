@@ -2,9 +2,9 @@
 // To add a tab: add its view type to KingdomViews, an entry to TABS (in
 // display order) and a panel to PANELS in ui/Kingdom.tsx. Tabs whose `open`
 // is false stay hidden, and the button itself only appears once a tab is open.
-import { CHESTS } from '../config';
 import { RECORD_KEYS, type RecordKey, type SaveData, lifetime } from '../state';
 import { fmt } from '../util';
+import type { RelicsView } from './relics';
 import type { Game } from '../Game';
 
 export interface HubRow {
@@ -14,7 +14,7 @@ export interface HubRow {
 }
 
 export interface KingdomViews {
-  relics: { chests: Array<{ name: string; icon: string; color: string; n: number }>; total: number; dust: number };
+  relics: RelicsView;
   records: { records: HubRow[]; life: HubRow[] };
 }
 export type KingdomTab = keyof KingdomViews;
@@ -35,13 +35,9 @@ const TABS: { [K in KingdomTab]: TabDef<K> } = {
     id: 'relics',
     icon: '🗝️',
     label: 'Relics',
-    open: (g) => unopened(g.save) > 0 || g.save.meta.dust > 0,
+    open: (g) => g.relics.unlocked,
     badge: (g) => unopened(g.save),
-    view: (g) => ({
-      chests: CHESTS.map((c, i) => ({ ...c, n: g.save.meta.chests[i] })),
-      total: unopened(g.save),
-      dust: g.save.meta.dust,
-    }),
+    view: (g) => g.relics.view(),
   },
   records: {
     id: 'records',
@@ -95,6 +91,7 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('🐉', 'Dragons slain', lifetime(s, 'dragons')),
     row('🌋', 'Elder Dragons slain', s.meta.elders),
     row('✨', 'Golden nodes', lifetime(s, 'golden')),
+    row('🗝️', 'Chests opened', lifetime(s, 'chests')),
     row('💥', 'Critical hits', lifetime(s, 'crits')),
   ].filter((r) => r.value !== '0');
   return { records, life };

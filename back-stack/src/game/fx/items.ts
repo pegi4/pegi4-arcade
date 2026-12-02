@@ -16,7 +16,7 @@ export class ItemRenderer {
   private s = new THREE.Vector3();
   private p = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, capacity = 2048) {
+  constructor(scene: THREE.Scene, capacity = 3072) {
     for (const t of TYPES) {
       const glow = t === 'coin' || t === 'crystal' || t === 'gem' || t === 'goldbar' || t === 'rune' || t === 'obsidian' || t === 'pearl';
       const mat = glow ? (MAT.std.clone() as THREE.MeshLambertMaterial) : MAT.std;

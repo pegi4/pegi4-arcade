@@ -7,6 +7,8 @@ import { ACHIEVEMENTS } from './achievements';
 import { PERKS, UPGRADE_MAX, type UpgradeId } from './config';
 import { UNLOCKS } from './world/layout';
 import { FACTORIES } from './systems/factories';
+import { unopened } from './systems/hub';
+import { RELICS, RELIC_BY_ID, levelCost } from './relics';
 
 const KEY = 'backstack.claudeKey';
 
@@ -64,6 +66,13 @@ export function localTips(g: Game): Array<{ icon: string; text: string }> {
   const avail = s.meta.stars - s.meta.starsSpent;
   const cheapest = PERKS.filter((p) => (s.meta.perks[p.id] ?? 0) < p.max).map((p) => p.cost(s.meta.perks[p.id] ?? 0)).sort((a, b) => a - b)[0];
   if (cheapest !== undefined && avail >= cheapest) tips.push({ icon: '⭐', text: `You have ${avail} stars to spend in the Star Shop.` });
+  const chests = unopened(s);
+  if (chests > 0) tips.push({ icon: '🗝️', text: `${chests} chest${chests > 1 ? 's' : ''} waiting: open ${chests > 1 ? 'them' : 'it'} in the Kingdom window (🏰).` });
+  else {
+    const up = s.meta.worn.map((id) => RELIC_BY_ID[id]!).find((d) => (levelCost(d, s.meta.relics[d.id]) ?? Infinity) <= s.meta.dust);
+    if (up) tips.push({ icon: up.icon, text: `You have enough dust to level up ${up.name}.` });
+    else if (s.meta.worn.length < g.relics.slots() && Object.keys(s.meta.relics).length > s.meta.worn.length) tips.push({ icon: '🗝️', text: 'You have a free relic slot: wear another relic.' });
+  }
   // 5. closest achievement
   const near = ACHIEVEMENTS.filter((a) => !s.meta.achievements[a.id])
     .map((a) => ({ a, p: Math.min(1, a.metric(s) / a.goal) }))
@@ -95,6 +104,7 @@ function snapshot(g: Game): Record<string, unknown> {
     stats: s.stats,
     stars: { total: s.meta.stars, spendable: s.meta.stars - s.meta.starsSpent, perks: s.meta.perks, seasons: s.meta.seasons },
     achievements: `${Object.keys(s.meta.achievements).length}/${ACHIEVEMENTS.length}`,
+    relics: { found: `${Object.keys(s.meta.relics).length}/${RELICS.length}`, worn: s.meta.worn.map((id) => `${RELIC_BY_ID[id]?.name} ${s.meta.relics[id]}`), slots: g.relics.slots(), dust: s.meta.dust, unopenedChests: s.meta.chests },
     newSeasonStarGain: s.unlocks.monument?.done ? g.prestigeGain() : null,
   };
 }
@@ -106,7 +116,7 @@ How the game works:
 - Regions unlock in a chain via build pads: North Woods → Bridge & Quarry → West Grove → Pine Ridge → (Stonemason) → Crystal Caverns → Jeweler → Coral Lagoon / Frostpeak → Smelter → Ember Wastes → Runeforge; Grand Meadow after Pine Ridge.
 - Upgrades (Upgrades pad): speed, chop power, back capacity, helpers (lumberjacks, carriers, miners, prospectors, diggers), building upgrades, towers, walls, pet fox, Mini Tractor then Monster Truck, Better Prices. When everything is maxed, endless Mastery appears.
 - Goblin waves attack every ~2.5 min; Goblin King every 5th wave, a Dragon every 10th (hit it when it lands). Towers need ammo (logs/stones), walls need repairs.
-- Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Stars buy permanent perks in the Star Shop. There's a free Lucky Wheel spin every few minutes and achievements that pay gold or stars.
+- Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Stars buy permanent perks in the Star Shop. Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes and achievements that pay gold or stars.
 
 Answer the player's question using their game state. Give 3-5 concrete, prioritised next steps with numbers from the state. Be brief, upbeat and specific; no long explanations. Reply in the language the player writes in (e.g. Slovenian if they write Slovenian).`;
 

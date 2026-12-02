@@ -152,6 +152,8 @@ export const BUILDINGS = {
   /** Fun corner by the campfire. */
   wheel: { x: 3.9, z: 2.7 },
   starShop: { x: -3.9, z: 2.7 },
+  /** Relics & chests. */
+  relics: { x: -3.9, z: -0.6 },
 };
 
 /** Colliders that only exist once their building has been built. */
