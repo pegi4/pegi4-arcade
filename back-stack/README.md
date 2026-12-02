@@ -50,6 +50,8 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 - **Advisor (💡):** instant tips from your current game state. **Ask Claude** sends a compact summary of your save to Claude (`claude-opus-5-5`, low effort, streamed) and returns personal advice in your language. It uses your own Anthropic API key, which stays in this browser's localStorage and is sent only to api.anthropic.com. Server-side refusal fallbacks are enabled.
 - **Elder Dragon finale:** starting a New Season unleashes a giant golden-black Elder Dragon that sets the camp on fire for 50 seconds. Slay it for +50% bonus stars, or watch the town burn.
 - **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold). Up to four **Fishers** (Upgrades pad) do it for you and carry the catch to the market.
+- **Nothing hides a pad:** piles are at most about two units tall (the exact count is on the pad), a full back gets denser instead of endless, trees keep out of the sight lines, buildings dissolve in front of nearby pads, and labels show through whatever stands in front of them.
+- **Treasure mound:** uncollected gold grows from loose coins to stacks, sacks, chests, bars and a crowned mound.
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 
 ### The Long Reign
