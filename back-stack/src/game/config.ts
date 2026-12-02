@@ -141,12 +141,13 @@ export const UPGRADE_MAX = {
   smelter: 16,
   runeforge: 16,
   diggers: 6,
+  fishers: 4,
   /** Endless: appears once everything else is maxed. */
   mastery: 100000,
 };
 
 /** Upgrades that only appear once a building exists. */
-export const UPGRADE_REQUIRES: Partial<Record<keyof typeof UPGRADE_MAX, string>> = { miners: 'mason', mason: 'mason', jeweler: 'jeweler', prospectors: 'jeweler', smelter: 'smelter', runeforge: 'runeforge', diggers: 'smelter', truck: 'frost' };
+export const UPGRADE_REQUIRES: Partial<Record<keyof typeof UPGRADE_MAX, string>> = { miners: 'mason', mason: 'mason', jeweler: 'jeweler', prospectors: 'jeweler', smelter: 'smelter', runeforge: 'runeforge', diggers: 'smelter', fishers: 'lagoon', truck: 'frost' };
 
 /** Speed gained per level: full rate for the first 12, then a gentler slope. */
 export function speedBonus(level: number): number {
@@ -214,6 +215,8 @@ function baseUpgradeCost(id: UpgradeId, level: number): number {
       return curve(15000, 1.45, level, 8);
     case 'diggers':
       return curve(12000, 1.6, level, 4);
+    case 'fishers':
+      return curve(9000, 1.7, level, 4);
     case 'mastery':
       return curve(20000, 1.18, level, 1000);
   }
@@ -267,7 +270,14 @@ export function waveChest(wave: number): number {
 
 export type BuildingCaps = ReturnType<typeof buildingCaps>;
 
-export type WorkerKind = 'lumberjack' | 'carrier' | 'miner' | 'prospector' | 'digger';
+export const WORKER_KINDS = ['lumberjack', 'carrier', 'miner', 'prospector', 'digger', 'fisher'] as const;
+export type WorkerKind = (typeof WORKER_KINDS)[number];
+
+/** Base gold per second each helper makes while the player is away. */
+export const OFFLINE_RATE: Record<WorkerKind, number> = { lumberjack: 0.6, carrier: 0.5, miner: 0.9, prospector: 2.2, digger: 4.5, fisher: 1.6 };
+
+/** Upgrades added after Mastery came out: it opens without them. */
+export const MASTERY_FREE: ReadonlySet<UpgradeId> = new Set<UpgradeId>(['mastery', 'fishers']);
 
 /** Order in which "Hire" produces workers. Carriers haul planks/bricks to the market. */
 export const HIRE_ORDER: Array<'lumberjack' | 'carrier'> = [

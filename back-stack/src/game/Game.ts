@@ -12,6 +12,9 @@ import {
   PET,
   WHEEL,
   WORKER,
+  WORKER_KINDS,
+  MASTERY_FREE,
+  OFFLINE_RATE,
   STARS,
   UPGRADE_REQUIRES,
   speedBonus,
@@ -356,7 +359,7 @@ export class Game {
     this.refreshUnlockPads(false);
     // workers
     s.workers.forEach((k, i) => {
-      const w = this.workers.hire(k === 'carrier' || k === 'miner' || k === 'prospector' || k === 'digger' ? k : 'lumberjack', false);
+      const w = this.workers.hire(WORKER_KINDS.includes(k) ? k : 'lumberjack', false);
       const st = (s.workerStacks[i] ?? []).filter((t) => t in ITEM_HEIGHT).slice(0, w.carrier.capacity);
       w.carrier.setStack(st);
     });
@@ -890,7 +893,7 @@ export class Game {
     const h = isTree ? 1.0 : crystal ? 1.0 : 0.6;
     this.particles.burst(n.x, h, n.z, {
       count: isTree ? 8 : 9,
-      color: isTree ? [0xc58a4e, 0xf0c98e, 0x8a5a2e] : crystal ? [0xb388ff, 0xd7c2ff, 0xffffff] : [0x9aa3ad, 0x6f7884, 0xd6dde4],
+      color: isTree ? [0xc58a4e, 0xf0c98e, 0x8a5a2e] : crystal ? [0xb388ff, 0xd7c2ff, 0xffffff] : n.kind === 'fishspot' ? [0x9fe8ff, 0xffffff, 0x3fd0d4] : [0x9aa3ad, 0x6f7884, 0xd6dde4],
       speed: 3.5,
       up: 3.5,
       size: 0.1,
@@ -1275,8 +1278,8 @@ export class Game {
       if (id === 'walls' && !this.walls.list.length) locked = 'Build a camp wall first';
       list.push({ id, level: lvl, max: UPGRADE_MAX[id], cost: upgradeCost(id, lvl), label, desc, next, locked, endless: id === 'mastery' });
     };
-    // endless Mastery: shows up (first) once everything else is maxed
-    if (this.allMaxed()) {
+    // endless Mastery: shows up (first) once everything else is maxed, and stays
+    if (this.masteryOpen) {
       const m = u.mastery;
       mk('mastery', `Mastery ${m + 1}`, `+${Math.round(m * MASTERY.valuePerLevel * 100)}% gold · +${Math.round(Math.min(MASTERY.maxSpeed, m * MASTERY.speedPerLevel) * 100)}% speed`, `+${Math.round((m + 1) * MASTERY.valuePerLevel * 100)}% gold`);
     }
@@ -1316,6 +1319,8 @@ export class Game {
     }
     const dig = this.save.workers.filter((w) => w === 'digger').length;
     mk('diggers', 'Hire Digger', `${dig} diggers`, 'mines gold ore & obsidian');
+    const fishers = this.save.workers.filter((w) => w === 'fisher').length;
+    mk('fishers', 'Hire Fisher', `${fishers} fishers`, 'fish & pearls → market');
     mk('truck', 'Monster Truck', u.truck ? 'Owned' : 'Needs the Mini Tractor', '+40 cap · +15% speed');
     const pros = this.save.workers.filter((w) => w === 'prospector').length;
     mk('prospectors', 'Hire Prospector', `${pros} prospectors`, 'mines crystals → jeweler');
@@ -1327,11 +1332,12 @@ export class Game {
     const u = this.save.upgrades;
     if (u[id] >= UPGRADE_MAX[id]) return false;
     const req = UPGRADE_REQUIRES[id];
-    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length) || (id === 'mastery' && !this.allMaxed()) || (id === 'truck' && !u.tractor)) {
+    if ((req && !this.save.unlocks[req]?.done) || (id === 'walls' && !this.walls.list.length) || (id === 'mastery' && !this.masteryOpen) || (id === 'truck' && !u.tractor)) {
       this.sfx.deny();
       return false;
     }
     const prevWallHp = this.walls.maxHp();
+    const hadMastery = this.masteryOpen;
     const cost = upgradeCost(id, u[id]);
     if (this.save.gold < cost) {
       this.sfx.deny();
@@ -1351,6 +1357,10 @@ export class Game {
       this.save.workers.push('digger');
       this.workers.hire('digger', true);
       this.toast('A digger joined: mines gold ore & obsidian!');
+    } else if (id === 'fishers') {
+      this.save.workers.push('fisher');
+      this.workers.hire('fisher', true);
+      this.toast('A fisher joined: brings fish & pearls to the market!');
     } else if (id === 'prospectors') {
       this.save.workers.push('prospector');
       this.workers.hire('prospector', true);
@@ -1379,7 +1389,7 @@ export class Game {
     this.applyUpgrades();
     if (id === 'walls') this.walls.onUpgrade(prevWallHp);
     this.sfx.upgrade();
-    if (id !== 'mastery' && this.allMaxed()) {
+    if (!hadMastery && this.masteryOpen) {
       this.addTimer(0.8, () => this.toast('👑 Everything maxed! MASTERY unlocked: endless upgrades'));
       this.react(4, 'allmaxed');
     } else if (u[id] >= UPGRADE_MAX[id] && id !== 'mastery') {
@@ -1394,10 +1404,15 @@ export class Game {
     return true;
   }
 
-  /** Every finite upgrade is at its cap (Mastery takes over). */
+  /** Every finite upgrade is at its cap (Mastery takes over). Later additions don't count. */
   allMaxed(): boolean {
     const u = this.save.upgrades;
-    return (Object.keys(UPGRADE_MAX) as UpgradeId[]).every((k) => k === 'mastery' || u[k] >= UPGRADE_MAX[k]);
+    return (Object.keys(UPGRADE_MAX) as UpgradeId[]).every((k) => MASTERY_FREE.has(k) || u[k] >= UPGRADE_MAX[k]);
+  }
+
+  /** Mastery can be bought; once owned it never hides again. */
+  get masteryOpen(): boolean {
+    return this.save.upgrades.mastery > 0 || this.allMaxed();
   }
 
   private spawnPet(animate: boolean): void {
@@ -1878,7 +1893,7 @@ export class Game {
     const s = this.save;
     if (awaySec < 90 || !s.workers.length) return;
     const secs = Math.min(awaySec, (8 + this.perk('offline') * 2) * 3600);
-    const perSec = s.workers.reduce((a, k) => a + (k === 'digger' ? 4.5 : k === 'prospector' ? 2.2 : k === 'miner' ? 0.9 : k === 'carrier' ? 0.5 : 0.6), 0);
+    const perSec = s.workers.reduce((a, k) => a + (OFFLINE_RATE[k] ?? OFFLINE_RATE.lumberjack), 0);
     const rate = perSec * this.valueMul * (1 + s.upgrades.market * 0.05) * this.crewSpeed * (1 + this.perk('offline') * 0.25);
     const gold = Math.round(rate * secs * 0.4);
     if (gold <= 0) return;
@@ -2728,7 +2743,7 @@ export class Game {
     },
     pilePos: () => ({ sawIn: SAW_IN_PILE, sawOut: SAW_OUT_PILE, coins: COIN_PILE }),
     maxUpgrades: () => {
-      for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) if (k !== 'workers' && k !== 'miners' && k !== 'prospectors' && k !== 'diggers' && k !== 'mastery' && k !== 'pet' && k !== 'truck') this.save.upgrades[k] = UPGRADE_MAX[k];
+      for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) if (k !== 'workers' && k !== 'miners' && k !== 'prospectors' && k !== 'diggers' && k !== 'fishers' && k !== 'mastery' && k !== 'pet' && k !== 'truck') this.save.upgrades[k] = UPGRADE_MAX[k];
       this.applyUpgrades();
       this.player.setTractor(true);
       this.syncHud(true);

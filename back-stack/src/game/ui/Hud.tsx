@@ -152,7 +152,7 @@ function WavePill({ s, interval, onCall }: { s: HudState; interval: number; onCa
   );
 }
 
-const UPG_ICON: Record<string, string> = {
+const UPG_ICON: Record<HudUpgrade['id'], string> = {
   speed: '👟',
   power: '⚒️',
   capacity: '🎒',
@@ -174,6 +174,7 @@ const UPG_ICON: Record<string, string> = {
   runeforge: '🔷',
   diggers: '⛏️',
   truck: '🛻',
+  fishers: '🎣',
 };
 
 function GoalCard({ goal }: { goal: NonNullable<HudState['goal']> }) {

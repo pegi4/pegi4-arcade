@@ -9,9 +9,9 @@ export interface HumanoidStyle {
   shirt: number;
   pants: number;
   hat?: number | null;
-  hatKind?: 'cap' | 'helmet' | 'hood' | 'crown' | 'none';
+  hatKind?: 'cap' | 'helmet' | 'hood' | 'crown' | 'straw' | 'none';
   ears?: boolean;
-  tool?: 'axe' | 'club' | 'pick' | 'none' | 'sack';
+  tool?: 'axe' | 'club' | 'pick' | 'rod' | 'none' | 'sack';
   backpack?: boolean;
   scale?: number;
   belly?: boolean;
@@ -86,7 +86,12 @@ export class Humanoid {
       headParts.push(paint(T(new THREE.SphereGeometry(0.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.05, 0), style.hat, 0.05));
       headParts.push(paint(T(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 10), 0, 0.06, 0), style.hat, 0.05));
     } else if (hk === 'hood' && style.hat != null) {
-      headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));    } else if (hk === 'crown' && style.hat != null) {
+      headParts.push(paint(T(new THREE.ConeGeometry(0.3, 0.5, 6), 0, 0.28, -0.04, -0.25, 0, 0), style.hat, 0.08));
+    } else if (hk === 'straw' && style.hat != null) {
+      headParts.push(paint(T(new THREE.CylinderGeometry(0.2, 0.52, 0.12, 12), 0, 0.15, 0), style.hat, 0.07));
+      headParts.push(paint(T(new THREE.ConeGeometry(0.27, 0.24, 10), 0, 0.32, 0), style.hat, 0.07));
+      headParts.push(paint(T(new THREE.CylinderGeometry(0.245, 0.27, 0.06, 10), 0, 0.22, 0), 0xe8483a));
+    } else if (hk === 'crown' && style.hat != null) {
       headParts.push(paint(T(new THREE.CylinderGeometry(0.24, 0.26, 0.12, 8), 0, 0.27, 0), style.hat, 0.05));
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
@@ -117,12 +122,20 @@ export class Humanoid {
       this.body.add(g);
     }
 
-    if (style.tool === 'axe' || style.tool === 'club' || style.tool === 'pick') {
+    if (style.tool && style.tool !== 'none' && style.tool !== 'sack') {
       const parts =
         style.tool === 'pick'
           ? [
               paint(T(new THREE.BoxGeometry(0.06, 0.7, 0.06), 0, -0.1, 0), COLORS.woodDark),
               paint(T(new THREE.BoxGeometry(0.06, 0.08, 0.5), 0, 0.22, 0.04, 0.25, 0, 0), 0xb3bcc6, 0.05),
+            ]
+          : style.tool === 'rod'
+          ? [
+              // thin pole, reel, and a line with a red float hanging from the tip
+              paint(T(new THREE.CylinderGeometry(0.018, 0.04, 1.7, 5), 0, 0.5, 0), 0x8a5a2e, 0.05),
+              paint(T(new THREE.CylinderGeometry(0.08, 0.08, 0.07, 8), 0, -0.02, 0.07, 0, 0, Math.PI / 2), 0xdfe6ee),
+              paint(T(new THREE.CylinderGeometry(0.012, 0.012, 0.6, 3), 0, 1.33, 0.3, Math.PI / 2, 0, 0), 0xffffff),
+              paint(T(new THREE.SphereGeometry(0.07, 6, 5), 0, 1.33, 0.62), 0xff4a3c),
             ]
           : style.tool === 'axe'
           ? [
