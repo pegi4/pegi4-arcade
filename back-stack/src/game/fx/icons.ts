@@ -1,5 +1,5 @@
 // Vector resource icons drawn with Canvas2D (no emoji/font dependency).
-export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'chest' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
+export type IconKind = 'log' | 'plank' | 'stone' | 'gold' | 'meat' | 'brick' | 'crystal' | 'gem' | 'ore' | 'goldbar' | 'obsidian' | 'rune' | 'pearl' | 'fish' | 'wheel' | 'chest' | 'horn' | 'star' | 'statue' | 'wall' | 'up' | 'saw' | 'lock' | 'bow' | 'cata' | 'hand';
 
 export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: number, cy: number, s: number): void {
   ctx.save();
@@ -298,6 +298,32 @@ export function drawIcon(ctx: CanvasRenderingContext2D, kind: IconKind, cx: numb
       ctx.beginPath();
       ctx.roundRect(-s * 0.1, -s * 0.14, s * 0.2, s * 0.22, s * 0.05);
       ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'horn': {
+      ctx.fillStyle = '#f2dfb4';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.42, s * 0.1);
+      ctx.quadraticCurveTo(-s * 0.1, s * 0.5, s * 0.16, s * 0.02);
+      ctx.lineTo(s * 0.12, -s * 0.36);
+      ctx.lineTo(s * 0.46, -s * 0.06);
+      ctx.quadraticCurveTo(s * 0.24, s * 0.5, -s * 0.12, s * 0.42);
+      ctx.quadraticCurveTo(-s * 0.36, s * 0.36, -s * 0.42, s * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e0a92b';
+      ctx.beginPath();
+      ctx.ellipse(s * 0.29, -s * 0.21, s * 0.26, s * 0.12, Math.PI * 0.23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#c0392b';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.2, s * 0.24);
+      ctx.lineTo(-s * 0.2, s * 0.4);
+      ctx.moveTo(0, s * 0.16);
+      ctx.lineTo(s * 0.08, s * 0.36);
       ctx.stroke();
       break;
     }

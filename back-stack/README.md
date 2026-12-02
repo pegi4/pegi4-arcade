@@ -52,6 +52,12 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 - **Coral Lagoon** (south of the Quarry): a water region with a turquoise lagoon, coral, palms and a pier. Fish at the water's edge (fish, 20 gold) and crack open oysters for **pearls** (120 gold).
 - **Fireworks:** goals, unlocks, maxed upgrades, clean waves, Treasure Goblin jackpots, Goblin King kills and new seasons set off fireworks over the camp. Big moments dim the sky to night for the show, and building the Golden Statue fires a grand finale.
 - **Relics and chests (🏰 Kingdom, or the Relics pad by the campfire):** Goblin Kings, dragons, Elder Dragons and every 6th Treasure Goblin carry chests. They hold 28 relics in six sets plus four Legendaries; wear 3 to 6 of them, level them with dust from duplicates, and complete sets for permanent bonuses. The odds and guarantees are shown in the game.
+- **War Horn:**
+  - **Call waves:** from wave 5 the wave pill is a **CALL** button. Calling with 20 seconds or more left builds **Rush** (up to 10): +10% wave chest, more elites and dust. Letting the timer run out ends it; thieves that get away halve it.
+  - **Elites** (from wave 6): Swift, Stone, Splitter, Banner, Bomber and Gilded, each with its own answer. Every two pay 1 dust.
+  - **Endless scaling:** past wave 20 (or the wave an older save was on) raiders keep getting stronger.
+  - **Sieges:** stand on the War Horn (two arrow towers, the North Wall and wave 10), pick a rank, and break five waves and a Warlord within 8 minutes and 3 knockouts. Nothing is stolen and losing is free. Sieges pay marks, dust and chests.
+  - **War Forge:** marks buy permanent damage, HP, armour, tower damage and ammo savings.
 
 Progress auto-saves to `localStorage`.
 

@@ -164,8 +164,8 @@ export class Dragon {
   }
 
   spawn(wave: number): void {
-    if (this.active) return;
     const g = this.g;
+    if (this.active || g.siege.active) return;
     this.wave = wave;
     g.save.dragonWave = Math.max(g.save.dragonWave, wave);
     this.biteT = 0;

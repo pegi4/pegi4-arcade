@@ -6,6 +6,7 @@ import { fmt } from '../util';
 import { Kingdom } from './Kingdom';
 import { ChestReveal } from './Relics';
 import { SettingsRows } from './SettingsRows';
+import { SiegeBar, SiegeEnd } from './War';
 
 function useHud(store: HudStore): HudState {
   return useSyncExternalStore(store.subscribe, store.getState);
@@ -90,11 +91,30 @@ function WallsPanel({ walls, wave }: { walls: HudState['walls']; wave: boolean }
   );
 }
 
-function WavePill({ s, interval }: { s: HudState; interval: number }) {
+/** Pill icon, with the Rush under it. */
+const WaveIco = ({ icon, rush }: { icon: string; rush: number }) => (
+  <span className="wave-ico">
+    {icon}
+    {rush > 0 && <small aria-label={`Rush ${rush}`}>x{rush}</small>}
+  </span>
+);
+
+function WavePill({ s, interval, onCall }: { s: HudState; interval: number; onCall: () => void }) {
+  if (s.siege) {
+    return (
+      <div className="wave-pill active">
+        <WaveIco icon="⚔" rush={0} />
+        <span className="wave-txt">
+          <small>SIEGE {s.siege.rank}</small>
+          {s.siege.next ? `in ${s.siege.next}s` : `${s.enemiesLeft} left`}
+        </span>
+      </div>
+    );
+  }
   if (s.waveActive) {
     return (
       <div className="wave-pill active">
-        <span className="wave-ico">⚔</span>
+        <WaveIco icon="⚔" rush={s.rush} />
         <span className="wave-txt">
           <small>WAVE {s.waveNumber}</small>
           {s.enemiesLeft} left
@@ -106,10 +126,24 @@ function WavePill({ s, interval }: { s: HudState; interval: number }) {
   const sec = String(s.waveTimer % 60).padStart(2, '0');
   const frac = Math.max(0, Math.min(1, 1 - s.waveTimer / interval));
   const danger = s.waveTimer <= 10;
+  if (s.call) {
+    return (
+      <button className={`wave-pill call ${danger ? 'danger' : ''}`} data-ui disabled={s.call === 1} onClick={onCall} aria-label={`Call wave ${s.waveNumber + 1} now`}>
+        <div className="wave-fill" style={{ transform: `scaleX(${frac})` }} />
+        <WaveIco icon="⚔" rush={s.rush} />
+        <span className="wave-txt">
+          <small>
+            W{s.waveNumber + 1} · {m}:{sec}
+          </small>
+          CALL
+        </span>
+      </button>
+    );
+  }
   return (
     <div className={`wave-pill ${danger ? 'danger' : ''}`}>
       <div className="wave-fill" style={{ transform: `scaleX(${frac})` }} />
-      <span className="wave-ico">⚔</span>
+      <WaveIco icon="⚔" rush={s.rush} />
       <span className="wave-txt">
         <small>WAVE {s.waveNumber + 1}</small>
         {m}:{sec}
@@ -425,10 +459,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
   const advisor = s.advisor;
   const kingdom = s.kingdom;
   const reveal = s.reveal;
+  const siegeEnd = s.siegeEnd;
   // the simulation only runs while nothing covers the screen
   useEffect(() => {
-    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal);
-  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal]);
+    game.setPaused(splash || menu || !!prestige || !!offline || !!shop || !!wheel || !!trophies || !!advisor || !!kingdom || !!reveal || !!siegeEnd);
+  }, [game, splash, menu, prestige, offline, shop, wheel, trophies, advisor, kingdom, reveal, siegeEnd]);
 
   const buy = useCallback(
     (id: HudUpgrade['id']) => {
@@ -437,6 +472,11 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
     },
     [game],
   );
+
+  const call = useCallback(() => {
+    game.sfx.unlock();
+    game.war.call();
+  }, [game]);
 
   return (
     <div className="hud">
@@ -447,7 +487,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           <Chip icon="gold" value={s.gold} accent="#ffc93c" count />
         </div>
         <div className="top-right">
-          <WavePill s={s} interval={game.waveInterval} />
+          <WavePill s={s} interval={game.waveInterval} onCall={call} />
           <button className="icon-btn" data-ui onClick={() => setMenu(true)} aria-label="Menu">
             ☰
           </button>
@@ -516,6 +556,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       </div>
 
       {/* before every dialog, so none is covered by it */}
+      {s.siege && !splash && <SiegeBar s={s.siege} />}
       {!splash && (
         <div className="side-btns">
           <button className="icon-btn" data-ui onClick={() => game.openAchievements(true)} aria-label="Achievements">
@@ -611,6 +652,8 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </div>
         </div>
       )}
+
+      {siegeEnd && !splash && !menu && <SiegeEnd e={siegeEnd} game={game} />}
 
       {shop && !splash && !menu && <StarShop shop={shop} game={game} />}
       {wheel && !splash && !menu && <LuckyWheel key={wheel.result === null ? 'idle' : 'spin'} wheel={wheel} game={game} />}

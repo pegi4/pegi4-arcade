@@ -57,7 +57,7 @@ export const RELICS: RelicDef[] = [
   // vals: Ancient node cooldown (Region Renown); vals2: everything regrows faster
   { id: 'worldSeed', set: 'legend', rarity: 4, icon: '🌱', name: 'World Seed', vals: [20, 25, 30, 35, 40], vals2: [5, 6, 7, 8, 10], desc: (_v, v2) => `Trees and rocks regrow ${v2}% faster` },
   { id: 'bottomless', set: 'legend', rarity: 4, icon: '🎒', name: 'Bottomless Pack', vals: [20, 30, 40, 50, 60], desc: (v) => `+${v} back capacity` },
-  { id: 'warBanner', set: 'legend', rarity: 4, icon: '🚩', name: 'War Banner', vals: [10, 15, 20, 25, 30], desc: (v) => `King chests: ${v}% chance of a second one` },
+  { id: 'warBanner', set: 'legend', rarity: 4, icon: '🚩', name: 'War Banner', vals: [10, 15, 20, 25, 30], desc: (v) => `King and siege chests: ${v}% chance of a second one` },
 ];
 export const RELIC_BY_ID = Object.fromEntries(RELICS.map((r) => [r.id, r])) as Record<string, RelicDef | undefined>;
 const RELIC_IDS = new Set(RELICS.map((r) => r.id));

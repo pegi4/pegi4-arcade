@@ -154,6 +154,8 @@ export const BUILDINGS = {
   starShop: { x: -3.9, z: 2.7 },
   /** Relics & chests. */
   relics: { x: -3.9, z: -0.6 },
+  /** War Horn: sieges and the War Forge. */
+  horn: { x: 3.9, z: -0.6 },
 };
 
 /** Colliders that only exist once their building has been built. */

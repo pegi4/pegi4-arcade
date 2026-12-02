@@ -14,6 +14,8 @@ interface Bar {
   el: HTMLDivElement;
   fill: HTMLDivElement;
   used: boolean;
+  /** Icon over the bar. */
+  tag: string;
 }
 
 export class Overlay {
@@ -66,7 +68,7 @@ export class Overlay {
     f.el.style.display = 'block';
   }
 
-  bar(pos: THREE.Vector3, frac: number, cam: THREE.Camera, kind: 'hp' | 'ammo' | 'enemy' = 'enemy'): void {
+  bar(pos: THREE.Vector3, frac: number, cam: THREE.Camera, kind: 'hp' | 'ammo' | 'enemy' | 'elite' = 'enemy', tag = ''): void {
     let b = this.bars[this.barIdx];
     if (!b) {
       const el = document.createElement('div');
@@ -75,7 +77,7 @@ export class Overlay {
       fill.className = 'bar-fill';
       el.appendChild(fill);
       this.root.appendChild(el);
-      b = { el, fill, used: false };
+      b = { el, fill, used: false, tag: '' };
       this.bars.push(b);
     }
     this.barIdx++;
@@ -83,6 +85,7 @@ export class Overlay {
     const p = this.project(pos, cam);
     b.el.style.display = p.vis ? 'block' : 'none';
     b.el.className = `bar bar-${kind}`;
+    if (b.tag !== tag) b.el.dataset.tag = b.tag = tag;
     b.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
     b.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, frac)).toFixed(3)})`;
   }

@@ -2,7 +2,9 @@
 import { type CarryType, type PerkId, type UpgradeId, CARRY_TYPES, CHESTS, PERKS, TOWER, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
 import type { HudKingdom } from './systems/hub';
 import type { HudReveal } from './systems/relics';
+import type { HudSiege, HudSiegeEnd } from './systems/siege';
 import { PITY_EPIC, PITY_LEGENDARY, cleanRelics, cleanWorn, trimWorn } from './relics';
+import { CALL, SCALE_FROM, type SiegeMeta, cleanSiege, defaultSiege } from './war';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
 
 /** Season counters; folded into meta.life when a New Season starts. */
@@ -51,6 +53,10 @@ export interface SaveData {
   /** Last king wave whose chest was paid this season. */
   chestWave: number;
   waveTimer: number;
+  /** Waves called early in a row. */
+  rush: number;
+  /** Waves past this one get stronger without end. */
+  scaleFrom: number;
   px: number;
   pz: number;
   muted: boolean;
@@ -113,6 +119,8 @@ export interface Meta {
   pityLeg: number;
   /** Treasure Goblins caught, ever (every 6th drops a chest). */
   treasureN: number;
+  /** Sieges: best rank, marks, War Forge levels. */
+  siege: SiegeMeta;
 }
 
 export function reducedMotion(): boolean {
@@ -133,7 +141,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0 };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -164,6 +172,8 @@ export function defaultSave(): SaveData {
     dragonWave: 0,
     chestWave: 0,
     waveTimer: WAVES.firstDelay,
+    rush: 0,
+    scaleFrom: SCALE_FROM,
     px: 0,
     pz: 2.5,
     muted: false,
@@ -212,6 +222,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   chests: (raw) => numList(raw, CHESTS.length, 0, 9999, true),
   relics: cleanRelics,
   worn: cleanWorn,
+  siege: cleanSiege,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -269,9 +280,13 @@ function parseSave(raw: string): SaveData {
   if (isObj(parsed.factories)) {
     for (const [k, f] of Object.entries(parsed.factories as Record<string, unknown>)) if (isObj(f)) merged.factories[k] = { in: clampNum(f.in, 0, 1e6, true, 0), out: clampNum(f.out, 0, 1e6, true, 0) };
   }
-  for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave', 'chestWave'] as const) {
+  for (const k of ['gold', 'sawIn', 'sawOut', 'coinPile', 'wave', 'waveTimer', 'px', 'pz', 'masonIn', 'masonOut', 'jewelIn', 'jewelOut', 'goal', 'lastSeen', 'dragonWave', 'chestWave', 'rush', 'scaleFrom'] as const) {
     if (typeof merged[k] !== 'number' || !Number.isFinite(merged[k])) merged[k] = d[k];
   }
+  // a little headroom over today's cap
+  merged.rush = clampNum(merged.rush, 0, CALL.maxRush + 5, true, 0);
+  // saves from before endless scaling: it starts at the wave they're on, never a sudden jump
+  merged.scaleFrom = clampNum(parsed.scaleFrom === undefined ? merged.wave : merged.scaleFrom, SCALE_FROM, 1e6, true, SCALE_FROM);
   // saves from before the goal chain: let the game fast-forward it
   if (parsed.goal === undefined) merged.goal = -1;
   // saves from before the Frontier update: 5 fixed goals were added after index 17,
@@ -460,6 +475,13 @@ export interface HudState {
   kingdom: HudKingdom | null;
   /** Chest being opened (its result is already in the save). */
   reveal: HudReveal | null;
+  /** CALL: 0 no button, 1 locked for a moment, 2 ready. */
+  call: 0 | 1 | 2;
+  rush: number;
+  /** Siege in progress. */
+  siege: HudSiege | null;
+  /** How the last siege ended (its reward is already in the save). */
+  siegeEnd: HudSiegeEnd | null;
 }
 
 export interface HudToast {
@@ -529,6 +551,10 @@ export class HudStore {
     hubBadge: -1,
     kingdom: null,
     reveal: null,
+    call: 0,
+    rush: 0,
+    siege: null,
+    siegeEnd: null,
   };
   private listeners = new Set<Listener>();
 

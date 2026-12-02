@@ -5,6 +5,7 @@
 import { RECORD_KEYS, type RecordKey, type SaveData, lifetime } from '../state';
 import { fmt } from '../util';
 import type { RelicsView } from './relics';
+import type { WarView } from './siege';
 import type { Game } from '../Game';
 
 export interface HubRow {
@@ -15,6 +16,7 @@ export interface HubRow {
 
 export interface KingdomViews {
   relics: RelicsView;
+  war: WarView;
   records: { records: HubRow[]; life: HubRow[] };
 }
 export type KingdomTab = keyof KingdomViews;
@@ -38,6 +40,13 @@ const TABS: { [K in KingdomTab]: TabDef<K> } = {
     open: (g) => g.relics.unlocked,
     badge: (g) => unopened(g.save),
     view: (g) => g.relics.view(),
+  },
+  war: {
+    id: 'war',
+    icon: '⚔️',
+    label: 'War',
+    open: (g) => g.siege.unlocked,
+    view: (g) => g.siege.view(),
   },
   records: {
     id: 'records',
@@ -79,6 +88,7 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('⭐', 'Stars', s.meta.stars),
     row('🌅', 'Seasons finished', s.meta.seasons),
     row('⚔️', 'Best wave', Math.max(s.meta.bestWave, s.wave)),
+    row('📯', 'Best siege rank', s.meta.siege.best),
     row('💰', 'Gold earned', lifetime(s, 'earned')),
     row('🪓', 'Trees felled', lifetime(s, 'felled')),
     row('🏪', 'Items sold', lifetime(s, 'sold')),
@@ -88,6 +98,9 @@ function recordsView(s: SaveData): KingdomViews['records'] {
     row('🔷', 'Runes forged', lifetime(s, 'runes')),
     row('👺', 'Goblins defeated', lifetime(s, 'kills')),
     row('👑', 'Goblin Kings defeated', lifetime(s, 'bosses')),
+    row('👹', 'Elites defeated', lifetime(s, 'elites')),
+    row('📣', 'Waves called', lifetime(s, 'calls')),
+    row('🏅', 'Sieges broken', lifetime(s, 'sieges')),
     row('🐉', 'Dragons slain', lifetime(s, 'dragons')),
     row('🌋', 'Elder Dragons slain', s.meta.elders),
     row('✨', 'Golden nodes', lifetime(s, 'golden')),

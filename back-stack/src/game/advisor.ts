@@ -9,6 +9,7 @@ import { UNLOCKS } from './world/layout';
 import { FACTORIES } from './systems/factories';
 import { unopened } from './systems/hub';
 import { RELICS, RELIC_BY_ID, levelCost } from './relics';
+import { siegeHpMul, siegeReward, times } from './war';
 
 const KEY = 'backstack.claudeKey';
 
@@ -73,6 +74,14 @@ export function localTips(g: Game): Array<{ icon: string; text: string }> {
     if (up) tips.push({ icon: up.icon, text: `You have enough dust to level up ${up.name}.` });
     else if (s.meta.worn.length < g.relics.slots() && Object.keys(s.meta.relics).length > s.meta.worn.length) tips.push({ icon: '🗝️', text: 'You have a free relic slot: wear another relic.' });
   }
+  if (g.siege.unlocked) {
+    const m = s.meta.siege;
+    if (g.war.affordable()) tips.push({ icon: '⚒️', text: `You have ${fmt(m.marks)} marks: forge something at the War Horn (⚔️ tab).` });
+    else if (g.siege.available) {
+      const r = siegeReward(g.siege.maxRank, m.best);
+      tips.push({ icon: '📯', text: `Siege rank ${g.siege.maxRank} pays ${r.marks} marks the first time (enemies have ${times(siegeHpMul(g.siege.maxRank))} HP). Losing is free.` });
+    }
+  }
   // 5. closest achievement
   const near = ACHIEVEMENTS.filter((a) => !s.meta.achievements[a.id])
     .map((a) => ({ a, p: Math.min(1, a.metric(s) / a.goal) }))
@@ -105,6 +114,7 @@ function snapshot(g: Game): Record<string, unknown> {
     stars: { total: s.meta.stars, spendable: s.meta.stars - s.meta.starsSpent, perks: s.meta.perks, seasons: s.meta.seasons },
     achievements: `${Object.keys(s.meta.achievements).length}/${ACHIEVEMENTS.length}`,
     relics: { found: `${Object.keys(s.meta.relics).length}/${RELICS.length}`, worn: s.meta.worn.map((id) => `${RELIC_BY_ID[id]?.name} ${s.meta.relics[id]}`), slots: g.relics.slots(), dust: s.meta.dust, unopenedChests: s.meta.chests },
+    war: g.siege.unlocked ? { bestSiegeRank: s.meta.siege.best, marks: s.meta.siege.marks, forge: s.meta.siege.forge, rush: s.rush } : { rush: s.rush },
     newSeasonStarGain: s.unlocks.monument?.done ? g.prestigeGain() : null,
   };
 }
@@ -115,7 +125,8 @@ How the game works:
 - The player walks around, auto-chops trees and mines rocks, and carries items stacked on their back. Glowing pads move items: Sawmill (logs→planks), Market (sells anything; full market = trader buys at 70%), Stonemason (stone→bricks), Jeweler (crystal→gems), Smelter (gold ore→gold bars), Runeforge (obsidian→runes). Item values: log 2, stone 3, plank 6, brick 16, crystal 10, gem 60, ore 18, gold bar 150, obsidian 30, rune 400, pearl 120, fish 20.
 - Regions unlock in a chain via build pads: North Woods → Bridge & Quarry → West Grove → Pine Ridge → (Stonemason) → Crystal Caverns → Jeweler → Coral Lagoon / Frostpeak → Smelter → Ember Wastes → Runeforge; Grand Meadow after Pine Ridge.
 - Upgrades (Upgrades pad): speed, chop power, back capacity, helpers (lumberjacks, carriers, miners, prospectors, diggers), building upgrades, towers, walls, pet fox, Mini Tractor then Monster Truck, Better Prices. When everything is maxed, endless Mastery appears.
-- Goblin waves attack every ~2.5 min; Goblin King every 5th wave, a Dragon every 10th (hit it when it lands). Towers need ammo (logs/stones), walls need repairs.
+- Goblin waves attack every ~2.5 min; Goblin King every 5th wave, a Dragon every 10th (hit it when it lands). Towers need ammo (logs/stones), walls need repairs. From wave 5 the wave pill is a CALL button: calling with 20 s or more left builds Rush (max 10): +10% wave chest, +1% elites, and dust. Letting the timer run out resets it, escaped thieves halve it. From wave 6 elites appear (1 dust for every two): Swift, Stone (towers deal half), Splitter, Banner (shields others within 5 m, kill it first), Bomber (blows up, step away), Gilded (towers ignore it, 5x coins). Past wave 20 enemies get stronger without end.
+- War Horn (two arrow towers, the North Wall and wave 10): Sieges of rising rank, five waves and a Warlord who slams the ground (leave the red circle). They pay marks, dust and chests; marks buy permanent War Forge levels (Blade, Armor, Plate, Arrowsmith, Quartermaster). Nothing is stolen and losing is free.
 - Golden Statue unlocks New Seasons: everything resets but the player earns permanent stars (+25% gold each, speed, start gold). Starting a season triggers an Elder Dragon attack; slaying it gives bonus stars. Stars buy permanent perks in the Star Shop. Chests (Goblin Kings, dragons, Elder Dragons, every 6th Treasure Goblin) hold relics: wear 3-6 of them for bonuses, duplicates become dust that levels relics to 5, and full sets give a permanent bonus. Relics survive every season. There's a free Lucky Wheel spin every few minutes and achievements that pay gold or stars.
 
 Answer the player's question using their game state. Give 3-5 concrete, prioritised next steps with numbers from the state. Be brief, upbeat and specific; no long explanations. Reply in the language the player writes in (e.g. Slovenian if they write Slovenian).`;

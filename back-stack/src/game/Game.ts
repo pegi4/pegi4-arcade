@@ -44,7 +44,7 @@ import { Nodes, isMineral, nodeItem, type ResNode } from './systems/nodes';
 import { Player } from './entities/Player';
 import { Pet } from './entities/Pet';
 import { Carrier, Flyers, Pickups } from './systems/stack';
-import { Pad, type PadLine } from './systems/pads';
+import { Pad, type PadKind, type PadLine } from './systems/pads';
 import { COIN_PILE, Economy, SAW_IN_PILE, SAW_OUT_PILE } from './systems/economy';
 import { Worker, Workers } from './systems/workers';
 import { Combat, type Enemy } from './systems/combat';
@@ -56,9 +56,12 @@ import { HudStore, STAT_KEYS, type HudUpgrade, type HudWall, type RecordKey, typ
 import { Feel, type Tier } from './systems/feel';
 import { Hub, unopened } from './systems/hub';
 import { Relics } from './systems/relics';
+import { War } from './systems/war';
+import { Siege } from './systems/siege';
 import { Crates } from './fx/crates';
 import { Toasts } from './toasts';
 import { RELICS } from './relics';
+import { AFFIX, SIEGE, type Affix } from './war';
 import { goalAt } from './goals';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID } from './achievements';
 import { askClaude, getClaudeKey, localTips, setClaudeKey } from './advisor';
@@ -74,6 +77,7 @@ const WALL_SHORT: Record<string, string> = { wallN: 'North', wallE: 'Gate', wall
 const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
 
+const WINDOW_PADS: ReadonlySet<PadKind> = new Set<PadKind>(['prestige', 'starShop', 'relics', 'horn', 'wheel']);
 const COIN_ONLY: readonly ItemType[] = ['coin'];
 /** All bonus yields together add at most this per node. */
 const MAX_EXTRA_YIELD = 2;
@@ -108,6 +112,8 @@ export class Game {
   feel: Feel;
   hub: Hub;
   relics: Relics;
+  war: War;
+  siege: Siege;
   crates: Crates;
   private toasts: Toasts;
   pads: Pad[] = [];
@@ -159,6 +165,7 @@ export class Game {
   private wheelDismissed = false;
   /** Starts true: a save made on the pad doesn't open the window by itself. */
   private relicsDismissed = true;
+  private hornDismissed = true;
   /** Wheel prize waiting for the spin animation to finish. */
   private wheelPrize: number | null = null;
   pet: Pet | null = null;
@@ -230,6 +237,8 @@ export class Game {
     this.feel = new Feel(this);
     this.hub = new Hub(this);
     this.relics = new Relics(this);
+    this.war = new War(this);
+    this.siege = new Siege(this);
     this.feel.applySettings();
     hud.set({ settings: this.save.meta.settings });
 
@@ -328,6 +337,8 @@ export class Game {
     add(new Pad('starShop', 'starShop', B.starShop.x, B.starShop.z, 2.0, 0x6ec6ff)).setLabel('Star Shop', [], 'star');
     add(new Pad('relics', 'relics', B.relics.x, B.relics.z, 2.0, 0xc9a8ff)).setLabel('Relics', [], 'chest');
     if (!this.relics.unlocked) this.padById.get('relics')!.hide(false);
+    add(new Pad('horn', 'horn', B.horn.x, B.horn.z, 2.0, 0xff7a59)).setLabel('War Horn', [], 'horn');
+    if (!this.siege.available) this.padById.get('horn')!.hide(false);
   }
 
   private applySave(): void {
@@ -383,6 +394,7 @@ export class Game {
         this.addTimer(1.2, () => this.toast(`Welcome back! ${n} goals already done: +${paid} gold`));
       }
     }
+    if (this.siege.available && !this.padById.get('horn')!.visible) this.padById.get('horn')!.show(false);
     for (const z of ZONES) if (this.zoneOpen(z.id)) this.nodes.revealZone(z.id, false);
     this.focus.copy(this.player.pos);
     if (s.lastSeen > 0) this.grantOffline((Date.now() - s.lastSeen) / 1000);
@@ -405,7 +417,7 @@ export class Game {
     return ITEM_VALUE[t] * this.valueMul * this.relics.goods(t);
   }
   get maxHp(): number {
-    return PLAYER.maxHp + this.relics.maxHp();
+    return PLAYER.maxHp + this.relics.maxHp() + this.war.armor();
   }
   /** Star Shop perk level. */
   perk(id: PerkId): number {
@@ -564,7 +576,7 @@ export class Game {
       dropped: dropped.slice(0, 300),
       // never move backwards (a rewound clock can't re-earn the same hours)
       lastSeen: Math.max(s.lastSeen, Date.now()),
-      waveTimer: this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
+      waveTimer: this.siege.active ? Math.max(s.waveTimer, SIEGE.after) : this.combat.waveActive ? Math.max(s.waveTimer, 20) : s.waveTimer,
     };
     writeSave(snap);
   };
@@ -594,7 +606,7 @@ export class Game {
   /** "Start New Season": first the Elder Dragon attacks the town, then the reset. */
   prestige(): void {
     const s = this.save;
-    if (!s.unlocks.monument?.done || this.finale) return;
+    if (!s.unlocks.monument?.done || this.finale || this.siege.active) return;
     this.finale = true;
     this.prestigeDismissed = true;
     this.hud.set({ prestige: null });
@@ -1071,6 +1083,7 @@ export class Game {
   hurtPlayer(dmg: number, from: THREE.Vector3): void {
     const p = this.player;
     if (p.dead > 0 || p.invuln > 0) return;
+    dmg *= this.war.plate();
     p.hp -= dmg;
     p.lastHurt = this.time;
     p.rig.flash();
@@ -1085,15 +1098,16 @@ export class Game {
     if (p.hp <= 0) {
       p.hp = 0;
       p.dead = 2.2;
-      // drop half of the stack
-      const drop = Math.ceil(p.carrier.count / 2);
+      // drop half of the stack (a siege takes nothing)
+      const drop = this.siege.active ? 0 : Math.ceil(p.carrier.count / 2);
       for (let i = 0; i < drop; i++) {
         const t = p.carrier.take(CARRY_TYPES, this.tmp);
         if (t) this.pickups.spawn(t, this.tmp.x, this.tmp.y, this.tmp.z, 1, 3.5);
       }
       this.particles.burst(p.pos.x, 1, p.pos.z, { count: 30, color: [0xffffff, 0xe8483a, 0xffd166], speed: 5, up: 6, size: 0.15 });
-      this.toast('You were knocked out! Dropped some items.');
+      if (!this.siege.active) this.toast('You were knocked out! Dropped some items.');
       this.shake(0.5);
+      this.siege.onKnockout();
     }
   }
 
@@ -1417,6 +1431,8 @@ export class Game {
     this.economy.update(dt, this.time);
     this.factories.update(dt, this.time);
     this.workers.update(dt, this.time);
+    this.war.update(dt);
+    this.siege.update(dt);
     this.combat.update(dt, this.time);
     this.dragon.update(dt, this.time);
     this.updateAchievements(dt);
@@ -1500,6 +1516,7 @@ export class Game {
         p.hp = this.maxHp;
         p.invuln = 2.5;
         this.particles.burst(p.pos.x, 1, p.pos.z, { count: 20, color: [0xffffff, 0x9dff8a], speed: 3, up: 5, size: 0.12 });
+        this.siege.onRespawn();
       }
       p.carrier.update(dt, 0, 0);
       p.update(dt, this.time);
@@ -1601,7 +1618,7 @@ export class Game {
     const dr = this.dragon;
     if (dr.landed && dr.alt < 1 && Math.hypot(dr.pos.x - p.pos.x, dr.pos.z - p.pos.z) < reach + 2.4) {
       const crit = this.critRoll(dr.pos, true);
-      dr.damage(this.power * 2 * crit * this.relics.bane() * (this.frenzyT > 0 ? 1.5 : 1), true, crit > 1);
+      dr.damage(this.power * 2 * crit * this.relics.bane() * this.war.blade() * (this.frenzyT > 0 ? 1.5 : 1), true, crit > 1);
       if (!echo) this.chargeFrenzy();
       return;
     }
@@ -1894,6 +1911,7 @@ export class Game {
     let onShop = false;
     let onWheel = false;
     let onRelics = false;
+    let onHorn = false;
     for (const pad of this.pads) {
       const occ = p.dead <= 0 && pad.contains(p.pos.x, p.pos.z);
       pad.occupied = occ;
@@ -1908,6 +1926,8 @@ export class Game {
         onUpgrade = true;
         continue;
       }
+      // no window pops up in the middle of a siege
+      if (this.siege.active && WINDOW_PADS.has(pad.kind)) continue;
       if (pad.kind === 'prestige') {
         onPrestige = pad.stay > 0.35;
         continue;
@@ -1919,6 +1939,10 @@ export class Game {
       if (pad.kind === 'relics') {
         // it lies on the way to the west gate: only a deliberate stop opens it
         onRelics = this.relicsDismissed || (pad.stay > 0.45 && p.speed01 < 0.25);
+        continue;
+      }
+      if (pad.kind === 'horn') {
+        onHorn = this.hornDismissed || (pad.stay > 0.45 && p.speed01 < 0.25);
         continue;
       }
       if (pad.kind === 'wheel') {
@@ -1946,7 +1970,7 @@ export class Game {
       this.refreshPadLabels();
     }
     if (!onPrestige) this.prestigeDismissed = false;
-    const offer = onPrestige && !this.prestigeDismissed && !this.finale;
+    const offer = onPrestige && !this.prestigeDismissed && !this.finale && !this.siege.active;
     if (offer && !this.hud.state.prestige) {
       this.sfx.pop();
       this.hud.set({ prestige: { gain: this.prestigeGain(), total: s.meta.stars + this.prestigeGain(), earned: Math.floor(s.stats.earned) } });
@@ -1965,6 +1989,15 @@ export class Game {
       if (!this.hud.state.kingdom) {
         this.sfx.pop();
         this.hub.open('relics');
+      }
+    }
+    // War Horn: the same, on its tab
+    if (!onHorn) this.hornDismissed = false;
+    else if (!this.hornDismissed) {
+      this.hornDismissed = true;
+      if (!this.hud.state.kingdom) {
+        this.sfx.pop();
+        this.hub.open('war');
       }
     }
     // Lucky Wheel (a spin in progress keeps the dialog open until it lands)
@@ -2131,7 +2164,7 @@ export class Game {
         break;
       case 'treasure':
         // one's already running around (or a wave is about to wipe it): pay the hoard instead
-        if (this.combat.waveActive || this.save.waveTimer < 35 || !this.combat.spawnTreasure()) {
+        if (this.combat.waveActive || this.siege.active || this.save.waveTimer < 35 || !this.combat.spawnTreasure()) {
           const g = this.wheelGold(true);
           for (let k = 0; k < 24; k++) this.pickups.spawn('coin', p.x, 1.4, p.z, g / 24, 4.5);
           text = `Treasure! +${g.toLocaleString('en-US')} gold`;
@@ -2193,6 +2226,14 @@ export class Game {
         if (!rp.visible) rp.show(true);
         const n = unopened(s);
         rp.setLabel('Relics', [{ icon: 'chest', text: `${n}`, done: n > 0 }]);
+      }
+      const hp = this.padById.get('horn')!;
+      if (this.siege.available) {
+        if (!hp.visible) {
+          hp.show(true);
+          this.toast('📯 The War Horn stands by the campfire: call a Siege!');
+        }
+        hp.setLabel('War Horn', [{ icon: 'horn', text: this.siege.active ? 'SIEGE!' : `Rank ${this.siege.maxRank}`, done: this.siege.active }]);
       }
     }
     if (this.world.mason) {
@@ -2455,8 +2496,8 @@ export class Game {
     } else this.overlay.setMax(null, cam, this.time);
     if (p.hp < this.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / this.maxHp, cam, 'hp');
     for (const e of this.combat.enemies) {
-      if (e.state === 'dying' || e.hp >= e.maxHp) continue;
-      this.overlay.bar(this.tmp.set(e.pos.x, 1.9 * e.scale, e.pos.z), e.hp / e.maxHp, cam, 'enemy');
+      if (e.state === 'dying' || (e.hp >= e.maxHp && !e.elite)) continue;
+      this.overlay.bar(this.tmp.set(e.pos.x, 1.9 * e.scale, e.pos.z), e.hp / e.maxHp, cam, e.elite ? 'elite' : 'enemy', e.elite ? AFFIX[e.elite].icon : '');
     }
     const wallMax = this.walls.maxHp();
     for (const w of this.walls.list) {
@@ -2631,6 +2672,9 @@ export class Game {
       frenzyT: Math.ceil(this.frenzyT),
       walls: this.hudWalls(),
       hubBadge: this.hub.badge(),
+      call: (this.war.canCall ? 2 : this.war.callable ? 1 : 0) as 0 | 1 | 2,
+      rush: s.rush,
+      siege: this.siege.hud(),
     };
     this.record('stack', c.count);
     if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
@@ -2715,6 +2759,9 @@ export class Game {
       migrate(this.save);
       loadInfo.gift = 0;
     },
+    marks: (n: number) => (this.save.meta.siege.marks = Math.max(0, this.save.meta.siege.marks + n)),
+    siege: (rank?: number) => this.siege.start(rank),
+    elite: (a: Affix, kind: 'goblin' | 'bandit' = 'goblin') => this.combat.debugElite(a, kind),
     react: (tier: Tier, cause = 'debug') => this.react(tier, cause),
     toast: (text: string) => this.toast(text),
     fireworks: (power = 3) => this.celebrate(power),

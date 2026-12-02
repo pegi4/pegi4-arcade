@@ -3,6 +3,7 @@ import { useEffect, type FC } from 'react';
 import type { Game } from '../Game';
 import type { HubRow, HudKingdom, KingdomTab, KingdomViews } from '../systems/hub';
 import { RelicsPanel } from './Relics';
+import { WarPanel } from './War';
 
 type Panel<K extends KingdomTab> = FC<{ view: KingdomViews[K]; game: Game }>;
 
@@ -31,7 +32,7 @@ const Records: Panel<'records'> = ({ view }) => (
   </>
 );
 
-const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, records: Records };
+const PANELS: { [K in KingdomTab]: Panel<K> } = { relics: RelicsPanel, war: WarPanel, records: Records };
 
 export function Kingdom({ k, game }: { k: HudKingdom; game: Game }) {
   // the game is paused behind the window, so it refreshes itself
