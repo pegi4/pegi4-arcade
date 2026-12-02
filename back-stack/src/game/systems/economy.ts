@@ -290,7 +290,8 @@ export class Economy {
       // bigger market, bigger shopping lists
       wants: 1 + ((Math.random() * 3) | 0) + Math.floor(this.g.save.upgrades.market / 3),
       got: 0,
-      serveT: 0.3,
+      // a moment to say hello; a quick counter skips it
+      serveT: Math.min(0.3, this.g.caps.serve * 4),
       slot: 0,
       bought: [],
     });
