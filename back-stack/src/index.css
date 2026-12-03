@@ -3844,3 +3844,137 @@ button.of-good {
     gap: 5px;
   }
 }
+
+/* ---- Danger: Camp Heart, knockouts, lost waves ----------------------------- */
+.bar-heart,
+.bar-broken {
+  width: 64px;
+  height: 9px;
+  overflow: visible;
+  border-color: #fff;
+}
+.bar-heart .bar-fill {
+  border-radius: 5px;
+  background: linear-gradient(#ff6a86, #e0284a);
+}
+.bar-broken {
+  width: 48px;
+  height: 7px;
+}
+.bar-broken .bar-fill {
+  border-radius: 5px;
+  background: #ff9f1c;
+}
+.bar-heart::before,
+.bar-broken::before {
+  content: attr(data-tag);
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  font-size: 15px;
+  line-height: 1;
+}
+.heart-row {
+  height: 24px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.heart-row .wall-bar {
+  width: 54px;
+  height: 10px;
+  border-radius: 5px;
+}
+.heart-row .wall-bar-fill,
+.heart-row.low .wall-bar-fill {
+  background: linear-gradient(#ff6a86, #e0284a);
+}
+.heart-row b {
+  min-width: 20px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.heart-ico {
+  width: 15px;
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+}
+.fix-row .wall-name {
+  width: 37px;
+}
+.fix-row .wall-bar {
+  width: 30px;
+}
+.fix-row .wall-bar-fill {
+  background: linear-gradient(#ffc93c, #ff9f1c);
+}
+.heart-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 60px 8px rgba(224, 30, 60, 0.55);
+  animation: glowPulse 0.7s ease-in-out infinite alternate;
+}
+.ko {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  color: #fff;
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 #5a1020, 0 0 12px rgba(0, 0, 0, 0.6);
+}
+.ko b {
+  font-size: 64px;
+  animation: koIn 0.3s ease-out;
+}
+.overrun {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 40px));
+  padding: 14px 16px 12px;
+  border-radius: 20px;
+  border: 3px solid #ffb070;
+  background: linear-gradient(rgba(90, 14, 22, 0.94), rgba(50, 8, 16, 0.94));
+  box-shadow: 0 0 0 100vmax rgba(60, 0, 8, 0.28), 0 8px 26px rgba(0, 0, 0, 0.4);
+  color: #ffe4d0;
+  text-align: center;
+  pointer-events: none;
+  animation: overrunIn 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.overrun h2 {
+  margin: 0 0 4px;
+  font-size: 28px;
+  line-height: 1.1;
+  color: #ff9a5a;
+}
+.overrun p {
+  margin: 2px 0 0;
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.overrun b {
+  color: #fff;
+}
+@keyframes overrunIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+}
+@keyframes koIn {
+  from {
+    transform: scale(1.5);
+  }
+}

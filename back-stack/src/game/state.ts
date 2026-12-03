@@ -2,6 +2,7 @@
 import { type CarryType, type PerkId, type UpgradeId, CARRY_TYPES, CHESTS, PERKS, TOWER, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
 import type { HudKingdom } from './systems/hub';
 import type { HudReveal } from './systems/relics';
+import type { HudHeart, HudOverrun } from './systems/danger';
 import type { HudSiege, HudSiegeEnd } from './systems/siege';
 import { PITY_EPIC, PITY_LEGENDARY, cleanRelics, cleanWorn, trimWorn } from './relics';
 import { CALL, SCALE_FROM, type SiegeMeta, cleanSiege, defaultSiege } from './war';
@@ -12,6 +13,7 @@ import type { HudRegion } from './systems/renown';
 import { MEMORY, NORTH, STAR_K, type AtlasOwned, cleanAtlas } from './atlas';
 import { MAX_TIER, MAX_VOW, VOWS, VOW_IDS, type VowId } from './vows';
 import { type AscendMeta, cleanAscend, defaultAscend } from './trials';
+import { type DangerSave, cleanDanger, defaultDanger } from './danger';
 import { type OrdersMeta, cleanOrders, defaultOrders } from './orders';
 import type { HudGoal } from './systems/orders';
 import type { HudTrophies } from './systems/trophies';
@@ -99,6 +101,8 @@ export interface SaveData {
   walls: Record<string, number>;
   /** Walls currently smashed (stay down until repaired to 30%). */
   wallsDown: Record<string, boolean>;
+  /** The camp: Heart, buildings and towers, waves lost. */
+  danger: DangerSave;
   /** Survives "New Season" (prestige); wiped only by Reset progress. */
   meta: Meta;
 }
@@ -237,6 +241,7 @@ export function defaultSave(): SaveData {
     goal: 0,
     walls: {},
     wallsDown: {},
+    danger: defaultDanger(),
     lastSeen: 0,
     meta: defaultMeta(),
   };
@@ -345,6 +350,7 @@ function parseSave(raw: string): SaveData {
   merged.walls = numMap(parsed.walls, null, 0, 1e9, false);
   merged.wallsDown = {};
   if (isObj(parsed.wallsDown)) for (const [k, v] of Object.entries(parsed.wallsDown)) merged.wallsDown[k] = !!v;
+  merged.danger = cleanDanger(parsed.danger);
   merged.factories = {};
   if (isObj(parsed.factories)) {
     for (const [k, f] of Object.entries(parsed.factories as Record<string, unknown>)) if (isObj(f)) merged.factories[k] = { in: clampNum(f.in, 0, 1e6, true, 0), out: clampNum(f.out, 0, 1e6, true, 0) };
@@ -573,6 +579,14 @@ export interface HudState {
   spire: HudSpire | null;
   /** The Grand Offering, while you stand by it. */
   offering: HudOffering | null;
+  /** The Camp Heart and what is broken (null: all is well). */
+  heart: HudHeart | null;
+  /** The camp was just overrun. */
+  overrun: HudOverrun | null;
+  /** Seconds until you are back on your feet (0 = standing). */
+  ko: number;
+  /** The next wave waits for a move. */
+  waiting: boolean;
   /** Siege in progress. */
   siege: HudSiege | null;
   /** How the last siege ended (its reward is already in the save). */
@@ -676,6 +690,10 @@ export class HudStore {
     region: null,
     spire: null,
     offering: null,
+    heart: null,
+    overrun: null,
+    ko: 0,
+    waiting: false,
     siege: null,
     siegeEnd: null,
     online: null,

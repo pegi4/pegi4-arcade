@@ -75,12 +75,31 @@ function Chip({ icon, value: target, accent, count }: { icon: IconKind; value: n
   );
 }
 
-function WallsPanel({ walls, wave }: { walls: HudState['walls']; wave: boolean }) {
+function WallsPanel({ walls, wave, heart }: { walls: HudState['walls']; wave: boolean; heart: HudState['heart'] }) {
   // only while there's something to know: a wave is on, or a wall is hurt
-  if (!walls.length || (!wave && walls.every((w) => !w.down && w.frac >= 0.999))) return null;
+  const showWalls = walls.length > 0 && (wave || walls.some((w) => w.down || w.frac < 0.999));
+  if (!showWalls && !heart) return null;
   return (
     <div className="walls-panel">
-      {walls.map((w) => {
+      {heart && (
+        <div className={`wall-row heart-row${heart.hit ? ' hit' : ''}${heart.pct < 35 ? ' low' : ''}`} role="meter" aria-label="Camp Heart" aria-valuenow={heart.pct}>
+          <span className="heart-ico">❤️</span>
+          <span className="wall-bar">
+            <span className="wall-bar-fill" style={{ transform: `scaleX(${heart.pct / 100})` }} />
+          </span>
+          <b>{heart.pct}</b>
+        </div>
+      )}
+      {heart?.fix.slice(0, 4).map((f) => (
+        <div key={f.id} className={`wall-row fix-row${f.down ? ' down' : ''}${f.hit ? ' hit' : ''}`}>
+          <span className="heart-ico">{f.down ? '🔥' : '🏚️'}</span>
+          <span className="wall-name">{f.name}</span>
+          <span className="wall-bar">
+            <span className="wall-bar-fill" style={{ transform: `scaleX(${f.pct / 100})` }} />
+          </span>
+        </div>
+      ))}
+      {showWalls && walls.map((w) => {
         const low = !w.down && w.frac < 0.35;
         return (
           <div key={w.id} className={`wall-row${w.down ? ' down' : ''}${w.hit ? ' hit' : ''}${low ? ' low' : ''}`}>
@@ -356,7 +375,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         )}
         {s.region && !splash && <RegionLine r={s.region} />}
       </div>
-      {!splash && <WallsPanel walls={s.walls} wave={s.waveActive} />}
+      {!splash && <WallsPanel walls={s.walls} wave={s.waveActive} heart={s.heart} />}
       {s.hint && !splash && <div className={`hint ${s.region ? 'low' : ''}`}>{s.hint}</div>}
       {s.frenzyT > 0 ? (
         <>
@@ -374,6 +393,25 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             <span>⚡ FRENZY</span>
           </div>
         )
+      )}
+      {s.heart && s.waveActive && s.heart.pct < 30 && !splash && <div className="heart-glow" />}
+      {s.ko > 0 && !splash && !s.overrun && (
+        <div className="ko">
+          <span>💫 KNOCKED OUT</span>
+          <b key={s.ko}>{s.ko}</b>
+        </div>
+      )}
+      {s.overrun && !splash && (
+        <div className="overrun" role="alert">
+          <h2>🔥 CAMP OVERRUN</h2>
+          <p>
+            They took <b>{fmt(s.overrun.gold)}</b> gold{s.overrun.items > 0 && <> and <b>{s.overrun.items}</b> goods</>}
+          </p>
+          <p>
+            Wave {s.overrun.wave} comes again, <b>{s.overrun.mercy}% weaker</b>
+            {s.overrun.wait && ', when you move'}
+          </p>
+        </div>
       )}
       {s.toasts.length > 0 && (
         <div className="toasts">

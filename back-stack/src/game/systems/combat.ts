@@ -4,11 +4,14 @@
 import * as THREE from 'three';
 import { BOSS, DRAGON, ITEM_HEIGHT, KILL_COINS, TOWER, waveChest, type CarryType, type TowerKind } from '../config';
 import { COIN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
-import { Humanoid } from '../entities/humanoid';
+import { Humanoid, type HumanoidStyle } from '../entities/humanoid';
 import { BUILDINGS, ZONES, ammoPad, findPath } from '../world/layout';
 import { buildTower } from '../world/meshes';
+import type { Site } from './danger';
 import type { Wall } from './walls';
+import type { Worker } from './workers';
 import type { Game } from '../Game';
+import { AGGRO, MAX_STRIKERS, RAIDER, SIGHT, STRONG, TO_HEART, roleMix, smashMul, strongDmg, strongHp, type RaiderDef, type Role } from '../danger';
 import { AFFIX, ELITE, SCALE_FROM, SIEGE, WARLORD, type Affix, eliteChance, waveDmgMul, waveHpMul } from '../war';
 import { Rings } from '../fx/rings';
 import { angleLerp, bezier, damp, fmt } from '../util';
@@ -25,7 +28,7 @@ export interface Enemy {
   maxHp: number;
   speed: number;
   dmg: number;
-  state: 'march' | 'chase' | 'flee' | 'bash' | 'dying';
+  state: 'march' | 'chase' | 'flee' | 'bash' | 'smash' | 'dying';
   path: Array<{ x: number; z: number }>;
   repath: number;
   attackT: number;
@@ -63,6 +66,27 @@ export interface Enemy {
   /** Warlord: seconds to the next slam; seconds into the current one (-1 = none). */
   slamT: number;
   slamming: number;
+  // --- raids (no siege, no minion)
+  raid: boolean;
+  role: Role;
+  /** Building, tower or Heart it is after. */
+  site: Site | null;
+  /** Seconds it stays on the player after being hit; seconds it is stunned. */
+  aggro: number;
+  stun: number;
+  lastHit: number;
+  /** Attack under way: seconds into the wind-up (0 = none), then left of the lunge. */
+  wind: number;
+  lunge: number;
+  /** Who it is for (null: the player), and where it lands. */
+  victim: Worker | null;
+  aimX: number;
+  aimZ: number;
+  /** Seconds until it can attack again; until it looks around again. */
+  cool: number;
+  look: number;
+  /** Got away: taken off the field after its turn. */
+  away: boolean;
 }
 
 /** What the running wave is made of. */
@@ -71,6 +95,10 @@ export interface WaveCtx {
   hpMul: number;
   dmgMul: number;
   siege: boolean;
+  /** Raids: how hard they smash walls and the camp, how strong guards are, how fast they run at you. */
+  smash?: number;
+  guard?: number;
+  rush?: number;
 }
 
 /** Something a Bomber left behind. */
@@ -113,7 +141,10 @@ const RAID_SPOT: Record<RaidKind, { x: number; z: number }> = {
   fire: { x: BUILDINGS.campfire.x, z: BUILDINGS.campfire.z },
 };
 
-const LOOT_CAP = { goblin: 3, bandit: 6, boss: 20, treasure: 0 } as const;
+/** Stolen goods that pop out of a fallen thief; the rest goes straight home. */
+const LOOT_POP = 8;
+/** Stolen goods drawn on a back. */
+const LOOT_SHOWN = 16;
 const WALL_DMG = { goblin: 2, bandit: 5, boss: 14, treasure: 0 } as const;
 /** Seconds a Treasure Goblin sticks around before vanishing. */
 const TREASURE_LIFE = 30;
@@ -127,7 +158,21 @@ const ENEMY_STYLE = {
   treasure: { skin: 0x9ad04a, shirt: 0xffc93c, pants: 0x8a5a00, ears: true, tool: 'sack', scale: 0.9, hat: 0xffe27a, hatKind: 'cap', backpack: true },
 } as const;
 
-/** Numbers per kind; `n` is the wave. */
+/** What tells raiders apart: thieves carry a sack, wreckers a hammer, slayers a blade. */
+const ROLE_STYLE: Record<'goblin' | 'bandit', Record<Role, Partial<HumanoidStyle>>> = {
+  goblin: {
+    thief: { tool: 'sack' },
+    wrecker: { tool: 'hammer', shirt: 0x6a7078, hat: 0x8b95a1, hatKind: 'helmet' },
+    slayer: { tool: 'sword', shirt: 0x9a2f2a, hat: 0xc0392b, hatKind: 'hood' },
+  },
+  bandit: {
+    thief: { tool: 'sack' },
+    wrecker: { tool: 'hammer', shirt: 0x5a6068, hat: 0x6f7884, hatKind: 'helmet' },
+    slayer: { tool: 'sword', shirt: 0x6a1f24 },
+  },
+};
+
+/** Numbers per kind (sieges, minions, Treasure Goblins; raids: danger.ts); `n` is the wave. */
 const ENEMY_DEF: Record<EnemyKind, { hp: (n: number) => number; speed: number; jitter: number; dmg: number; knock: number; coins: number; worth: number; reach: number }> = {
   goblin: { hp: (n) => 3 + n * 1.3, speed: 2.5, jitter: 0.5, dmg: 1, knock: 6, coins: 2, worth: 1, reach: 1.15 },
   bandit: { hp: (n) => 10 + n * 3, speed: 1.8, jitter: 0, dmg: 3, knock: 3, coins: 5, worth: 1, reach: 1.15 },
@@ -177,7 +222,10 @@ export class Combat {
   private spawnT = 0;
   waveActive = false;
   private nextId = 1;
-  private pool: Record<EnemyKind, Humanoid[]> = { goblin: [], bandit: [], boss: [], treasure: [] };
+  /** Rigs by look. */
+  private pool = new Map<string, Humanoid[]>();
+  /** Strikes on the player under way. */
+  private strikers = 0;
   private treasureT = 75;
   private tmp = new THREE.Vector3();
   private ctrl = new THREE.Vector3();
@@ -257,7 +305,10 @@ export class Combat {
     this.g.scene.remove(e.rig.root);
     e.rig.root.rotation.z = 0;
     e.rig.material.color.setHex(0xffffff);
-    this.pool[e.kind].push(e.rig);
+    const key = lookKey(e);
+    const free = this.pool.get(key);
+    if (free) free.push(e.rig);
+    else this.pool.set(key, [e.rig]);
     this.enemies.splice(i, 1);
   }
 
@@ -279,10 +330,25 @@ export class Combat {
     const s = this.g.save;
     const n = s.wave + 1;
     if (!called) this.g.war.timedOut();
-    const goblins = Math.min(26, 2 + n * 2);
-    const bandits = n >= 3 ? Math.min(10, Math.floor((n - 1) / 2)) : 0;
+    const g = this.g;
+    const rank = s.meta.ascend.rank;
+    const goblins = Math.min(26, Math.round(2 + n * 2 + rank * STRONG.goblins));
+    const bandits = Math.min(10, (n >= 3 ? Math.floor((n - 1) / 2) : 0) + Math.round(rank * STRONG.bandits));
     const boss = n % BOSS.every === 0;
-    this.begin({ n, hpMul: waveHpMul(n, s.scaleFrom), dmgMul: waveDmgMul(n, s.scaleFrom), siege: false });
+    // as strong as the player is right now: nothing bought in the middle of it changes that
+    const strong = strongHp(g.power * g.war.blade(), s.meta.stars);
+    const mercy = g.danger.mercy;
+    this.begin({
+      n,
+      hpMul: waveHpMul(n, s.scaleFrom) * strong * mercy,
+      dmgMul: waveDmgMul(n, s.scaleFrom) * strongDmg(g.maxHp, n, rank) * mercy,
+      siege: false,
+      smash: smashMul(n, rank, s.meta.seasons) * mercy,
+      guard: Math.pow(strong * mercy, STRONG.guard),
+      rush: 1 + STRONG.rushRank * rank,
+    });
+    g.danger.beginWave();
+    if (called) g.danger.touched();
     // the king shows up mid-wave, with one more king every 5 boss waves
     this.fillQueue(goblins, bandits, boss ? 1 + Math.floor(n / (BOSS.every * 5)) : 0);
     this.g.sfx.horn();
@@ -321,6 +387,35 @@ export class Combat {
     for (let i = 0; i < goblins; i++) q.push('goblin');
     for (let i = 0; i < bandits; i++) q.splice(Math.floor(Math.random() * q.length), 0, 'bandit');
     for (let i = 0; i < kings; i++) q.splice(Math.floor(q.length / 2), 0, 'boss');
+  }
+
+  /** Guards' blows in the running raid. */
+  get guardMul(): number {
+    return this.waveActive ? (this.ctx.guard ?? 1) : 1;
+  }
+
+  /** The camp was overrun: they run off with what they have, the wave is lost. */
+  raidLost(): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.state === 'dying' || !e.raid) continue;
+      this.g.particles.burst(e.pos.x, 0.7, e.pos.z, { count: 10, color: [0x5a8a3a, 0xff6a00, 0x3a3436], speed: 3, up: 4, size: 0.13 });
+      this.remove(e, i);
+    }
+    this.bombs.length = 0;
+    this.spawnQueue = [];
+    this.elitesDue = 0;
+    this.waveActive = false;
+    this.warned = false;
+    this.cleanStreak = 0;
+    this.g.war.lock();
+  }
+
+  /** Hits about to land (read by tests). */
+  threats(): Array<{ id: number; x: number; z: number; r: number; t: number }> {
+    const out: Array<{ id: number; x: number; z: number; r: number; t: number }> = [];
+    for (const e of this.enemies) if (e.raid && e.wind > 0 && !e.victim && e.state !== 'dying') out.push({ id: e.id, x: e.aimX, z: e.aimZ, r: this.def(e).r, t: Math.max(0, this.def(e).wind - e.wind) });
+    return out;
   }
 
   // ---- sieges (systems/siege.ts runs them; the field is ours)
@@ -462,19 +557,22 @@ export class Combat {
     const small = !!o.small;
     const warlord = !!o.warlord;
     const sp = o.at ?? this.spawnPoint(ctx.siege ? SIEGE.range : undefined);
-    const style = ENEMY_STYLE[kind];
+    const raid = wave && !ctx.siege && o.minion === undefined;
+    const role: Role = raid ? this.pickRole(kind as 'goblin') : 'slayer';
+    const style = { ...ENEMY_STYLE[kind], ...(raid && (kind === 'goblin' || kind === 'bandit') ? ROLE_STYLE[kind][role] : null) };
     const scale = warlord ? WARLORD.scale : style.scale * (elite ? ELITE.size : 1) * (small ? 0.7 : 1);
-    const rig = this.pool[kind].pop() ?? new Humanoid({ ...style });
+    const rig = this.pool.get(lookKey({ kind, raid, role }))?.pop() ?? new Humanoid(style);
     rig.root.visible = true;
     rig.root.scale.setScalar(scale);
     rig.material.color.setHex(elite ? AFFIX[elite].tint : warlord ? 0xff9a8a : 0xffffff);
     this.g.scene.add(rig.root);
-    const hp = o.minion ?? def.hp(wave ? ctx.n : this.g.save.wave + 1) * (wave ? ctx.hpMul : 1) * (elite ? ELITE.hp : 1) * (small ? 0.5 : 1) * (warlord ? WARLORD.hp : 1);
+    const hp = o.minion ?? (raid ? RAIDER[kind as 'goblin'] : def).hp(wave ? ctx.n : this.g.save.wave + 1) * (wave ? ctx.hpMul : 1) * (elite ? ELITE.hp : 1) * (small ? 0.5 : 1) * (warlord ? WARLORD.hp : 1);
     if (kind === 'boss') {
       this.g.sfx.horn();
       this.g.shake(0.4);
     }
     const target = ctx.siege ? this.campTarget() : this.pickTarget(kind, sp.x, null);
+    const site = raid && role === 'wrecker' ? this.pickSite(sp.x, sp.z) : null;
     const e: Enemy = {
       target,
       retargets: 0,
@@ -492,9 +590,9 @@ export class Combat {
       hp,
       maxHp: hp,
       speed: (warlord ? WARLORD.speed : def.speed + Math.random() * def.jitter) * (elite === 'swift' ? 1.6 : 1) * (small ? 1.2 : 1),
-      dmg: def.dmg * (wave ? ctx.dmgMul : 1) * (elite ? ELITE.dmg : 1),
+      dmg: (raid ? RAIDER[kind as 'goblin'] : def).dmg * (wave ? ctx.dmgMul : 1) * (elite ? ELITE.dmg : 1),
       state: 'march',
-      path: findPath(sp.x, sp.z, target.x, target.z),
+      path: findPath(sp.x, sp.z, (site ?? target).x, (site ?? target).z),
       repath: 0,
       attackT: 0.6,
       swingT: -1,
@@ -516,11 +614,55 @@ export class Combat {
       addsCalled: 0,
       slamT: 2.5,
       slamming: -1,
+      raid,
+      role,
+      site,
+      aggro: 0,
+      stun: 0,
+      lastHit: -99,
+      wind: 0,
+      lunge: 0,
+      victim: null,
+      aimX: 0,
+      aimZ: 0,
+      cool: 0.6 + Math.random() * 0.8,
+      look: Math.random() * 0.5,
+      away: false,
     };
     this.enemies.push(e);
     this.g.particles.burst(sp.x, 0.6, sp.z, { count: 14, color: [0x5a8a3a, 0x3d6b2a, 0x8a5a2e], speed: 3, up: 4, size: 0.14 });
     if (elite) this.g.war.introduce(elite);
     return e;
+  }
+
+  private def(e: Enemy): RaiderDef {
+    return RAIDER[e.kind as 'goblin'];
+  }
+
+  private pickRole(kind: 'goblin' | 'bandit' | 'boss'): Role {
+    const [thief, wrecker] = roleMix(kind, this.ctx.n, this.g.save.meta.seasons);
+    const r = Math.random();
+    return r < thief ? 'thief' : r < thief + wrecker ? 'wrecker' : 'slayer';
+  }
+
+  /** What a wrecker goes for: whatever stands on its way first, the Heart when nothing is left. */
+  private pickSite(x: number, z: number): Site {
+    const d = this.g.danger;
+    let best = d.heart;
+    let bs = Infinity;
+    if (Math.random() < TO_HEART) return best;
+    for (const s of d.sites) {
+      if (s.broken || s.kind === 'heart') continue;
+      const way = Math.hypot(s.x - x, s.z - z);
+      // places outside the camp only when they are close by
+      if (!s.camp && way > 24) continue;
+      const score = way * (0.6 + Math.random() * 0.8) * (s.camp ? 1 : 1.6);
+      if (score < bs) {
+        bs = score;
+        best = s;
+      }
+    }
+    return best;
   }
 
   /** Siege: straight for the middle of the camp. */
@@ -558,7 +700,9 @@ export class Combat {
   private raid(e: Enemy): number {
     const g = this.g;
     const s = g.save;
-    const cap = LOOT_CAP[e.kind];
+    const R = this.def(e);
+    const grasp = (have: number) => Math.min(have, R.maxItems, Math.max(3, Math.ceil(have * R.items)));
+    const most = Math.max(R.purse * 2000 + (s.wave + 1) * 2, g.danger.income * R.secs);
     let took = 0;
     let what = '';
     const grab = (type: CarryType, n: number) => {
@@ -568,45 +712,41 @@ export class Combat {
     };
     switch (e.target.kind) {
       case 'sawOut': {
-        const n = Math.min(cap, s.sawOut);
+        const n = grasp(s.sawOut);
         s.sawOut -= n;
         grab('plank', n);
         break;
       }
       case 'sawIn': {
-        const n = Math.min(cap, s.sawIn);
+        const n = grasp(s.sawIn);
         s.sawIn -= n;
         grab('log', n);
         break;
       }
       case 'masonOut': {
-        const n = Math.min(cap, s.masonOut);
+        const n = grasp(s.masonOut);
         s.masonOut -= n;
         grab('brick', n);
         break;
       }
       case 'market': {
-        const n = Math.min(cap, s.marketStock.length);
-        const taken = s.marketStock.splice(s.marketStock.length - n, n);
-        for (const t of taken) e.loot.push(t);
+        const n = grasp(s.marketStock.length);
+        for (const t of s.marketStock.splice(s.marketStock.length - n, n)) e.loot.push(t);
         took += n;
         what = `${n} item${n > 1 ? 's' : ''} from the market`;
         break;
       }
-      case 'coins': {
-        const n = Math.floor(Math.min(s.coinPile, cap * 6));
-        s.coinPile -= n;
-        e.stolen += n;
-        took += n;
-        what = `${n} gold`;
-        break;
-      }
+      case 'coins':
       case 'fire': {
-        const n = Math.floor(Math.min(s.gold, (4 + (s.wave + 1) * 2) * (e.kind === 'boss' ? 10 : 1)));
-        s.gold -= n;
+        // the mound beside the market, or the purse by the campfire
+        const pile = e.target.kind === 'coins';
+        const have = pile ? s.coinPile : s.gold;
+        const n = Math.floor(Math.min(have, most, Math.max(pile ? 18 : 6, have * (pile ? R.coins : R.purse))));
+        if (pile) s.coinPile -= n;
+        else s.gold -= n;
         e.stolen += n;
         took += n;
-        what = `${n} gold`;
+        what = `${fmt(n)} gold`;
         break;
       }
     }
@@ -649,7 +789,8 @@ export class Combat {
     const dx = e.pos.x - fromX;
     const dz = e.pos.z - fromZ;
     const l = Math.hypot(dx, dz) || 1;
-    const kb = ENEMY_DEF[e.kind].knock * (e.warlord ? 0.3 : e.elite ? 0.6 : 1);
+    let kb = ENEMY_DEF[e.kind].knock * (e.warlord ? 0.3 : e.elite ? 0.6 : 1);
+    if (e.raid) kb = this.react(e, byPlayer);
     e.kx += (dx / l) * kb;
     e.kz += (dz / l) * kb;
     this.g.particles.burst(e.pos.x, 0.9, e.pos.z, { count: 6, color: shielded ? [0xff5ad0, 0xffffff] : [0xffffff, 0xffe14a], speed: 3, up: 3, size: 0.09, life: 0.35 });
@@ -658,6 +799,23 @@ export class Combat {
     this.g.sfx.hit();
     if (e.hp <= 0) this.kill(e, byPlayer, crit);
     else if (e.warlord) this.callAdds(e);
+  }
+
+  /** A raider was hit: only the first blow staggers it, and it turns on you. Returns the knockback. */
+  private react(e: Enemy, byPlayer: boolean): number {
+    const R = this.def(e);
+    if (!byPlayer) return R.knock2;
+    const t = this.g.time;
+    const first = t - e.lastHit > 5;
+    e.lastHit = t;
+    // someone with the loot on its back only runs
+    if (e.state !== 'flee' && (e.role !== 'thief' || e.aggro > 0 || Math.random() < 0.3)) e.aggro = AGGRO;
+    if (!first) return R.knock2;
+    if (R.stun > 0 && !e.elite) {
+      e.stun = R.stun;
+      e.wind = e.lunge = 0;
+    }
+    return R.knock * (e.elite ? 0.6 : 1);
   }
 
   /** The Warlord calls for help as he weakens. */
@@ -752,7 +910,7 @@ export class Combat {
       this.waveElites++;
       g.overlayText(e.pos, `${AFFIX[e.elite].icon} Elite down!`, 'info', 2.4 * e.scale);
       if (e.elite === 'splitter') for (const dx of [-0.6, 0.6]) this.spawn('goblin', { at: g.walkable(e.pos.x + dx, e.pos.z) ? { x: e.pos.x + dx, z: e.pos.z } : { x: e.pos.x, z: e.pos.z }, small: true }).hunt = e.hunt;
-      else if (e.elite === 'bomber') this.bombs.push({ x: e.pos.x, z: e.pos.z, t: 0, dmg: ELITE.blast * this.ctx.hpMul, playerDmg: ELITE.blastPlayer * this.ctx.dmgMul });
+      else if (e.elite === 'bomber') this.bombs.push({ x: e.pos.x, z: e.pos.z, t: 0, dmg: ELITE.blast * this.ctx.hpMul, playerDmg: ELITE.blastPlayer * (e.raid ? 0.6 : 1) * this.ctx.dmgMul });
     }
     g.particles.burst(e.pos.x, 0.7, e.pos.z, { count: 26, color: [0x7bc043, 0xffffff, 0x5a8a3a, 0xffe14a], speed: 5, up: 6, size: 0.15 });
     if (this.ctx.siege) {
@@ -787,14 +945,29 @@ export class Combat {
     }
     if (e.stolen > 0) {
       const chunks = Math.min(10, e.stolen);
+      g.danger.addWindfall(e.stolen);
       for (let i = 0; i < chunks; i++) g.pickups.spawn('coin', e.pos.x, 0.8, e.pos.z, e.stolen / chunks, 3);
       e.stolen = 0;
     }
     // recovered loot pops back out for the taking
-    for (const t of e.loot) g.pickups.spawn(t, e.pos.x, 1 * e.scale, e.pos.z, 1, 3.2);
     if (e.loot.length) g.overlayText(e.pos, 'Loot recovered!', 'info', 2.4 * e.scale);
-    e.loot = [];
+    this.dropLoot(e);
     if (e.kind !== 'boss' && Math.random() < (e.kind === 'bandit' ? 1 : 0.5)) g.pickups.spawn('meat', e.pos.x, 0.8, e.pos.z, 1, 1.5);
+  }
+
+  /** Stolen goods: a few pop out for the taking, a big load goes home by itself. */
+  private dropLoot(e: Enemy): void {
+    const g = this.g;
+    const s = g.save;
+    for (let i = 0; i < e.loot.length; i++) {
+      const t = e.loot[i];
+      if (i < LOOT_POP) g.pickups.spawn(t, e.pos.x, 1 * e.scale, e.pos.z, 1, 3.2);
+      else if (e.target.kind === 'sawOut') s.sawOut++;
+      else if (e.target.kind === 'sawIn') s.sawIn++;
+      else if (e.target.kind === 'masonOut') s.masonOut++;
+      else s.marketStock.push(t);
+    }
+    e.loot = [];
   }
 
   /** Nearest living enemy to (x,z) within range. */
@@ -820,6 +993,7 @@ export class Combat {
     const pl = g.player;
 
     // --- wave timer (a siege keeps waveActive set, so it stands still)
+    if (s.danger.wait && s.waveTimer < 12) s.waveTimer = 12;
     if (g.finale && !this.waveActive) {
       // the Elder comes alone: the next wave waits
     } else if (!this.waveActive) {
@@ -859,7 +1033,8 @@ export class Combat {
         const clean = this.waveEscaped === 0 && won;
         if (clean) s.stats.clean++;
         const { chestMul, dust } = g.war.settleWave(clean, this.waveElites);
-        const bonus = Math.round(waveChest(s.wave) * g.valueMul * chestMul * (total ? held / total : 1) * (clean ? 1.5 : 1));
+        const def = g.danger.settle(clean);
+        const bonus = Math.round((waveChest(s.wave) * g.valueMul + def.flat) * def.mul * chestMul * (total ? held / total : 1) * (clean ? 1.5 : 1));
         // a king that fell leaves a chest: in the save with the finished wave
         const king = this.waveKings > 0 && s.wave % BOSS.every === 0 ? g.relics.kingChest(s.wave) : null;
         if (bonus > 0) this.chest(bonus);
@@ -876,7 +1051,8 @@ export class Combat {
           g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : !won ? `Wave ${s.wave} over: too few of them fell for a clean one` : bonus > 0 ? `Wave ${s.wave} over: chest +${fmt(bonus)} gold at the campfire` : `Wave ${s.wave} over`);
           g.sfx.deny();
         } else {
-          g.toast(`Wave ${s.wave} cleared! Bonus chest +${fmt(bonus)} gold at the campfire`);
+          g.toast(def.rank === 2 ? `🛡️ PERFECT DEFENCE! Wave ${s.wave}: chest +${fmt(bonus)} gold` : `Wave ${s.wave} cleared! Bonus chest +${fmt(bonus)} gold at the campfire`);
+          if (def.rank === 2) g.overlayText(this.tmp.set(BUILDINGS.campfire.x, 0, BUILDINGS.campfire.z), 'PERFECT DEFENCE!', 'big', 3.6);
           g.sfx.unlock2();
           g.react(3, 'wave');
         }
@@ -884,11 +1060,13 @@ export class Combat {
     }
 
     // --- enemies
+    this.strikers = 0;
+    for (const e of this.enemies) if ((e.wind > 0 || e.lunge > 0) && !e.victim && e.state !== 'dying') this.strikers++;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       e.spawnT += dt;
       // backstop: nobody lingers forever (prevents a wave from hanging)
-      if (e.state !== 'dying' && !e.warlord && e.spawnT > (this.ctx.siege ? 240 : 110)) {
+      if (e.state !== 'dying' && !e.warlord && e.spawnT > (this.ctx.siege ? 240 : e.raid ? 180 : 110)) {
         this.despawn(e, i, true);
         continue;
       }
@@ -947,6 +1125,19 @@ export class Combat {
         e.rig.animate(dt, 1, time);
         continue;
       }
+      if (e.raid) {
+        speed01 = this.raider(e, dt, pdx, pdz, pd, playerOk);
+        if (e.away) {
+          this.despawn(e, i);
+          continue;
+        }
+        this.hold(e, px, pz);
+        e.rig.root.position.copy(e.pos);
+        e.rig.root.rotation.y = e.yaw;
+        e.rig.swing = e.wind > 0 ? Math.min(0.34, (e.wind / this.def(e).wind) * 0.35) : e.lunge > 0 ? 0.45 : e.swingT;
+        e.rig.animate(dt, speed01, time);
+        continue;
+      }
       const siege = this.ctx.siege;
       const sight = e.hunt ? Infinity : siege ? 10 : 6.5;
       if (e.warlord && this.slam(e, dt, pd, playerOk)) {
@@ -995,34 +1186,12 @@ export class Combat {
         if (!e.path.length) e.path = findPath(e.pos.x, e.pos.z, e.target.x, e.target.z);
         this.walk(e, dt);
         speed01 = 0.8;
-        if (siege || e.minion) {
-          // nothing to steal: from the middle of the camp they come for the player
-          if (Math.hypot(e.pos.x - e.target.x, e.pos.z - e.target.z) < 2.5) e.hunt = true;
-        } else if (Math.hypot(e.pos.x - e.target.x, e.pos.z - e.target.z) < 1.6) {
-          // raid the pile; if it was emptied meanwhile, try somewhere else
-          const took = this.raid(e);
-          if (took === 0 && e.retargets < 2) {
-            e.retargets++;
-            e.target = this.pickTarget(e.kind, e.home.x, e.target.kind);
-            e.path = findPath(e.pos.x, e.pos.z, e.target.x, e.target.z);
-          } else {
-            e.state = 'flee';
-            e.fleeing = true;
-            e.path = findPath(e.pos.x, e.pos.z, e.home.x, e.home.z);
-          }
-        }
+        // nothing to steal: from the middle of the camp they come for the player
+        if (Math.hypot(e.pos.x - e.target.x, e.pos.z - e.target.z) < 2.5) e.hunt = true;
       } else if (e.state === 'bash') {
         const w = g.walls.get(e.wall);
         e.bashT += dt;
-        if (w && !w.down && e.bashT > 40 && !e.fleeing && !siege && !e.minion) {
-          // the wall held: give up and slink off empty-handed
-          e.wall = null;
-          e.swingT = -1;
-          e.state = 'flee';
-          e.fleeing = true;
-          e.path = findPath(e.pos.x, e.pos.z, e.home.x, e.home.z);
-          g.overlayText(e.pos, 'Gave up!', 'info', 2 * e.scale);
-        } else if (!w || w.down || this.knockedOff(w, e)) {
+        if (!w || w.down || this.knockedOff(w, e)) {
           e.wall = null;
           e.swingT = -1;
           e.state = e.fleeing ? 'flee' : 'march';
@@ -1056,18 +1225,7 @@ export class Combat {
           continue;
         }
       }
-      // standing walls hold the line
-      if (e.state !== 'bash') {
-        const w = g.walls.block(e.pos, px, pz);
-        if (w) {
-          e.state = 'bash';
-          e.bashT = 0;
-          e.wall = w.def.id;
-          e.swingT = -1;
-          e.attackT = 0.35;
-          e.path = [];
-        }
-      } else g.walls.block(e.pos, px, pz);
+      this.hold(e, px, pz);
       e.rig.root.position.copy(e.pos);
       e.rig.root.rotation.y = e.yaw;
       e.rig.swing = e.swingT;
@@ -1099,15 +1257,7 @@ export class Combat {
     for (let k = 0; k < E.length; k++) {
       const e = E[k];
       if (e.state === 'dying' || e.kind === 'treasure') continue;
-      const w = g.walls.block(e.pos, pre[k * 2], pre[k * 2 + 1]);
-      if (w && e.state !== 'bash') {
-        e.state = 'bash';
-        e.bashT = 0;
-        e.wall = w.def.id;
-        e.swingT = -1;
-        e.attackT = 0.35;
-        e.path = [];
-      }
+      this.hold(e, pre[k * 2], pre[k * 2 + 1]);
     }
 
     this.updateBombs(dt);
@@ -1121,6 +1271,11 @@ export class Combat {
       if (st && supply) st.ammo = Math.max(st.ammo, Math.min(g.ammoCap(t.kind), st.ammo + g.ammoCap(t.kind) * supply * dt));
       t.cooldown -= dt * g.relics.towerRate(t.x, t.z);
       t.fireAnim = Math.max(0, t.fireAnim - dt * 3);
+      // a broken one stands still until it is repaired
+      if (g.danger.towerBroken(t.slot)) {
+        t.cooldown = Math.max(0, t.cooldown);
+        continue;
+      }
       const target = this.nearest(t.x, t.z, cfg.range, true);
       const dr = g.dragon;
       // no goblins in range: arrows shoot the dragon in the air, catapults only once it's landed
@@ -1177,6 +1332,7 @@ export class Combat {
   /** Wave reward: a burst of gold from the campfire. */
   private chest(gold: number): void {
     const g = this.g;
+    g.danger.addWindfall(gold);
     const f = BUILDINGS.campfire;
     const n = Math.min(24, Math.max(6, Math.round(gold / 8)));
     for (let i = 0; i < n; i++) g.pickups.spawn('coin', f.x, 1.2, f.z + 1.6, gold / n, 4.5);
@@ -1198,9 +1354,10 @@ export class Combat {
     }
     if (timedOut) {
       this.waveTimedOut++;
-      for (const t of e.loot) g.pickups.spawn(t, e.pos.x, 1, e.pos.z, 1, 3);
+      this.dropLoot(e);
       if (e.stolen > 0) {
         const chunks = Math.min(10, Math.ceil(e.stolen));
+        g.danger.addWindfall(e.stolen);
         for (let k = 0; k < chunks; k++) g.pickups.spawn('coin', e.pos.x, 0.8, e.pos.z, e.stolen / chunks, 3);
       }
     } else if (e.loot.length || e.stolen > 0) {
@@ -1211,6 +1368,278 @@ export class Combat {
     e.loot = [];
     e.stolen = 0;
     this.remove(e, i);
+  }
+
+  /** Standing walls hold the line. */
+  private hold(e: Enemy, px: number, pz: number): void {
+    const w = this.g.walls.block(e.pos, px, pz);
+    if (!w || e.state === 'bash') return;
+    e.state = 'bash';
+    e.bashT = 0;
+    e.wall = w.def.id;
+    e.swingT = -1;
+    e.attackT = 0.35;
+    e.path = [];
+  }
+
+  // ---- raiders
+
+  /** Where its job takes it. */
+  private goal(e: Enemy): { x: number; z: number } {
+    return e.fleeing ? e.home : e.role === 'thief' ? e.target : (e.site ?? this.g.danger.heart);
+  }
+
+  private march(e: Enemy): void {
+    e.state = e.fleeing ? 'flee' : 'march';
+    e.swingT = -1;
+    const to = this.goal(e);
+    e.path = findPath(e.pos.x, e.pos.z, to.x, to.z);
+  }
+
+  /** One raider's turn; returns how fast it walks (0..1). */
+  private raider(e: Enemy, dt: number, pdx: number, pdz: number, pd: number, playerOk: boolean): number {
+    const g = this.g;
+    const R = this.def(e);
+    e.cool -= dt;
+    e.aggro = Math.max(0, e.aggro - dt);
+    if (e.stun > 0) {
+      e.stun -= dt;
+      e.swingT = -1;
+      return 0;
+    }
+    if (e.lunge > 0) return this.lungeOn(e, R, dt);
+    if (e.wind > 0) return this.windUp(e, R, dt, playerOk);
+    if (e.state === 'flee') {
+      e.away = this.walk(e, dt);
+      return 1;
+    }
+    const hunts = playerOk && !e.fleeing && (e.aggro > 0 ? pd < SIGHT.aggro : e.role === 'slayer' ? pd < SIGHT.slayer : e.role === 'wrecker' && pd < SIGHT.near && e.state !== 'smash');
+    if (e.state === 'bash') return this.bash(e, R, dt, hunts, pd);
+    if (hunts) return this.chase(e, R, dt, pdx, pdz, pd);
+    if (e.state === 'chase') this.march(e);
+    if (e.cool <= 0 && e.role !== 'thief' && this.findHelper(e, dt)) return 0;
+    if (e.state === 'smash') return this.smash(e, R, dt);
+    // --- on the way
+    const to = this.goal(e);
+    if (!e.path.length) e.path = findPath(e.pos.x, e.pos.z, to.x, to.z);
+    const d = Math.hypot(e.pos.x - to.x, e.pos.z - to.z);
+    if (e.role !== 'thief') {
+      // a slayer without a victim goes for the Heart
+      const site = e.site ?? g.danger.heart;
+      if (d < site.r + 1.05 * Math.max(1, e.scale)) {
+        e.site = site;
+        e.state = 'smash';
+        e.attackT = 0.2;
+        e.path = [];
+        return 0;
+      }
+      this.walk(e, dt);
+      return 0.8;
+    }
+    this.walk(e, dt);
+    if (d < 1.6) {
+      // raid the pile; if it was emptied meanwhile, try somewhere else
+      if (this.raid(e) > 0) {
+        e.fleeing = true;
+        this.march(e);
+      } else if (e.retargets < 2) {
+        e.retargets++;
+        e.target = this.pickTarget(e.kind, e.home.x, e.target.kind);
+        e.path = findPath(e.pos.x, e.pos.z, e.target.x, e.target.z);
+      } else {
+        // nothing to steal: break something
+        e.role = 'wrecker';
+        e.site = this.pickSite(e.pos.x, e.pos.z);
+        this.march(e);
+      }
+    }
+    return 0.8;
+  }
+
+  /** After the player: run up, spread around them, strike when it's their turn. */
+  private chase(e: Enemy, R: RaiderDef, dt: number, pdx: number, pdz: number, pd: number): number {
+    const g = this.g;
+    const p = g.player.pos;
+    if (e.state !== 'chase') {
+      e.state = 'chase';
+      e.swingT = -1;
+      e.repath = 0;
+    }
+    const from = R.from * (e.kind === 'boss' ? 1 : Math.sqrt(e.scale));
+    if (pd < from && e.cool <= 0 && (this.strikers < MAX_STRIKERS || e.kind === 'boss')) {
+      this.strikers++;
+      e.wind = 0.001;
+      e.victim = null;
+      e.aimX = p.x;
+      e.aimZ = p.z;
+      return 0;
+    }
+    if (pd > from + 2.2) {
+      e.repath -= dt;
+      if (e.repath <= 0 || !e.path.length) {
+        e.repath = 0.4;
+        e.path = findPath(e.pos.x, e.pos.z, p.x, p.z);
+      }
+      const v = e.speed;
+      e.speed = v * R.rush * (this.ctx.rush ?? 1);
+      this.walk(e, dt);
+      e.speed = v;
+      return 1;
+    }
+    // around the player, everyone on their own side
+    const a = e.id * 2.399;
+    const hold = Math.max(0.9, from * 0.8);
+    const tx = p.x + Math.cos(a) * hold;
+    const tz = p.z + Math.sin(a) * hold;
+    const dx = tx - e.pos.x;
+    const dz = tz - e.pos.z;
+    const d = Math.hypot(dx, dz);
+    e.yaw = angleLerp(e.yaw, Math.atan2(pdx, pdz), damp(10, dt));
+    if (d < 0.3) return 0;
+    const sp = Math.min(d, e.speed * R.rush * (this.ctx.rush ?? 1) * 0.85 * dt);
+    g.moveAgent(e.pos, e.pos.x + (dx / d) * sp, e.pos.z + (dz / d) * sp, 0.35, null);
+    return 0.7;
+  }
+
+  private windUp(e: Enemy, R: RaiderDef, dt: number, playerOk: boolean): number {
+    const g = this.g;
+    e.wind += dt;
+    const w = e.victim;
+    if (w) {
+      e.aimX = w.pos.x;
+      e.aimZ = w.pos.z;
+    } else if (e.wind < R.wind * 0.6 && playerOk) {
+      // aims a little ahead of where you run
+      const v = g.player.vel;
+      const lead = Math.min(1, 2.2 / Math.max(0.1, Math.hypot(v.x, v.z))) * R.wind * 0.4;
+      let ax = g.player.pos.x + v.x * lead - e.pos.x;
+      let az = g.player.pos.z + v.z * lead - e.pos.z;
+      const l = Math.hypot(ax, az) || 1;
+      const k = Math.min(1, (R.from + 1.2) / l);
+      ax *= k;
+      az *= k;
+      e.aimX = e.pos.x + ax;
+      e.aimZ = e.pos.z + az;
+    }
+    e.yaw = angleLerp(e.yaw, Math.atan2(e.aimX - e.pos.x, e.aimZ - e.pos.z), damp(14, dt));
+    if (e.wind >= R.wind) {
+      e.wind = 0;
+      e.lunge = 0.16;
+    }
+    return 0;
+  }
+
+  /** The strike: a short dash to the marked spot, which hits whoever still stands there. */
+  private lungeOn(e: Enemy, R: RaiderDef, dt: number): number {
+    const g = this.g;
+    const dx = e.aimX - e.pos.x;
+    const dz = e.aimZ - e.pos.z;
+    const d = Math.hypot(dx, dz);
+    // stops short of it
+    const way = Math.max(0, d - 0.55 * e.scale);
+    const step = Math.min(way, (way / Math.max(dt, e.lunge)) * dt);
+    if (d > 0.01) g.moveAgent(e.pos, e.pos.x + (dx / d) * step, e.pos.z + (dz / d) * step, 0.35, null);
+    e.lunge -= dt;
+    if (e.lunge > 0) return 1;
+    e.lunge = 0;
+    e.cool = R.cool * (0.8 + Math.random() * 0.5);
+    const w = e.victim;
+    e.victim = null;
+    if (w) {
+      if (Math.hypot(w.pos.x - e.pos.x, w.pos.z - e.pos.z) < 1.9) g.danger.strike(w, R.bash);
+      return 1;
+    }
+    const p = g.player;
+    const r = R.r + 0.3;
+    if (e.kind === 'boss') {
+      g.sfx.boom();
+      if (Math.hypot(p.pos.x - e.aimX, p.pos.z - e.aimZ) < 14) g.shake(0.3);
+      g.particles.burst(e.aimX, 0.2, e.aimZ, { count: 16, color: [0xc89a62, 0x9a6f42, 0xffffff], speed: 5, up: 4, size: 0.15, life: 0.6 });
+    }
+    if (p.dead <= 0 && Math.hypot(p.pos.x - e.aimX, p.pos.z - e.aimZ) < r) g.hurtPlayer(e.dmg, e.pos);
+    return 1;
+  }
+
+  /** A helper right beside it: worth a blow. */
+  private findHelper(e: Enemy, dt: number): boolean {
+    e.look -= dt;
+    if (e.look > 0) return false;
+    e.look = 0.35 + Math.random() * 0.2;
+    const g = this.g;
+    for (const w of g.workers.list) {
+      if (w.dazed > 0 || g.time < w.safeUntil || (w.pos.x - e.pos.x) ** 2 + (w.pos.z - e.pos.z) ** 2 > 2.4) continue;
+      e.victim = w;
+      e.wind = 0.001;
+      e.aimX = w.pos.x;
+      e.aimZ = w.pos.z;
+      return true;
+    }
+    return false;
+  }
+
+  /** Breaking a building, a tower or the Heart. */
+  private smash(e: Enemy, R: RaiderDef, dt: number): number {
+    const g = this.g;
+    const s = e.site;
+    if (!s || s.broken) {
+      e.site = e.role === 'wrecker' ? this.pickSite(e.pos.x, e.pos.z) : null;
+      this.march(e);
+      return 0;
+    }
+    if (Math.hypot(e.pos.x - s.x, e.pos.z - s.z) > s.r + 1.8 * Math.max(1, e.scale)) {
+      this.march(e);
+      return 0;
+    }
+    e.yaw = angleLerp(e.yaw, Math.atan2(s.x - e.pos.x, s.z - e.pos.z), damp(10, dt));
+    if (this.blow(e, dt)) g.danger.hurt(s, R.smash * (e.role === 'wrecker' ? 1.25 : 1) * (e.elite === 'bomber' ? 3 : 1) * (this.ctx.smash ?? 1), e.pos.x, e.pos.z);
+    return 0;
+  }
+
+  /** Swinging at something that stands still: true when the blow lands. */
+  private blow(e: Enemy, dt: number): boolean {
+    if (e.swingT < 0) {
+      e.attackT -= dt;
+      if (e.attackT <= 0) e.swingT = 0;
+      return false;
+    }
+    e.swingT += dt / 0.55;
+    const lands = e.swingT >= 0.55 && e.attackT <= 0;
+    if (lands) e.attackT = 1.1;
+    if (e.swingT >= 1) e.swingT = -1;
+    return lands;
+  }
+
+  /** At a wall. */
+  private bash(e: Enemy, R: RaiderDef, dt: number, hunts: boolean, pd: number): number {
+    const g = this.g;
+    const w = g.walls.get(e.wall);
+    e.bashT += dt;
+    if (!w || w.down || this.knockedOff(w, e)) {
+      e.wall = null;
+      this.march(e);
+      return 0;
+    }
+    if (e.bashT > 75 && !e.fleeing) {
+      // the wall held: give up and slink off empty-handed
+      e.wall = null;
+      e.fleeing = true;
+      this.march(e);
+      g.overlayText(e.pos, 'Gave up!', 'info', 2 * e.scale);
+      return 0;
+    }
+    // you on their side of it are the better target
+    if (hunts && pd < 6 && g.walls.side(w, g.player.pos.x, g.player.pos.z) * g.walls.side(w, e.pos.x, e.pos.z) > 0) {
+      e.wall = null;
+      e.state = 'chase';
+      e.swingT = -1;
+      e.repath = 0;
+      return 0;
+    }
+    if (e.cool <= 0 && this.findHelper(e, dt)) return 0;
+    const wp = g.walls.nearestPoint(w, e.pos.x, e.pos.z, this.tmp);
+    e.yaw = angleLerp(e.yaw, Math.atan2(wp.x - e.pos.x, wp.z - e.pos.z), damp(10, dt));
+    if (this.blow(e, dt)) g.walls.damage(w, R.smash * (e.elite === 'bomber' ? 3 : 1) * (this.ctx.smash ?? 1), wp);
+    return 0;
   }
 
   /** Knocked back out of reach of the wall it was bashing: walk up again. */
@@ -1331,7 +1760,7 @@ export class Combat {
       const bz = e.pos.z - Math.cos(e.yaw) * 0.32 * e.scale;
       let y = 0.95 * e.scale;
       const bob = Math.sin(e.spawnT * 12) * 0.04;
-      for (let i = 0; i < e.loot.length; i++) {
+      for (let i = 0, n = Math.min(LOOT_SHOWN, e.loot.length); i < n; i++) {
         const t = e.loot[i];
         const h = ITEM_HEIGHT[t];
         items.push(t, bx, y + h / 2 + bob * (i + 1) * 0.3, bz, 0, e.yaw + (t === 'log' ? Math.PI / 2 : 0) + Math.PI / 2, 0, 0.85);
@@ -1365,6 +1794,11 @@ export class Combat {
         if (e.slamming >= 0) this.rings.danger(e.pos.x, e.pos.z, WARLORD.slamRange, Math.min(1, e.slamming / WARLORD.slamWarn));
       }
     }
+    for (const e of this.enemies) {
+      if (!e.raid || e.wind <= 0 || e.victim || e.state === 'dying') continue;
+      const R = this.def(e);
+      this.rings.danger(e.aimX, e.aimZ, R.r + 0.3, Math.min(1, e.wind / R.wind));
+    }
     for (const b of this.bombs) this.rings.danger(b.x, b.z, ELITE.blastRange, b.t / ELITE.fuse, 0xff7a1f);
     this.rings.flush();
   }
@@ -1383,4 +1817,9 @@ export class Combat {
     this.projectiles = [];
     this.waveActive = false;
   }
+}
+
+/** Which pool a rig belongs to. */
+function lookKey(e: { kind: EnemyKind; raid: boolean; role: Role }): string {
+  return e.raid && e.kind !== 'boss' ? `${e.kind}:${e.role}` : e.kind;
 }

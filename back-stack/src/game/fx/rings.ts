@@ -2,7 +2,7 @@
 // slams and bombs. Two instanced meshes, redrawn from scratch every frame.
 import * as THREE from 'three';
 
-const CAP = 24;
+const CAP = 64;
 const Y = 0.07;
 
 class Marks {

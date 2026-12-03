@@ -51,6 +51,7 @@ export class World {
   bridge = new THREE.Group();
   bridgePieces: THREE.Object3D[] = [];
   sawmill: ReturnType<typeof buildSawmill>;
+  market: THREE.Group;
   campfire: ReturnType<typeof buildCampfire>;
   mason: ReturnType<typeof buildMason> | null = null;
   statue: ReturnType<typeof buildStatue> | null = null;
@@ -212,9 +213,9 @@ export class World {
     this.sawmill = buildSawmill();
     this.sawmill.group.position.set(BUILDINGS.sawmill.x, 0, BUILDINGS.sawmill.z);
     this.group.add(this.sawmill.group);
-    const market = buildMarket();
-    market.position.set(BUILDINGS.market.x, 0, BUILDINGS.market.z);
-    this.group.add(market);
+    this.market = buildMarket();
+    this.market.position.set(BUILDINGS.market.x, 0, BUILDINGS.market.z);
+    this.group.add(this.market);
     const upg = buildUpgradeStation();
     upg.position.set(BUILDINGS.upgrade.x, 0, BUILDINGS.upgrade.z);
     upg.rotation.y = Math.PI / 2;

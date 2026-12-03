@@ -87,6 +87,11 @@ export class Feel {
     if (near) this.haptic('boss');
   }
 
+  /** Something terrible: a long second. */
+  slow(): void {
+    if (!this.calm) this.slowT = 0.9;
+  }
+
   /** Advance by real seconds; returns the time scale for this frame (0 = frozen). */
   tick(dt: number): number {
     if (this.stopT > 0) {

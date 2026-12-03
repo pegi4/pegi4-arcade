@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CARRY_TYPES, HIRE_KIND, TOWER, UPGRADE_MAX, HIRE_ORDER, WORKER, itemName, upgradeCost, type CarryType, type HireId, type UpgradeId, type WorkerKind } from '../config';
 import { CAMP, CAMP_KINDS, HELPERS, isCamp, type CampKind } from '../crew';
 import { BUILDINGS, inRect, ZONE_BY_ID } from '../world/layout';
+import { CAMP_HP } from '../danger';
 import { angleLerp, damp, fmt } from '../util';
 import { VOW } from '../vows';
 import { FACTORIES, FACTORY_BY_ID, type FactoryId } from './factories';
@@ -12,6 +13,7 @@ import { COIN_PILE, JEWEL_OUT_PILE, MASON_IN_PILE, MASON_OUT_PILE, SAW_IN_PILE, 
 import { catchSpot } from './fishers';
 import { isMineral, respawnOf, type ResNode } from './nodes';
 import type { Carrier } from './stack';
+import type { Site } from './danger';
 import type { Wall } from './walls';
 import type { Worker, Workers } from './workers';
 import type { Game } from '../Game';
@@ -164,6 +166,7 @@ export class Crew {
     w.why = why;
     w.tower = -1;
     w.wall = null;
+    w.site = null;
     w.foe = null;
     w.target = null;
     if (Math.hypot(w.pos.x - x, w.pos.z - z) > 1.3) {
@@ -244,7 +247,7 @@ export class Crew {
       case 'ammo':
         return this.g.ammoRoom(w.tower) > 0;
       case 'mend':
-        return !!w.wall && w.wall.hp < this.g.walls.maxHp();
+        return w.site ? w.site.broken || w.site.frac < 1 : !!w.wall && w.wall.hp < this.g.walls.maxHp();
       case 'tend':
         return w.target?.state === 'stump';
       default:
@@ -457,8 +460,28 @@ export class Crew {
         best = wall;
       }
     }
+    let site: Site | null = null;
+    for (const s of g.danger.hurtSites()) {
+      // what stopped working comes first
+      let score = s.broken ? s.frac - 0.5 : s.frac;
+      for (const o of this.ws.list) if (o !== w && o.kind === 'mender' && o.site === s) score += 0.3;
+      if (score >= bs) continue;
+      bs = score;
+      site = s;
+    }
+    w.site = site;
+    if (site) {
+      w.wall = null;
+      const l = Math.hypot(w.pos.x - site.x, w.pos.z - site.z) || 1;
+      // on the side of the camp
+      const cx = site.x - (site.x / (Math.hypot(site.x, site.z) || 1)) * (site.r + 0.75);
+      const cz = site.z - (site.z / (Math.hypot(site.x, site.z) || 1)) * (site.r + 0.75);
+      if (l < site.r + 1.6) this.begin(w, 'mend', w.pos.x, w.pos.z);
+      else this.begin(w, 'mend', cx, cz);
+      return;
+    }
     w.wall = best;
-    if (!best) return this.home(w, g.walls.list.length ? 'All walls are whole' : 'No walls to mend');
+    if (!best) return this.home(w, g.walls.list.length ? 'Everything is whole' : 'No walls to mend');
     // just inside, where they get to it first, beside the gates
     const d = best.def;
     let u = Math.max(d.from + 0.8, Math.min(d.to - 0.8, d.axis === 'z' ? w.pos.x : w.pos.z));
@@ -471,8 +494,9 @@ export class Crew {
   private mend(w: Worker, dt: number): void {
     const g = this.g;
     const wall = w.wall;
-    if (!wall || wall.hp >= g.walls.maxHp()) return this.plan(w);
-    const p = g.walls.nearestPoint(wall, w.pos.x, w.pos.z, this.tmp);
+    const site = w.site;
+    if (site ? !site.broken && site.frac >= 1 : !wall || wall.hp >= g.walls.maxHp()) return this.plan(w);
+    const p = site ? this.tmp.set(site.x, 1, site.z) : g.walls.nearestPoint(wall!, w.pos.x, w.pos.z, this.tmp);
     this.face(w, p.x, p.z, dt);
     if (w.swingT < 0) {
       w.timer -= dt;
@@ -486,7 +510,11 @@ export class Crew {
     if (!w.swingHit && w.swingT >= 0.55) {
       w.swingHit = true;
       const M = CAMP.mender;
-      g.walls.repair(wall, (M.flat + g.walls.maxHp() * M.share) * (1 + g.save.upgrades.crew * M.perCrew));
+      if (site) {
+        g.danger.mend(site, CAMP_HP.mender * (1 + g.save.upgrades.crew * M.perCrew));
+        // seen to the end, but not for ever
+        w.errand = Math.min(w.errand, 20);
+      } else g.walls.repair(wall!, (M.flat + g.walls.maxHp() * M.share) * (1 + g.save.upgrades.crew * M.perCrew));
       g.particles.burst(p.x, 1, p.z, { count: 3, color: [0xffe14a, 0xffffff, 0xf0c98e], speed: 2.2, up: 2.4, size: 0.08, life: 0.4 });
       if (this.near(w, 12)) g.sfx.chop();
     }
@@ -636,7 +664,7 @@ export class Crew {
         w.swingHit = true;
         if (d < reach + 0.5) {
           w.errand = 0;
-          g.combat.damage(e, (G.base + G.perWave * Math.min(G.waves, g.save.wave + 1)) * Math.sqrt(g.crewPower), w.pos.x, w.pos.z, false);
+          g.combat.damage(e, (G.base + G.perWave * Math.min(G.waves, g.save.wave + 1)) * Math.sqrt(g.crewPower) * g.combat.guardMul, w.pos.x, w.pos.z, false);
         }
       }
       if (w.swingT >= 1) {
@@ -786,6 +814,7 @@ export class Crew {
   private idleWhy(w: Worker): string | null {
     const g = this.g;
     const s = g.save;
+    if (w.dazed > 0) return 'Dazed by a raider';
     if (this.isResting(w.kind)) return 'Resting';
     switch (w.state) {
       case 'idle':

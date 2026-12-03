@@ -56,7 +56,9 @@ import { Worker, Workers } from './systems/workers';
 import { HELPERS, isCamp } from './crew';
 import { Combat, type Enemy } from './systems/combat';
 import { WALL_REPAIR, Walls } from './systems/walls';
+import { Danger } from './systems/danger';
 import { Dragon } from './systems/dragon';
+import { REGEN } from './danger';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { Online } from '../online/online';
@@ -152,6 +154,7 @@ export class Game {
   combat: Combat;
   walls: Walls;
   dragon: Dragon;
+  danger: Danger;
   factories: Factories;
   feel: Feel;
   hub: Hub;
@@ -296,6 +299,7 @@ export class Game {
     this.combat = new Combat(this);
     this.walls = new Walls(this);
     this.dragon = new Dragon(this);
+    this.danger = new Danger(this);
     this.factories = new Factories(this);
     this.toasts = new Toasts(hud);
     this.feel = new Feel(this);
@@ -683,9 +687,10 @@ export class Game {
     const sacks = this.workers.crew.cash;
     let gold = s.gold + this.pend.gold + sacks;
     const dropped: CarryType[] = [];
+    const stolen: CarryType[] = [];
     for (const e of this.combat.enemies) {
       gold += e.stolen;
-      dropped.push(...e.loot);
+      stolen.push(...e.loot);
     }
     for (const pk of this.pickups.list) {
       if (pk.claimed) continue;
@@ -711,7 +716,8 @@ export class Game {
       jewelIn: s.jewelIn + this.jewelInIncoming + (this.economy.jewelT >= 0 ? 1 : 0),
       jewelOut: s.jewelOut + this.pend.jewelOut,
       factories: this.factories.snapshot(),
-      marketStock: [...s.marketStock, ...this.pend.market],
+      // what thieves carry is back on the shelves
+      marketStock: [...s.marketStock, ...this.pend.market, ...stolen],
       towers,
       workerStacks: this.workers.list.map((w) => [...w.carrier.stack, ...w.carrier.inFlight]),
       walls: Object.fromEntries(Object.entries(s.walls).map(([id, hp]) => [id, Math.min(this.walls.maxHp(), hp + (this.repairIncoming.get(id) ?? 0))])),
@@ -1225,7 +1231,7 @@ export class Game {
     if (p.hp <= 0 && this.relics.revive()) return;
     if (p.hp <= 0) {
       p.hp = 0;
-      p.dead = 2.2;
+      p.dead = this.danger.raidOn ? REGEN.down : 2.2;
       // drop half of the stack (a siege and the Elder take nothing)
       const drop = this.siege.active || this.finale ? 0 : Math.ceil(p.carrier.count / 2);
       for (let i = 0; i < drop; i++) {
@@ -1234,7 +1240,7 @@ export class Game {
       }
       this.particles.burst(p.pos.x, 1, p.pos.z, { count: 30, color: [0xffffff, 0xe8483a, 0xffd166], speed: 5, up: 6, size: 0.15 });
       if (this.finale) this.toast('You were knocked out! Get back and hit it!');
-      else if (!this.siege.active) this.toast('You were knocked out! Dropped some items.');
+      else if (!this.siege.active) this.toast(this.danger.raidOn ? '💫 Knocked out! The raid goes on' : 'You were knocked out! Dropped some items.');
       this.shake(0.5);
       this.siege.onKnockout();
     }
@@ -1588,6 +1594,7 @@ export class Game {
     this.workers.update(dt, this.time);
     this.war.update(dt);
     this.siege.update(dt);
+    this.danger.update(dt);
     this.combat.update(dt, this.time);
     this.dragon.update(dt, this.time);
     this.trophies.update(dt);
@@ -1690,7 +1697,13 @@ export class Game {
       return;
     }
     if (p.invuln > 0) p.invuln -= dt;
-    if (this.time - p.lastHurt > PLAYER.regenDelay && p.hp < this.maxHp) p.hp = Math.min(this.maxHp, p.hp + PLAYER.regenRate * dt);
+    if (p.hp < this.maxHp) {
+      if (this.danger.raidOn) {
+        // in a raid only a break from the fight heals, best by the fire
+        const fire = Math.hypot(p.pos.x - BUILDINGS.campfire.x, p.pos.z - BUILDINGS.campfire.z) < REGEN.fireRange ? REGEN.fire : 1;
+        if (this.time - p.lastHurt > REGEN.delay) p.hp = Math.min(this.maxHp, p.hp + this.maxHp * REGEN.rate * fire * dt);
+      } else if (this.time - p.lastHurt > PLAYER.regenDelay) p.hp = Math.min(this.maxHp, p.hp + Math.max(PLAYER.regenRate, this.siege.active || this.finale ? 0 : this.maxHp * 0.08) * dt);
+    }
 
     // input -> world direction (screen up = away from camera)
     const inp = this.joystick.read();
@@ -1701,6 +1714,7 @@ export class Game {
     const wz = inp.x * -s + -inp.y * -c;
     const mag = Math.min(1, Math.hypot(wx, wz));
     if (mag > 0.01 && !this.moved) this.moved = true;
+    if (mag > 0.01) this.danger.touched();
     const swingSlow = p.swingT >= 0 ? 0.82 : 1;
     const tx = wx * this.speed * swingSlow;
     const tz = wz * this.speed * swingSlow;
@@ -2091,7 +2105,7 @@ export class Game {
       if ((pad.kind === 'spire' || pad.kind === 'offering') && p.speed01 > 0.4) pad.stay = 0;
       if (pad.kind === 'offering' && this.offeringWait) continue;
       // repair pads need a deliberate stop, so just walking through a gate doesn't spend items
-      if (pad.stay < (pad.kind === 'repair' ? 0.5 : pad.kind === 'spire' || pad.kind === 'offering' ? 0.3 : 0.18)) continue;
+      if (pad.stay < (pad.kind === 'repair' || this.danger.siteOf(pad) ? 0.5 : pad.kind === 'spire' || pad.kind === 'offering' ? 0.3 : 0.18)) continue;
       pad.acc += dt;
       const interval = Math.max(0.03, 0.11 - pad.stay * 0.025);
       const most = pad.kind === 'spire' ? this.spire.ticks : 4;
@@ -2361,19 +2375,19 @@ export class Game {
   private hiddenAt = 0;
   private refreshPadLabels(): void {
     const s = this.save;
-    this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
+    if (!this.danger.relabel(this.padById.get('sawIn')!)) this.padById.get('sawIn')!.setLabel('Sawmill', [{ icon: 'log', text: `${s.sawIn + this.sawInIncoming}/${this.caps.sawIn}` }]);
     this.padById.get('sawOut')!.setLabel('Planks', [{ icon: 'plank', text: `${s.sawOut}` }]);
-    this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.factories.built.size ? ['rune', 'goldbar', 'pearl', 'gem', 'fish'] : this.world.jeweler ? ['gem', 'brick', 'plank', 'crystal', 'log'] : this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
+    if (!this.danger.relabel(this.padById.get('market')!)) this.padById.get('market')!.setLabel('Sell', [{ icon: 'gold', text: `${s.marketStock.length + this.marketIncoming}/${this.caps.market}` }], undefined, this.factories.built.size ? ['rune', 'goldbar', 'pearl', 'gem', 'fish'] : this.world.jeweler ? ['gem', 'brick', 'plank', 'crystal', 'log'] : this.world.mason ? ['brick', 'plank', 'log', 'stone', 'meat'] : ['plank', 'log', 'stone', 'meat']);
     this.padById.get('coins')!.setLabel('Gold', [{ icon: 'gold', text: exact(s.coinPile), wide: true }], 'gold');
     for (const f of FACTORIES) {
       if (!this.factories.built.has(f.id)) continue;
       const st = this.factories.slot(f.id);
       const caps = this.factories.caps(f);
-      this.padById.get(`${f.id}:in`)!.setLabel(f.label, [{ icon: f.input as IconKind, text: `${st.in}/${caps.in}` }]);
+      if (!this.danger.relabel(this.padById.get(`${f.id}:in`)!)) this.padById.get(`${f.id}:in`)!.setLabel(f.label, [{ icon: f.input as IconKind, text: `${st.in}/${caps.in}` }]);
       this.padById.get(`${f.id}:out`)!.setLabel(title(itemName(f.output)), [{ icon: f.output as IconKind, text: `${st.out}` }]);
     }
     if (this.world.jeweler) {
-      this.padById.get('jewelIn')!.setLabel('Jeweler', [{ icon: 'crystal', text: `${s.jewelIn + this.jewelInIncoming}/${this.caps.jewelIn}` }]);
+      if (!this.danger.relabel(this.padById.get('jewelIn')!)) this.padById.get('jewelIn')!.setLabel('Jeweler', [{ icon: 'crystal', text: `${s.jewelIn + this.jewelInIncoming}/${this.caps.jewelIn}` }]);
       this.padById.get('jewelOut')!.setLabel('Gems', [{ icon: 'gem', text: `${s.jewelOut}` }]);
     }
     {
@@ -2399,7 +2413,7 @@ export class Game {
     }
     this.spire.relabel();
     if (this.world.mason) {
-      this.padById.get('masonIn')!.setLabel('Stonemason', [{ icon: 'stone', text: `${s.masonIn + this.masonInIncoming}/${this.caps.masonIn}` }]);
+      if (!this.danger.relabel(this.padById.get('masonIn')!)) this.padById.get('masonIn')!.setLabel('Stonemason', [{ icon: 'stone', text: `${s.masonIn + this.masonInIncoming}/${this.caps.masonIn}` }]);
       this.padById.get('masonOut')!.setLabel('Bricks', [{ icon: 'brick', text: `${s.masonOut}` }]);
     }
     const wallMax = this.walls.maxHp();
@@ -2412,7 +2426,7 @@ export class Game {
     this.ascension.relabel();
     for (const [slot, pad] of this.ammoPads) {
       const st = s.towers[slot];
-      if (!st) continue;
+      if (!st || this.danger.relabel(pad)) continue;
       const cfg = TOWER[st.kind];
       const cap = this.ammoCap(st.kind);
       pad.progress = st.ammo / cap;
@@ -2426,6 +2440,8 @@ export class Game {
     const c = p.carrier;
     const s = this.save;
     const from = this.tmp;
+    const broken = this.danger.siteOf(pad);
+    if (broken) return this.danger.repairWith(broken, pad);
     switch (pad.kind) {
       case 'sawIn': {
         if (s.sawIn + this.sawInIncoming >= this.caps.sawIn) return false;
@@ -2694,9 +2710,10 @@ export class Game {
       this.overlay.bar(this.tmp, w.hp / wallMax, cam, 'hp');
     }
     this.renown.bars(cam);
+    this.danger.bars(cam);
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
-      if (!st) continue;
+      if (!st || this.danger.towerBroken(t.slot)) continue;
       this.overlay.bar(this.tmp.set(t.x, t.kind === 'arrow' ? 5.4 : 2.8, t.z), st.ammo / this.ammoCap(st.kind), cam, 'ammo');
     }
     this.overlay.update(dt, cam);
@@ -2708,6 +2725,9 @@ export class Game {
     const c = this.player.carrier;
     if (!this.moved && s.stats.felled === 0) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'Drag anywhere to move' };
     if (this.finale && this.dragon.active) return { x: this.dragon.pos.x, z: this.dragon.pos.z, hint: this.dragon.landed ? '🌋 It landed: HIT IT!' : '🌋 Dodge its fire, hit it when it lands' };
+    if (s.danger.wait) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'The next wave waits for you: move when you are ready' };
+    const alarm = this.danger.heartHint();
+    if (alarm) return alarm;
     const tg = this.combat.enemies.find((e) => e.kind === 'treasure' && e.state !== 'dying');
     if (tg) return { x: tg.pos.x, z: tg.pos.z, hint: '💰 Catch the Treasure Goblin!' };
     if (c.free > 0) {
@@ -2735,6 +2755,8 @@ export class Game {
       if (sink) return sink;
       if (stones >= 6 || c.full) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: 'Sell spare stones at the Market' };
     }
+    const fix = this.danger.repairHint();
+    if (fix) return fix;
     // damaged walls: send repair material their way
     const repairable = c.countOf('plank') + c.countOf('log') + c.countOf('brick');
     if (repairable > 0) {
@@ -2898,6 +2920,9 @@ export class Game {
       rush: s.rush,
       region: this.renown.hud(),
       siege: this.siege.hud(),
+      heart: this.danger.hud(),
+      ko: this.player.dead > 0 ? Math.ceil(this.player.dead) : 0,
+      waiting: s.danger.wait,
       spire: this.spire.hud(),
       offering: this.ascension.hud(),
     };
@@ -2996,6 +3021,9 @@ export class Game {
     marks: (n: number) => (this.save.meta.siege.marks = Math.max(0, this.save.meta.siege.marks + n)),
     siege: (rank?: number) => this.siege.start(rank),
     elite: (a: Affix, kind: 'goblin' | 'bandit' = 'goblin') => this.combat.debugElite(a, kind),
+    danger: () => this.danger.debug(),
+    /** Damage a building, tower or the Heart by a share of its maximum (1 breaks it). */
+    hurt: (id: string, share = 1) => this.danger.debugHurt(id, share),
     react: (tier: Tier, cause = 'debug') => this.react(tier, cause),
     toast: (text: string) => this.toast(text),
     fireworks: (power = 3) => this.celebrate(power),

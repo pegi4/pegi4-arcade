@@ -121,10 +121,11 @@ export class Economy {
   update(dt: number, time: number): void {
     const s = this.g.save;
     // --- sawmill
-    const saw = runCraft(this.sawT, dt / this.g.caps.sawTime, s.sawIn, this.g.caps.sawOut - s.sawOut - this.g.pend.sawOut);
+    const D = this.g.danger;
+    const saw = runCraft(this.sawT, D.isBroken('sawmill') ? 0 : dt / this.g.caps.sawTime, s.sawIn, this.g.caps.sawOut - s.sawOut - this.g.pend.sawOut);
     this.sawT = saw.t;
     s.sawIn -= saw.used;
-    if (saw.t >= 0 || saw.done) {
+    if ((saw.t >= 0 || saw.done) && !D.isBroken('sawmill')) {
       this.bladeSpin = Math.min(1, this.bladeSpin + dt * 4);
       if (this.sawT > 0.45 && this.sawT < 0.9 && Math.random() < dt * 30) {
         this.g.world.sawmill.blade.getWorldPosition(this.tmp);
@@ -139,10 +140,10 @@ export class Economy {
 
     // --- stonemason
     if (this.g.world.mason) {
-      const mason = runCraft(this.masonT, dt / this.g.caps.masonTime, s.masonIn, this.g.caps.masonOut - s.masonOut - this.g.pend.masonOut);
+      const mason = runCraft(this.masonT, D.isBroken('mason') ? 0 : dt / this.g.caps.masonTime, s.masonIn, this.g.caps.masonOut - s.masonOut - this.g.pend.masonOut);
       this.masonT = mason.t;
       s.masonIn -= mason.used;
-      if (mason.t >= 0 || mason.done) {
+      if ((mason.t >= 0 || mason.done) && !D.isBroken('mason')) {
         this.g.world.masonWork = 1;
         if (Math.random() < dt * 14) {
           this.g.particles.burst(MASON_BENCH.x, MASON_BENCH.y, MASON_BENCH.z, { count: 2, color: [0xd6dde4, 0x9aa3ad, 0xffffff], speed: 2.2, up: 2.5, size: 0.07, life: 0.45 });
@@ -153,10 +154,10 @@ export class Economy {
 
     // --- jeweler
     if (this.g.world.jeweler) {
-      const jewel = runCraft(this.jewelT, dt / this.g.caps.jewelTime, s.jewelIn, this.g.caps.jewelOut - s.jewelOut - this.g.pend.jewelOut);
+      const jewel = runCraft(this.jewelT, D.isBroken('jeweler') ? 0 : dt / this.g.caps.jewelTime, s.jewelIn, this.g.caps.jewelOut - s.jewelOut - this.g.pend.jewelOut);
       this.jewelT = jewel.t;
       s.jewelIn -= jewel.used;
-      if (jewel.t >= 0 || jewel.done) {
+      if ((jewel.t >= 0 || jewel.done) && !D.isBroken('jeweler')) {
         this.g.world.jewelWork = 1;
         if (Math.random() < dt * 10) {
           this.g.particles.burst(JEWEL_BENCH.x, JEWEL_BENCH.y, JEWEL_BENCH.z, { count: 2, color: [0xb388ff, 0xff4fd8, 0xffffff], speed: 2, up: 2.6, size: 0.07, life: 0.5 });
@@ -169,7 +170,8 @@ export class Economy {
     this.spawnT -= dt;
     let queueing = 0;
     for (const c of this.customers) if (c.state !== 'leave') queueing++;
-    if (this.spawnT <= 0 && s.marketStock.length > 0 && queueing < this.g.caps.queue) {
+    const closed = D.isBroken('market');
+    if (this.spawnT <= 0 && !closed && s.marketStock.length > 0 && queueing < this.g.caps.queue) {
       this.spawnT = this.g.caps.buyerGap;
       this.spawnCustomer();
     }
@@ -208,7 +210,7 @@ export class Economy {
         continue;
       }
       // front customer gets served
-      if (c.state === 'queue' && c.slot === 0 && d < 0.3) {
+      if (c.state === 'queue' && c.slot === 0 && d < 0.3 && !closed) {
         c.serveT -= dt;
         // as many items as the time allows (never owed time while the shelves are empty)
         while (c.serveT <= 0 && s.marketStock.length > 0 && c.got < c.wants) {

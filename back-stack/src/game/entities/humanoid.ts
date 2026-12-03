@@ -153,6 +153,15 @@ export function humanoidParts(style: HumanoidStyle): HumanoidParts {
   return { torso: merge(torso), head: merge(headParts), armL: merge(armL), armR: merge(arm()), leg, tool };
 }
 
+/** Rigs that look alike share their geometry. */
+const SHARED = new Map<string, HumanoidParts>();
+function sharedParts(style: HumanoidStyle): HumanoidParts {
+  const key = JSON.stringify(style);
+  let p = SHARED.get(key);
+  if (!p) SHARED.set(key, (p = humanoidParts(style)));
+  return p;
+}
+
 export class Humanoid {
   root = new THREE.Group();
   body = new THREE.Group();
@@ -177,7 +186,7 @@ export class Humanoid {
     this.root.scale.setScalar(s);
     this.root.add(this.body);
 
-    const parts = humanoidParts(style);
+    const parts = sharedParts(style);
     const torsoMesh = new THREE.Mesh(parts.torso, mat);
     torsoMesh.castShadow = true;
     this.body.add(torsoMesh);
@@ -243,9 +252,6 @@ export class Humanoid {
 
   dispose(): void {
     this.material.dispose();
-    this.root.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
-    });
   }
 }
 

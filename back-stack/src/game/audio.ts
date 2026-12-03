@@ -264,6 +264,12 @@ export class Sfx {
     this.tone(140, 0.16, 'square', 0.08, undefined, 0.1);
   }
 
+  /** Two-tone alarm bell. */
+  alarm(): void {
+    if (!this.ok('alarm', 1.5)) return;
+    for (let i = 0; i < 4; i++) this.tone(i % 2 ? 660 : 880, 0.16, 'triangle', 0.16, undefined, i * 0.17);
+  }
+
   horn(): void {
     if (!this.ok('horn', 1)) return;
     const ctx = this.ctx!;

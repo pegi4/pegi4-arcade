@@ -12,9 +12,11 @@ import { isMineral, type NodeKind, type ResNode } from './nodes';
 import { Carrier } from './stack';
 import { Crew, type Step } from './crew';
 import type { Enemy } from './combat';
+import type { Site } from './danger';
 import type { Wall } from './walls';
 import { CATCH, aroundLagoon, catchScore, catchSpot, isCatch } from './fishers';
 import { FACTORIES, type FactoryDef, type FactoryId } from './factories';
+import { DAZE } from '../danger';
 import { angleLerp, damp } from '../util';
 import { JEWEL_IN_PILE, JEWEL_OUT_PILE, MASON_IN_PILE, MASON_OUT_PILE, SAW_IN_PILE, SAW_OUT_PILE } from './economy';
 
@@ -86,6 +88,11 @@ export class Worker {
   want: CarryType | null = null;
   tower = -1;
   wall: Wall | null = null;
+  site: Site | null = null;
+  /** Knocked silly by a raider: seconds left, blows a guard took, and no more until then. */
+  dazed = 0;
+  blows = 0;
+  safeUntil = 0;
   foe: Enemy | null = null;
   /** Gold in a Banker's sack. */
   cash = 0;
@@ -273,6 +280,19 @@ export class Workers {
     const s = g.save;
     for (const w of this.list) {
       w.speed01 = 0;
+      if (w.dazed > 0) {
+        w.dazed -= dt;
+        if (w.dazed <= 0) {
+          w.dazed = 0;
+          w.safeUntil = g.time + DAZE.safe;
+          w.pose.squash = 1;
+        } else {
+          if (Math.random() < dt * 4) g.particles.burst(w.pos.x, 0.9, w.pos.z, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.7, up: 1.2, size: 0.1, life: 0.6, gravity: 0 });
+          w.carrier.update(dt, 0, 0);
+          w.pose.lie();
+          continue;
+        }
+      }
       switch (w.state) {
         case 'idle':
           w.timer -= dt;

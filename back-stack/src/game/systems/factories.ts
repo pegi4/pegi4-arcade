@@ -184,12 +184,13 @@ export class Factories {
     for (const b of this.built.values()) {
       const s = this.slot(b.def.id);
       const caps = this.caps(b.def);
-      const c = runCraft(b.t, dt / caps.time, s.in, caps.out - s.out - b.pendOut);
+      const broken = this.g.danger.isBroken(b.def.id);
+      const c = runCraft(b.t, broken ? 0 : dt / caps.time, s.in, caps.out - s.out - b.pendOut);
       const done = c.done;
       b.t = c.t;
       s.in -= c.used;
       let work = 0;
-      if (b.t >= 0 || done) {
+      if ((b.t >= 0 || done) && !broken) {
         work = 1;
         if (Math.random() < dt * 10) {
           this.benchWorld(b, this.tmp);

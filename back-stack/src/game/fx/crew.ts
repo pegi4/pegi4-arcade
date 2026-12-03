@@ -25,6 +25,16 @@ export class CrewPose {
   fat = 0;
   private phase = Math.random() * 6;
 
+  /** Flat on the back. */
+  lie(): void {
+    this.leg = 0.35;
+    this.armX = -2.4;
+    this.armZ = -0.5;
+    this.body = -1.35;
+    this.bob = 0.14;
+    this.fat = 0;
+  }
+
   animate(dt: number, speed01: number, time: number): void {
     const k = Math.min(1, speed01 * 1.4);
     if (speed01 > 0.05) this.phase += dt * (4 + speed01 * 9);
