@@ -388,7 +388,7 @@ export class Combat {
     // as strong as the player is right now: nothing bought in the middle of it changes that
     const crowd = crowdHp(g.cleave);
     const strong = strongHp(g.power * g.war.blade(), s.meta.stars) * crowd;
-    const mercy = g.danger.mercy;
+    const mercy = g.danger.mercy * (g.season.vow('noTowers') ? STRONG.noTowers : 1);
     this.begin({
       n,
       hpMul: waveHpMul(n, s.scaleFrom) * strong * mercy,

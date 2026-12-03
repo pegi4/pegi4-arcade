@@ -29,6 +29,8 @@ export const STRONG = {
   /** Extra raiders per trial rank. */
   goblins: 0.7,
   bandits: 0.25,
+  /** Raids of a No Towers season: walls alone must be able to hold them. */
+  noTowers: 0.7,
   /** Guards train with you: their blows follow this much of raider HP. */
   guard: 0.7,
   /** Towers only once raiders have outgrown them: from this HP factor on, this much of it. */
@@ -190,12 +192,17 @@ export const OVERRUN = {
   /** Every loss in a row makes the same wave this much weaker. */
   mercy: 0.09,
   floor: 0.6,
+  /** … and, for whoever is stuck, slowly more: nobody is ever stuck for good. */
+  stuck: 0.05,
+  least: 0.3,
   /** No input for this long before it: the next wave waits. */
   idle: 120,
 };
 
 export function raidMercy(losses: number): number {
-  return Math.max(OVERRUN.floor, 1 - OVERRUN.mercy * losses);
+  const m = Math.max(OVERRUN.floor, 1 - OVERRUN.mercy * losses);
+  const extra = losses - Math.ceil((1 - OVERRUN.floor) / OVERRUN.mercy);
+  return extra > 0 ? Math.max(OVERRUN.least, m - OVERRUN.stuck * extra) : m;
 }
 
 /** Nobody touched the screen for this long: the hero dozes off and does not swing at raiders. */
