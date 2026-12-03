@@ -88,8 +88,8 @@ export class Season {
   /** Why an upgrade can't be bought this season. */
   locked(id: UpgradeId): string | undefined {
     if ((id === 'towers' || id === 'suppliers') && this.on.noTowers) return 'No Towers vow';
-    if (id === 'guards' && this.on.noTowers && this.g.save.upgrades.guards >= VOW.guards) return `No Towers vow: ${VOW.guards} guards`;
     if (this.on.thin && HIRES.has(id) && this.g.save.workers.length >= VOW.hires) return `Thin Crew vow: ${VOW.hires} helpers`;
+    if (id === 'guards' && this.on.noTowers && this.g.save.upgrades.guards >= VOW.guards) return `No Towers vow: ${VOW.guards} guards`;
     return undefined;
   }
 
