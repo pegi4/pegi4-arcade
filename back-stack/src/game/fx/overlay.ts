@@ -68,7 +68,7 @@ export class Overlay {
     f.el.style.display = 'block';
   }
 
-  bar(pos: THREE.Vector3, frac: number, cam: THREE.Camera, kind: 'hp' | 'ammo' | 'enemy' | 'elite' | 'heart' | 'broken' = 'enemy', tag = ''): void {
+  bar(pos: THREE.Vector3, frac: number, cam: THREE.Camera, kind: 'hp' | 'ammo' | 'enemy' | 'elite' | 'raider' | 'heart' | 'broken' = 'enemy', tag = ''): void {
     let b = this.bars[this.barIdx];
     if (!b) {
       const el = document.createElement('div');

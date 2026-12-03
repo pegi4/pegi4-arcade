@@ -13,6 +13,7 @@ import type { HudRegion } from './systems/renown';
 import { MEMORY, NORTH, STAR_K, type AtlasOwned, cleanAtlas } from './atlas';
 import { MAX_TIER, MAX_VOW, VOWS, VOW_IDS, type VowId } from './vows';
 import { type AscendMeta, cleanAscend, defaultAscend } from './trials';
+import { cleanSeen, type Fresh, type IntroDef, type RaidPlan } from './raids';
 import { type DangerSave, cleanDanger, defaultDanger } from './danger';
 import { type OrdersMeta, cleanOrders, defaultOrders } from './orders';
 import type { HudGoal } from './systems/orders';
@@ -173,6 +174,8 @@ export interface Meta {
   resting: CampKind[];
   /** Ascension Trials of this season. */
   ascend: AscendMeta;
+  /** Raiders that have introduced themselves. */
+  seen: Fresh[];
 }
 
 export function reducedMotion(): boolean {
@@ -193,7 +196,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders(), resting: [], ascend: defaultAscend() };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders(), resting: [], ascend: defaultAscend(), seen: [] };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -287,6 +290,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   orders: cleanOrders,
   resting: cleanResting,
   ascend: cleanAscend,
+  seen: cleanSeen,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -583,6 +587,10 @@ export interface HudState {
   heart: HudHeart | null;
   /** The camp was just overrun. */
   overrun: HudOverrun | null;
+  /** Somebody new joins the raid. */
+  intro: IntroDef | null;
+  /** The next raid, shortly before it comes. */
+  preview: RaidPlan | null;
   /** Seconds until you are back on your feet (0 = standing). */
   ko: number;
   /** The next wave waits for a move. */
@@ -692,6 +700,8 @@ export class HudStore {
     offering: null,
     heart: null,
     overrun: null,
+    intro: null,
+    preview: null,
     ko: 0,
     waiting: false,
     siege: null,

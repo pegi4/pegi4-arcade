@@ -578,6 +578,48 @@ body,
   gap: 6px;
   pointer-events: none;
 }
+.toasts.below {
+  top: calc(28% + 104px);
+}
+.intro-card {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  width: min(350px, calc(100vw - 28px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 18px;
+  border: 3px solid #ffb070;
+  background: linear-gradient(rgba(74, 22, 40, 0.95), rgba(40, 14, 32, 0.95));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  color: #ffe4d0;
+  pointer-events: none;
+  animation: introIn 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.intro-ico {
+  font-size: 40px;
+  line-height: 1;
+}
+.intro-txt {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.intro-txt b {
+  font-size: 19px;
+  color: #ffc07a;
+}
+@keyframes introIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.6);
+  }
+}
 .toast {
   padding: 8px 22px 5px;
   border-radius: 18px;
@@ -2267,6 +2309,17 @@ button.chest.ready .chest-ico {
   border-radius: 5px;
   background: #c44dff;
 }
+.bar-raider {
+  width: 34px;
+  height: 6px;
+  border-color: #fff;
+  overflow: visible;
+}
+.bar-raider .bar-fill {
+  border-radius: 5px;
+  background: #ff6a3c;
+}
+.bar-raider::before,
 .bar-elite::before {
   content: attr(data-tag);
   position: absolute;

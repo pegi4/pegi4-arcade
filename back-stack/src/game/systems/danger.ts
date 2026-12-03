@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { BOSS, type CarryType } from '../config';
 import { BUILDINGS } from '../world/layout';
-import { CAMP_HP, CHEST, DAZE, OVERRUN, raidMercy } from '../danger';
+import { CAMP_HP, CHEST, DAZE, FIRE, OVERRUN, raidMercy } from '../danger';
 import { Wounds } from '../fx/wounds';
 import { clamp, damp } from '../util';
 import { FACTORIES } from './factories';
@@ -31,6 +31,9 @@ export interface Site {
   /** 0 = upright, 1 = leaning (broken). */
   lean: number;
   fx: number;
+  /** Seconds it still burns, unless somebody puts it out. */
+  burn: number;
+  fireT: number;
 }
 
 export interface HudHeart {
@@ -38,7 +41,7 @@ export interface HudHeart {
   pct: number;
   hit: boolean;
   /** Broken or burning right now. */
-  fix: Array<{ id: string; name: string; pct: number; down: boolean; hit: boolean }>;
+  fix: Array<{ id: string; name: string; pct: number; down: boolean; hit: boolean; burn: boolean }>;
 }
 
 export interface HudOverrun {
@@ -59,7 +62,7 @@ export interface Defence {
 }
 
 const PAD_SITE: Record<string, string> = { sawIn: 'sawmill', market: 'market', masonIn: 'mason', jewelIn: 'jeweler', 'smelter:in': 'smelter', 'runeforge:in': 'runeforge' };
-const FIRE = [0xff6a00, 0xffc93c, 0xff2a00];
+const FLAME = [0xff6a00, 0xffc93c, 0xff2a00];
 const SMOKE = [0x5a5456, 0x787271, 0x464042];
 /** Income is averaged over this many seconds. */
 const INCOME_T = 240;
@@ -102,7 +105,7 @@ export class Danger {
   private add(d: Pick<Site, 'id' | 'kind' | 'name' | 'x' | 'z' | 'r' | 'h' | 'group' | 'camp'>, slot = -1): Site {
     const sv = this.g.save.danger;
     const frac = sv.hp[d.id] ?? 1;
-    const site: Site = { ...d, slot, frac, broken: !!sv.down[d.id] || (frac <= 0 && d.kind !== 'heart'), lastHit: -99, lean: 0, fx: Math.random() };
+    const site: Site = { ...d, slot, frac, broken: !!sv.down[d.id] || (frac <= 0 && d.kind !== 'heart'), lastHit: -99, lean: 0, fx: Math.random(), burn: 0, fireT: 0 };
     this.sites.push(site);
     this.byId.set(site.id, site);
     return site;
@@ -194,6 +197,7 @@ export class Danger {
   private breakDown(s: Site): void {
     const g = this.g;
     s.broken = true;
+    s.burn = 0;
     s.frac = 0;
     g.save.danger.hp[s.id] = 0;
     g.save.danger.down[s.id] = true;
@@ -201,8 +205,42 @@ export class Danger {
     g.sfx.fell();
     g.sfx.boom();
     if ((s.x - g.player.pos.x) ** 2 + (s.z - g.player.pos.z) ** 2 < 22 * 22) g.shake(0.45);
-    g.particles.burst(s.x, 1.4, s.z, { count: 34, color: [...FIRE, 0x8a5a2e, 0x4a4040], speed: 6, up: 6, size: 0.18, life: 0.9 });
+    g.particles.burst(s.x, 1.4, s.z, { count: 34, color: [...FLAME, 0x8a5a2e, 0x4a4040], speed: 6, up: 6, size: 0.18, life: 0.9 });
     g.toast(s.kind === 'tower' ? `🔥 The ${s.name} is broken! Repair it at its Ammo pad` : `🔥 The ${s.name} is broken! Repair it with planks, logs or bricks`);
+  }
+
+  /** A Torcher's fire caught. */
+  ignite(s: Site): void {
+    if (s.broken || s.burn > 0) return;
+    s.burn = FIRE.secs;
+    s.fireT = 0;
+    this.g.toast(`🔥 The ${s.name} is on fire! Walk up to it to put it out`);
+  }
+
+  private burning(s: Site, dt: number, calm: boolean): void {
+    const g = this.g;
+    s.burn -= calm ? dt * 4 : dt;
+    const p = g.player;
+    const by = p.dead <= 0 && (s.x - p.pos.x) ** 2 + (s.z - p.pos.z) ** 2 < (s.r + FIRE.reach) ** 2;
+    let out = by;
+    if (!by) for (const w of g.workers.list) if (w.kind === 'mender' && w.dazed <= 0 && w.site === s && (s.x - w.pos.x) ** 2 + (s.z - w.pos.z) ** 2 < (s.r + 2) ** 2) out = true;
+    if (out) {
+      s.burn -= dt * FIRE.douse;
+      if (Math.random() < dt * 30) g.particles.burst(s.x + (Math.random() - 0.5) * s.r * 2, s.h * 0.7, s.z + (Math.random() - 0.5) * s.r * 2, { count: 2, color: [0x6ec6ff, 0xffffff], speed: 1.5, up: 2, size: 0.12, life: 0.5 });
+      if (s.burn <= 0) {
+        g.sfx.hiss();
+        if (by) g.overlayText(this.tmp.set(s.x, 0, s.z), '💧 Put out!', 'info', 3);
+        g.particles.burst(s.x, s.h * 0.5, s.z, { count: 22, color: [0xffffff, 0xdfe6ee, 0x6ec6ff], speed: 3, up: 5, size: 0.2, life: 1, gravity: -1 });
+      }
+    }
+    s.burn = Math.max(0, s.burn);
+    if (s.burn <= 0 || calm) return;
+    s.fireT -= dt;
+    if (s.fireT > 0) return;
+    s.fireT = 0.5;
+    this.set(s, s.frac - FIRE.dps * 0.5);
+    s.lastHit = g.time;
+    if (s.frac <= 0) this.breakDown(s);
   }
 
   /** Repair a share of the maximum; a broken one works again once it is half whole. */
@@ -414,7 +452,7 @@ export class Danger {
     g.feel.haptic('boss');
     this.wounds.shatter();
     this.burnT = 5;
-    g.particles.burst(H.x, 1.8, H.z, { count: 70, color: [0xff2a4a, 0xff8aa0, 0xffffff, ...FIRE], speed: 8, up: 9, size: 0.2, life: 1.4, gravity: 8 });
+    g.particles.burst(H.x, 1.8, H.z, { count: 70, color: [0xff2a4a, 0xff8aa0, 0xffffff, ...FLAME], speed: 8, up: 9, size: 0.2, life: 1.4, gravity: 8 });
     const mercy = Math.round((1 - raidMercy(d.losses)) * 100);
     g.hud.set({ overrun: { wave: n, gold: purse + coins, items, mercy, wait: d.wait } });
     g.addTimer(5, () => g.hud.set({ overrun: null }));
@@ -446,12 +484,13 @@ export class Danger {
         if (s.kind === 'heart') this.set(s, s.frac + dt / CAMP_HP.healHeart);
         else this.mend(s, dt / (s.broken ? CAMP_HP.healBroken : CAMP_HP.healHurt));
       }
+      if (s.burn > 0) this.burning(s, dt, calm);
       this.look(s, dt, (s.x - pp.x) ** 2 + (s.z - pp.z) ** 2 < 28 * 28);
     }
     if (this.burnT > 0) {
       this.burnT -= dt;
       const s = this.sites[Math.floor(Math.random() * this.sites.length)];
-      if (s.camp && Math.random() < dt * 30) g.particles.burst(s.x + (Math.random() - 0.5) * 3, 1 + Math.random(), s.z + (Math.random() - 0.5) * 3, { count: 5, color: [...FIRE, 0x4a4040], speed: 1.5, up: 4, size: 0.2, life: 0.9, gravity: -2, drag: 1.5 });
+      if (s.camp && Math.random() < dt * 30) g.particles.burst(s.x + (Math.random() - 0.5) * 3, 1 + Math.random(), s.z + (Math.random() - 0.5) * 3, { count: 5, color: [...FLAME, 0x4a4040], speed: 1.5, up: 4, size: 0.2, life: 0.9, gravity: -2, drag: 1.5 });
     }
     this.wounds.update(dt, g, this.heart.frac, this.raidOn);
   }
@@ -468,16 +507,16 @@ export class Danger {
         s.group.position.y = -s.lean * 0.22;
       }
     }
-    if (!near || s.kind === 'heart' || (!s.broken && s.frac > 0.6)) return;
+    if (!near || s.kind === 'heart' || (!s.broken && s.frac > 0.6 && s.burn <= 0)) return;
     s.fx -= dt;
     if (s.fx > 0) return;
-    const bad = s.broken ? 1 : s.frac < 0.3 ? 0.6 : 0.25;
+    const bad = s.burn > 0 ? 1.8 : s.broken ? 1 : s.frac < 0.3 ? 0.6 : 0.25;
     s.fx = 0.11 / bad;
     const x = s.x + (Math.random() - 0.5) * s.r * 1.4;
     const z = s.z + (Math.random() - 0.5) * s.r * 1.4;
     const y = s.h * (0.35 + Math.random() * 0.35);
     g.particles.burst(x, y, z, { count: 1, color: SMOKE, speed: 0.5, up: 2.6, size: 0.27, life: 1.5, gravity: -1.2, drag: 0.6 });
-    if (s.broken || s.frac < 0.3) g.particles.burst(x, y * 0.8, z, { count: 1, color: FIRE, speed: 0.6, up: 2.4, size: 0.22, life: 0.6, gravity: -1.5, drag: 1 });
+    if (s.broken || s.frac < 0.3 || s.burn > 0) g.particles.burst(x, y * 0.8, z, { count: s.burn > 0 ? 3 : 1, color: FLAME, speed: 0.6, up: 2.4, size: s.burn > 0 ? 0.3 : 0.22, life: 0.6, gravity: -1.5, drag: 1 });
   }
 
   private trackIncome(dt: number): void {
@@ -505,7 +544,7 @@ export class Danger {
     for (const s of this.sites) {
       if (s.kind === 'heart' || (s.frac >= 0.999 && !s.broken)) continue;
       if (!s.broken && g.time - s.lastHit > 6) continue;
-      g.overlay.bar(this.tmp.set(s.x, s.h, s.z), s.broken ? s.frac / CAMP_HP.back : s.frac, cam, s.broken ? 'broken' : 'hp', s.broken ? '🔨' : '');
+      g.overlay.bar(this.tmp.set(s.x, s.h, s.z), s.broken ? s.frac / CAMP_HP.back : s.frac, cam, s.broken || s.burn > 0 ? 'broken' : 'hp', s.broken ? '🔨' : s.burn > 0 ? '🔥' : '');
     }
   }
 
@@ -518,7 +557,7 @@ export class Danger {
     let sig = `${pct}${t - H.lastHit < 1.2 ? 'h' : ''}`;
     let n = 0;
     for (const s of this.sites) if (s.kind !== 'heart' && (s.broken || (raid && t - s.lastHit < 3))) {
-      sig += `|${s.id}${Math.ceil(s.frac * 20)}${s.broken ? 'd' : ''}${t - s.lastHit < 1.2 ? 'h' : ''}`;
+      sig += `|${s.id}${Math.ceil(s.frac * 20)}${s.broken ? 'd' : ''}${s.burn > 0 ? 'f' : ''}${t - s.lastHit < 1.2 ? 'h' : ''}`;
       n++;
     }
     if (!raid && pct >= 100 && !n) sig = '';
@@ -527,7 +566,7 @@ export class Danger {
     if (!sig) return (this.hudRow = null);
     const fix = this.sites
       .filter((s) => s.kind !== 'heart' && (s.broken || (raid && t - s.lastHit < 3)))
-      .map((s) => ({ id: s.id, name: SHORT[s.id] ?? (s.name === 'Catapult' ? 'Catap.' : 'Tower'), pct: Math.ceil((s.broken ? s.frac / CAMP_HP.back : s.frac) * 100), down: s.broken, hit: t - s.lastHit < 1.2 }));
+      .map((s) => ({ id: s.id, name: SHORT[s.id] ?? (s.name === 'Catapult' ? 'Catap.' : 'Tower'), pct: Math.ceil((s.broken ? s.frac / CAMP_HP.back : s.frac) * 100), down: s.broken, hit: t - s.lastHit < 1.2, burn: s.burn > 0 }));
     return (this.hudRow = { pct, hit: t - H.lastHit < 1.2, fix });
   }
 

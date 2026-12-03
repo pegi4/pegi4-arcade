@@ -264,6 +264,76 @@ export class Sfx {
     this.tone(140, 0.16, 'square', 0.08, undefined, 0.1);
   }
 
+  /** Somebody new steps out: two low drums and a rising sting. */
+  reveal(): void {
+    if (!this.ok('reveal', 1)) return;
+    for (const d of [0, 0.22]) this.tone(90, 0.3, 'sine', 0.5, 42, d);
+    this.tone(220, 0.5, 'sawtooth', 0.07, 330, 0.44);
+    this.tone(330, 0.6, 'triangle', 0.1, 494, 0.5);
+  }
+
+  /** A blade on a shield. */
+  clang(): void {
+    if (!this.ok('clang', 0.09)) return;
+    this.tone(1240, 0.18, 'square', 0.05, 1100);
+    this.tone(1870, 0.25, 'triangle', 0.09, 1700);
+    this.noise(0.05, 0.22, 'highpass', 3800, 0.8);
+  }
+
+  hurl(): void {
+    if (!this.ok('hurl', 0.15)) return;
+    this.noise(0.4, 0.16, 'bandpass', 500, 1.2, 0, 1500);
+  }
+
+  /** Fire catches. */
+  fire(): void {
+    if (!this.ok('fire', 0.12)) return;
+    this.noise(0.6, 0.32, 'lowpass', 900, 0.8, 0, 250);
+    for (let i = 0; i < 6; i++) this.noise(0.03, 0.1, 'highpass', 3000, 1, 0.1 + Math.random() * 0.5);
+  }
+
+  /** … and goes out. */
+  hiss(): void {
+    if (!this.ok('hiss', 0.3)) return;
+    this.noise(0.8, 0.2, 'highpass', 5200, 0.6, 0, 2200);
+  }
+
+  /** A Shaman's chant. */
+  chime(): void {
+    if (!this.ok('chime', 0.3)) return;
+    [392, 523, 622].forEach((f, i) => this.tone(f, 0.5, 'sine', 0.07, f * 1.02, i * 0.06, 0.03));
+  }
+
+  /** A wolf far away: night falls. */
+  howl(): void {
+    if (!this.ok('howl', 4)) return;
+    this.tone(300, 1.5, 'sine', 0.13, 620, 0, 0.3);
+    this.tone(620, 1.4, 'sine', 0.12, 260, 1.2, 0.1);
+    this.tone(225, 1.5, 'triangle', 0.05, 470, 0.5, 0.3);
+  }
+
+  /** The dead. */
+  groan(): void {
+    if (!this.ok('groan', 0.5)) return;
+    const f = 70 + Math.random() * 45;
+    this.tone(f, 0.9, 'sawtooth', 0.075, f * 0.6, 0, 0.18);
+    this.noise(0.8, 0.05, 'bandpass', 380 + Math.random() * 200, 4, 0.05, 220);
+  }
+
+  private drumT = 0;
+  /** Under a Night Horde: a slow drum and groans; no birds. */
+  night(dt: number): void {
+    if (!this.ctx || this.muted) return;
+    this.drumT -= dt;
+    if (this.drumT > 0) return;
+    this.drumT = 1.25;
+    this.tone(62, 0.34, 'sine', 0.36, 34);
+    this.tone(58, 0.3, 'sine', 0.2, 34, 0.26);
+    this.tone(98, 1.3, 'triangle', 0.028, 97, 0, 0.4);
+    this.tone(104, 1.3, 'triangle', 0.028, 103, 0, 0.4);
+    if (Math.random() < 0.6) this.groan();
+  }
+
   /** Two-tone alarm bell. */
   alarm(): void {
     if (!this.ok('alarm', 1.5)) return;

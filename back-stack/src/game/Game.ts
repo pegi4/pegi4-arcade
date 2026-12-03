@@ -54,11 +54,13 @@ import { PadView } from './systems/padview';
 import { COIN_PILE, Economy, SAW_IN_PILE, SAW_OUT_PILE } from './systems/economy';
 import { Worker, Workers } from './systems/workers';
 import { HELPERS, isCamp } from './crew';
-import { Combat, type Enemy } from './systems/combat';
+import { Combat, type Enemy, type EnemyKind } from './systems/combat';
 import { WALL_REPAIR, Walls } from './systems/walls';
 import { Danger } from './systems/danger';
+import { Night } from './fx/night';
 import { Dragon } from './systems/dragon';
-import { REGEN } from './danger';
+import { REGEN, wallHp } from './danger';
+import { INTRO, SPECIALS, type Fresh, type Unit } from './raids';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { Online } from '../online/online';
@@ -98,8 +100,15 @@ const ICON: Record<string, IconKind> = { log: 'log', plank: 'plank', stone: 'sto
 const DUSK_SKY = new THREE.Color(0x1b1745);
 const DUSK_FOG = new THREE.Color(0x2b2558);
 const WALL_SHORT: Record<string, string> = { wallN: 'North', wallE: 'Gate', wallW: 'West', wallS: 'South' };
+const NIGHT_SKY = new THREE.Color(0x0f1f24);
+const NIGHT_FOG = new THREE.Color(0x1d3a36);
+const HEMI_NIGHT = new THREE.Color(0x86d8c0);
+const SUN_DAY = new THREE.Color(0xfff0d0);
+const MOON = new THREE.Color(0xa8d0ff);
 const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
+/** Told apart from afar. */
+const RAIDER_MARK: Partial<Record<EnemyKind, string>> = { archer: INTRO.archer.icon, brute: INTRO.brute.icon, torcher: INTRO.torcher.icon, shaman: INTRO.shaman.icon };
 
 /** Golden events happen this close to the player. */
 /** The MAX badge and floating numbers stay this close to the player, however tall the stack. */
@@ -155,6 +164,7 @@ export class Game {
   walls: Walls;
   dragon: Dragon;
   danger: Danger;
+  private night: Night;
   factories: Factories;
   feel: Feel;
   hub: Hub;
@@ -300,6 +310,7 @@ export class Game {
     this.walls = new Walls(this);
     this.dragon = new Dragon(this);
     this.danger = new Danger(this);
+    this.night = new Night(this.scene);
     this.factories = new Factories(this);
     this.toasts = new Toasts(hud);
     this.feel = new Feel(this);
@@ -572,6 +583,10 @@ export class Game {
   get speed(): number {
     const u = this.save.upgrades;
     return (PLAYER.baseSpeed + speedBonus(u.speed)) * (u.tractor ? 1.22 : 1) * (u.truck ? 1.15 : 1) * this.starSpeed * this.relics.speed() * (this.frenzyT > 0 ? 1.4 : 1);
+  }
+  /** Things of a kind one swing hits (one more when they are enemies). */
+  get cleave(): number {
+    return 1 + Math.floor(this.save.upgrades.power / 4);
   }
   get power(): number {
     return PLAYER.basePower + this.save.upgrades.power * PLAYER.powerPerLevel;
@@ -1441,7 +1456,7 @@ export class Game {
     mk('market', 'Market', `${c.market} stock · ${c.queue} buyers`, `${nc.market} stock · ${nc.queue} buyers`);
     mk('towers', 'Towers', `ammo x${num(c.ammoMul)} · dmg x${num(c.dmgMul)}`, `ammo x${num(nc.ammoMul)} · dmg x${num(nc.dmgMul)}`);
     const wl = u.walls;
-    mk('walls', 'Wall Strength', `${this.walls.maxHp()} HP${wl >= 4 ? ' · stone' : ''}`, `${150 + (wl + 1) * 90} HP${wl + 1 === 4 ? ' · stone walls!' : ''}`);
+    mk('walls', 'Wall Strength', `${this.walls.maxHp()} HP${wl >= 4 ? ' · spikes' : ''}`, `${wallHp(wl + 1)} HP${wl + 1 === 4 ? ' · stone and spikes!' : ''}`);
     mk('crew', 'Crew Training', `helpers +${u.crew * 8}% speed · +${u.crew} cap`, `+${(u.crew + 1) * 8}% · +${u.crew + 1}`);
     const miners = this.workers.countOf('miner');
     mk('miners', 'Hire Miner', `${miners} miners`, 'mines rocks → stonemason');
@@ -1638,6 +1653,7 @@ export class Game {
     this.items.end();
     this.particles.update(dt);
     this.fireworks.update(dt);
+    this.night.update(dt, this.combat.darkening, this.focus);
     this.applyDusk();
     this.updateTimers(dt);
     this.flushTally(dt);
@@ -1649,7 +1665,8 @@ export class Game {
     this.orders.update(dt);
     this.updateFrenzy(dt);
     this.updateGolden(dt);
-    this.sfx.ambient(dt);
+    if (this.night.level > 0.4) this.sfx.night(dt);
+    else this.sfx.ambient(dt);
 
     this.hudT -= dt;
     if (this.hudT <= 0) {
@@ -1802,7 +1819,7 @@ export class Game {
       reach += FX.whirl.reach;
       this.atlas.whirlFx(reach);
     }
-    const cleave = 1 + Math.floor(this.save.upgrades.power / 4);
+    const cleave = this.cleave;
     // enemies in reach
     const enemies = this.combat.enemies
       .filter((e) => e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < reach + 0.9)
@@ -1910,15 +1927,21 @@ export class Game {
   private applyDusk(): void {
     const d = this.fireworks.dusk;
     const fl = this.fireworks.flash;
-    const key = d * 1000 + fl;
+    const nt = this.night.level;
+    const key = d * 1000 + fl + nt * 1e5;
     if (key === this.duskApplied) return;
     this.duskApplied = key;
-    this.hemi.intensity = 1.35 * (1 - 0.62 * d) + fl * 0.7 * d;
-    this.hemi.color.copy(HEMI_DAY).lerp(HEMI_DUSK, d);
-    this.sun.intensity = 2.7 * (1 - 0.88 * d);
-    this.renderer.toneMappingExposure = 1.05 * (1 - 0.3 * d);
-    (this.scene.background as THREE.Color).copy(this.skyCol).lerp(DUSK_SKY, d);
-    (this.scene.fog as THREE.Fog).color.copy(this.fogCol).lerp(DUSK_FOG, d);
+    this.hemi.intensity = 1.35 * (1 - 0.62 * d) * (1 - 0.42 * nt) + fl * 0.7 * d;
+    this.hemi.color.copy(HEMI_DAY).lerp(HEMI_NIGHT, nt).lerp(HEMI_DUSK, d);
+    this.sun.color.copy(SUN_DAY).lerp(MOON, nt);
+    this.sun.intensity = 2.7 * (1 - 0.88 * d) * (1 - 0.62 * nt);
+    this.renderer.toneMappingExposure = 1.05 * (1 - 0.3 * d) * (1 - 0.08 * nt);
+    (this.scene.background as THREE.Color).copy(this.skyCol).lerp(NIGHT_SKY, nt).lerp(DUSK_SKY, d);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(this.fogCol).lerp(NIGHT_FOG, nt).lerp(DUSK_FOG, d);
+    // closer in, but never over what the camera looks at
+    fog.near = 34 - 6 * nt;
+    fog.far = 80 - 22 * nt;
   }
 
   private chargeFrenzy(): void {
@@ -2699,8 +2722,10 @@ export class Game {
     } else this.overlay.setMax(null, cam, this.time);
     if (p.hp < this.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / this.maxHp, cam, 'hp');
     for (const e of this.combat.enemies) {
-      if (e.state === 'dying' || (e.hp >= e.maxHp && !e.elite)) continue;
-      this.overlay.bar(this.tmp.set(e.pos.x, 1.9 * e.scale, e.pos.z), e.hp / e.maxHp, cam, e.elite ? 'elite' : 'enemy', e.elite ? AFFIX[e.elite].icon : '');
+      const mark = e.elite ? AFFIX[e.elite].icon : RAIDER_MARK[e.kind];
+      // a horde has no time for bars
+      if (e.state === 'dying' || e.kind === 'zombie' || (e.hp >= e.maxHp && !mark)) continue;
+      this.overlay.bar(this.tmp.set(e.pos.x, 1.9 * e.scale, e.pos.z), e.hp / e.maxHp, cam, e.elite ? 'elite' : mark ? 'raider' : 'enemy', mark ?? '');
     }
     const wallMax = this.walls.maxHp();
     for (const w of this.walls.list) {
@@ -2921,6 +2946,7 @@ export class Game {
       region: this.renown.hud(),
       siege: this.siege.hud(),
       heart: this.danger.hud(),
+      preview: this.combat.preview(),
       ko: this.player.dead > 0 ? Math.ceil(this.player.dead) : 0,
       waiting: s.danger.wait,
       spire: this.spire.hud(),
@@ -3022,6 +3048,11 @@ export class Game {
     siege: (rank?: number) => this.siege.start(rank),
     elite: (a: Affix, kind: 'goblin' | 'bandit' = 'goblin') => this.combat.debugElite(a, kind),
     danger: () => this.danger.debug(),
+    /** Raiders beside the player. */
+    raider: (kind: Unit, n = 1, dx = 4, dz = 0) => this.combat.debugRaider(kind, n, dx, dz),
+    raidPlan: () => this.combat.planNext(),
+    /** Nobody has to introduce themselves. */
+    met: (list: Fresh[] = [...SPECIALS, 'zombie']) => (this.save.meta.seen = [...list]),
     /** Damage a building, tower or the Heart by a share of its maximum (1 breaks it). */
     hurt: (id: string, share = 1) => this.danger.debugHurt(id, share),
     react: (tier: Tier, cause = 'debug') => this.react(tier, cause),

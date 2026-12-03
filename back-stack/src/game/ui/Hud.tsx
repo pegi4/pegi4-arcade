@@ -92,7 +92,7 @@ function WallsPanel({ walls, wave, heart }: { walls: HudState['walls']; wave: bo
       )}
       {heart?.fix.slice(0, 4).map((f) => (
         <div key={f.id} className={`wall-row fix-row${f.down ? ' down' : ''}${f.hit ? ' hit' : ''}`}>
-          <span className="heart-ico">{f.down ? '🔥' : '🏚️'}</span>
+          <span className="heart-ico">{f.down ? '🔨' : f.burn ? '🔥' : '🏚️'}</span>
           <span className="wall-name">{f.name}</span>
           <span className="wall-bar">
             <span className="wall-bar-fill" style={{ transform: `scaleX(${f.pct / 100})` }} />
@@ -413,8 +413,17 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </p>
         </div>
       )}
+      {s.intro && !splash && !s.overrun && (
+        <div className="intro-card" role="status" key={s.intro.name}>
+          <span className="intro-ico">{s.intro.icon}</span>
+          <span className="intro-txt">
+            <b>NEW: {s.intro.name}</b>
+            {s.intro.tip}
+          </span>
+        </div>
+      )}
       {s.toasts.length > 0 && !s.overrun && (
-        <div className="toasts">
+        <div className={`toasts${s.intro ? ' below' : ''}`}>
           {s.toasts.map((t) => (
             <div className="toast" key={`${t.id}x${t.n}`}>
               {t.text}

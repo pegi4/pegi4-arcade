@@ -5,12 +5,13 @@ import * as THREE from 'three';
 import { COLORS, type CarryType } from '../config';
 import { WALL_BY_ID, type WallDef } from '../world/layout';
 import { MAT, merge, paint } from '../world/meshes';
+import { SPIKES, wallHp } from '../danger';
 import type { Game } from '../Game';
 import { clamp, damp, easeOutBack } from '../util';
 
 export const WALL_REPAIR: Partial<Record<CarryType, number>> = { plank: 15, log: 6, brick: 45 };
 /** Wall Strength level at which walls are rebuilt in stone. */
-const STONE_LEVEL = 4;
+const STONE_LEVEL = SPIKES.from;
 /** How far from the wall line enemies are held. */
 const HOLD = 0.5;
 
@@ -57,7 +58,7 @@ export class Walls {
   }
 
   maxHp(): number {
-    return 150 + this.g.save.upgrades.walls * 90;
+    return wallHp(this.g.save.upgrades.walls);
   }
 
   /** World point for coordinate `u` along the wall at height y. */
@@ -121,6 +122,12 @@ export class Walls {
         for (let k = a + 0.3; k < b - 0.2; k += 0.9) {
           const [x, z] = this.at(d, k);
           parts.push(paint(T(new THREE.BoxGeometry(0.45, 0.38, 0.6), x, 1.8, z, ry), 0xc7ced6, 0.12, seed++));
+        }
+        // spikes point out of the camp
+        for (let k = a + 0.35; k < b - 0.2; k += 0.7) {
+          const [x, z] = this.at(d, k, d.out * 0.42);
+          const spike = new THREE.ConeGeometry(0.1, 0.55, 5).rotateX((d.out * Math.PI) / 2.6);
+          parts.push(paint(T(spike, x, 0.85 + (Math.round(k * 10) % 2) * 0.35, z, ry), 0x5a4636, 0.1, seed++));
         }
       } else {
         for (let k = a + 0.17; k < b; k += 0.36) {
