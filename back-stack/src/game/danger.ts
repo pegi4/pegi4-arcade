@@ -11,12 +11,13 @@ export type Role = 'thief' | 'wrecker' | 'slayer';
 export const STRONG = {
   /** How much of the player's hit strength (power x Blade; a fresh player has 1) raider HP follows. */
   hit: 0.74,
+  /** … times this. */
   base: 1.32,
   /** … and more of it from here on (still less than 1 in all). */
   forge: { from: 120, hit: 0.22 },
   /** Raider HP per power of ten of stars: the rest of a veteran's strength (reach, cleave, crits, relics). */
-  stars: 0.92,
-  starsPow: 1.45,
+  stars: 1.1,
+  starsPow: 1.3,
   /** How much of max HP raider damage follows: Armor still helps. */
   hp: 0.8,
   baseHp: 20,
@@ -116,7 +117,7 @@ export const RAIDER: Record<RaiderKind, RaiderDef> = {
   brute: { hp: (n) => 24 + n * 2.3, dmg: 3.6, wind: 0.95, cool: 2.4, from: 2.8, r: 1.6, rush: 1.1, knock: 0.2, stun: 0, knock2: 0.1, smash: 23, bash: 3, ...NO_LOOT },
   torcher: { hp: (n) => 5.5 + n * 0.8, dmg: 2.6, wind: 0.8, cool: 4.2, from: 6.5, r: 1.2, rush: 1.2, knock: 4, stun: 0.35, knock2: 0.8, smash: 5, bash: 1, ...NO_LOOT },
   shaman: { hp: (n) => 7 + n, dmg: 1.6, wind: 0.8, cool: 3.2, from: 2, r: 0.8, rush: 1.15, knock: 4, stun: 0.4, knock2: 0.8, smash: 4, bash: 1, ...NO_LOOT },
-  ironclad: { hp: (n) => 20 + n * 2.4, dmg: 2.5, wind: 0.8, cool: 1.8, from: 2.3, r: 1, rush: 1.3, knock: 1, stun: 0.15, knock2: 0.2, smash: 10.5, bash: 2, ...NO_LOOT },
+  ironclad: { hp: (n) => 20 + n * 2.4, dmg: 2.5, wind: 0.8, cool: 1.8, from: 2.3, r: 1, rush: 1.3, knock: 1, stun: 0.15, knock2: 0.2, smash: 11, bash: 2, ...NO_LOOT },
   zombie: { hp: (n) => 4.6 + n * 0.75, dmg: 2.1, wind: 0.55, cool: 1.5, from: 1.7, r: 0.65, rush: 1.15, knock: 3.5, stun: 0.3, knock2: 1.2, smash: 5, bash: 1, ...NO_LOOT },
 };
 
