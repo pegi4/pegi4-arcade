@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { BOSS, type CarryType } from '../config';
 import { BUILDINGS } from '../world/layout';
-import { CAMP_HP, CHEST, DAZE, DOZE, FIRE, OVERRUN, raidMercy } from '../danger';
+import { CAMP_HP, CHEST, DAZE, DOZE, DOZE_GRACE, FIRE, LONG_AWAY, OVERRUN, raidMercy } from '../danger';
 import { Wounds } from '../fx/wounds';
 import { clamp, damp } from '../util';
 import { defenceAdvice } from './defence';
@@ -112,6 +112,7 @@ export class Danger {
   /** The Heart at its lowest in the last raid. */
   lastLow = 1;
   private lastInput = 0;
+  private beganAt = 0;
   private dozeT = 0;
   /** Seconds the screen still burns after an overrun. */
   private burnT = 0;
@@ -125,6 +126,13 @@ export class Danger {
     this.wounds = new Wounds(g.scene);
     this.earned0 = g.save.stats.earned;
     const s = g.save;
+    // a raid was left: it goes on, unless that was long ago
+    if (s.danger.raid) {
+      if (Date.now() - s.lastSeen > LONG_AWAY * 1000) {
+        s.danger.raid = false;
+        this.heart.frac = Math.max(0.25, this.heart.frac);
+      } else g.addTimer(1.5, () => g.toast('⚔️ The raiders come back: the Camp Heart is as you left it'));
+    }
     if (s.danger.income < 0) s.danger.income = Math.max(0, s.stats.earned - s.stats.offlineEarned) / (150 + s.wave * 150);
   }
 
@@ -415,11 +423,14 @@ export class Danger {
     this.broke = false;
     this.fallen = false;
     this.warnT = 0;
+    this.beganAt = this.g.time;
+    this.g.save.danger.raid = true;
   }
 
   /** A wave was held: the Heart decides what it pays on top. */
   settle(clean: boolean): Defence {
     const s = this.g.save.danger;
+    s.raid = false;
     s.losses = 0;
     s.wait = false;
     this.lastLow = this.lowest;
@@ -436,12 +447,22 @@ export class Danger {
 
   /** A raid is on and nobody holds the phone. */
   get dozing(): boolean {
-    return this.raidOn && this.g.time - this.lastInput > DOZE;
+    return this.raidOn && this.drowsy <= 0;
   }
 
-  /** Any touch of the stick, or a called wave. */
-  touched(): void {
+  /** Seconds until the hero dozes off (a raid never begins that way). */
+  private get drowsy(): number {
+    return Math.max(this.lastInput + DOZE, this.beganAt + DOZE_GRACE) - this.g.time;
+  }
+
+  /** Somebody holds the phone: any touch or key. */
+  awake(): void {
     this.lastInput = this.g.time;
+  }
+
+  /** Somebody moves, or calls a wave. */
+  touched(): void {
+    this.awake();
     const s = this.g.save;
     if (!s.danger.wait) return;
     s.danger.wait = false;
@@ -455,14 +476,19 @@ export class Danger {
     const d = s.danger;
     const n = s.wave + 1;
     this.fallen = false;
-    // what they take: bounded by what the season makes in a few minutes
+    // what they take: bounded by what the season makes in a few minutes, with
+    // whatever they carry or got away with before
     const inc = this.income;
-    const purse = Math.floor(Math.min(s.gold * OVERRUN.purse, Math.max(20, inc * OVERRUN.purseSecs)));
-    s.gold = Math.max(0, s.gold - purse);
+    const got = g.combat.got;
+    g.combat.giveBack();
     let worth = s.coinPile;
     for (const t of s.marketStock) worth += g.priceOf(t);
     worth += s.sawOut * g.priceOf('plank') + s.sawIn * g.priceOf('log');
-    const f = worth > 0 ? Math.min(OVERRUN.piles, Math.max(20, inc * OVERRUN.pileSecs) / worth) : 0;
+    const most = Math.min(worth * OVERRUN.piles, Math.max(20, inc * OVERRUN.pileSecs));
+    const left = Math.max(0, most - got.worth);
+    const purse = Math.floor(Math.max(0, Math.min(s.gold * OVERRUN.purse, Math.max(20, inc * OVERRUN.purseSecs)) - Math.max(0, got.worth - most)));
+    s.gold = Math.max(0, s.gold - purse);
+    const f = worth > 0 ? left / worth : 0;
     const coins = Math.floor(s.coinPile * f);
     s.coinPile -= coins;
     let items = 0;
@@ -485,6 +511,7 @@ export class Danger {
       st.lastHit = g.time;
       if (!st.broken) this.set(st, Math.min(st.frac, OVERRUN.left));
     }
+    d.raid = false;
     d.losses++;
     d.lost++;
     d.wait = g.time - this.lastInput > OVERRUN.idle;
@@ -506,7 +533,7 @@ export class Danger {
     g.particles.burst(H.x, 1.8, H.z, { count: 70, color: [0xff2a4a, 0xff8aa0, 0xffffff, ...FLAME], speed: 8, up: 9, size: 0.2, life: 1.4, gravity: 8 });
     const mercy = Math.round((1 - raidMercy(d.losses)) * 100);
     this.lastLow = 0;
-    const card: HudOverrun = { wave: n, gold: purse + coins, items, mercy, wait: d.wait, tip: defenceAdvice(g)?.text ?? null };
+    const card: HudOverrun = { wave: n, gold: purse + coins + Math.round(got.gold), items: items + got.items, mercy, wait: d.wait, tip: defenceAdvice(g)?.text ?? null };
     g.hud.set({ overrun: card, result: null, intro: null });
     g.addTimer(6, () => {
       if (g.hud.state.overrun === card) g.hud.set({ overrun: null });
@@ -532,16 +559,19 @@ export class Danger {
     }
     this.warnT -= dt;
     this.dozeT -= dt;
-    if (this.dozeT <= 0 && this.dozing && g.player.dead <= 0) {
+    if (this.dozeT <= 0 && this.raidOn && this.drowsy < 8 && g.player.dead <= 0) {
       this.dozeT = 3;
-      g.overlayText(g.player.pos, '💤 Move to fight', 'info', 2.6);
+      g.overlayText(g.player.pos, this.dozing ? '💤 Tap to fight' : '🥱 Tap to stay awake', 'info', 2.6);
     }
     this.trackIncome(dt);
-    const calm = !this.raidOn && !g.finale;
+    const calm = !this.raidOn;
     const pp = g.player.pos;
     for (const s of this.sites) {
       if (calm && s.frac < 1) {
-        if (s.kind === 'heart') this.set(s, s.frac + dt / CAMP_HP.healHeart);
+        // a raid that was left comes back first
+        if (s.kind === 'heart') {
+          if (!g.save.danger.raid) this.set(s, s.frac + dt / CAMP_HP.healHeart);
+        }
         else this.mend(s, dt / (s.broken ? CAMP_HP.healBroken : CAMP_HP.healHurt));
       }
       if (s.burn > 0) this.burning(s, dt, calm);

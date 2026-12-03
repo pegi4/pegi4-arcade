@@ -14,7 +14,7 @@ import { MEMORY, NORTH, STAR_K, type AtlasOwned, cleanAtlas } from './atlas';
 import { MAX_TIER, MAX_VOW, VOWS, VOW_IDS, type VowId } from './vows';
 import { type AscendMeta, cleanAscend, defaultAscend } from './trials';
 import { cleanSeen, type Fresh, type IntroDef, type RaidPlan } from './raids';
-import { type DangerSave, cleanDanger, defaultDanger } from './danger';
+import { type DangerSave, cleanDanger, defaultDanger, wallHp } from './danger';
 import { type OrdersMeta, cleanOrders, defaultOrders } from './orders';
 import type { HudGoal } from './systems/orders';
 import type { HudTrophies } from './systems/trophies';
@@ -374,6 +374,11 @@ function parseSave(raw: string): SaveData {
   merged.upgrades = { ...d.upgrades };
   const ups: Record<string, unknown> = isObj(parsed.upgrades) ? parsed.upgrades : {};
   for (const k of Object.keys(UPGRADE_MAX) as UpgradeId[]) merged.upgrades[k] = clampNum(ups[k], 0, UPGRADE_MAX[k], true, 0);
+  // walls got stronger with the raids: what stood whole still does
+  if (parsed.danger === undefined) {
+    const L = merged.upgrades.walls;
+    for (const k of Object.keys(merged.walls)) merged.walls[k] = Math.min(wallHp(L), (merged.walls[k] * wallHp(L)) / (150 + 90 * L));
+  }
   merged.stats = { ...d.stats, ...numMap(parsed.stats, STAT_KEYS, 0, 1e18, false) };
   if (!(typeof parsed.v === 'number' && parsed.v >= SAVE_VERSION)) migrate(merged);
   return merged;

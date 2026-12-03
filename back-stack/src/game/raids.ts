@@ -33,7 +33,7 @@ const FRESH = new Set<string>(Object.keys(INTRO));
 export const cleanSeen = (raw: unknown): Fresh[] => strList<Fresh>(raw, FRESH as ReadonlySet<string>, FRESH.size, true);
 
 /** Veterans of a season meet everything this many waves sooner. */
-const VETERAN = 4;
+export const VETERAN = 4;
 
 /** From this wave on, one more every so many waves. */
 const SPECIAL: Record<Special, { from: number; every: number; max: number; instead: 'goblin' | 'bandit' }> = {
@@ -45,15 +45,17 @@ const SPECIAL: Record<Special, { from: number; every: number; max: number; inste
 };
 export const SPECIALS = Object.keys(SPECIAL) as Special[];
 
-/** Raiders of a plain wave; the first waves are small. */
-const SIZE = { from: 5, goblins: 27, bandits: 7, perWave: 2.7, banditsPerWave: 0.65, veteran: 3 };
+/** Raiders of a plain wave; the first waves are small, a first season picks up after wave `late`. */
+const SIZE = { from: 5, goblins: 34, bandits: 9, perWave: 2.7, banditsPerWave: 0.65, veteran: 8, late: 6 };
 
 export const HORDE = {
   every: 6,
-  base: 11,
-  perWave: 3,
+  base: 19,
+  perWave: 3.1,
   perRank: 1,
   max: 90,
+  /** A second Ironclad from here on. */
+  more: 14,
   /** Alive at once. */
   alive: 60,
   /** It gets dark this long before. */
@@ -103,6 +105,7 @@ export interface PlanInput {
   n: number;
   seasons: number;
   rank: number;
+  stars: number;
   losses: number;
   /** Sides with land to come over, and the rest (straight out of the woods at camp). */
   open: Side[];
@@ -124,12 +127,17 @@ export function planRaid(o: PlanInput): RaidPlan {
     const z = Math.min(HORDE.max, Math.round(HORDE.base + n * HORDE.perWave + rank * HORDE.perRank));
     for (let i = 0; i < z; i++) pool.push('zombie');
     if (!o.seen.includes('zombie')) fresh = 'zombie';
-    else if (m >= 12 && o.seen.includes('shaman')) for (let i = 0; i < 1 + Math.floor(m / 24); i++) pool.push('shaman');
+    else {
+      // the dead bring what arrows don't stop, and somebody who drives them
+      if (m >= SPECIAL.ironclad.from && o.seen.includes('ironclad')) for (let i = 0; i < (m < HORDE.more ? 1 : 2); i++) pool.push('ironclad');
+      if (m >= 12 && o.seen.includes('shaman')) for (let i = 0; i < 1 + Math.floor(m / 24); i++) pool.push('shaman');
+    }
   } else {
     const c = SIZE;
     const tough = n >= c.from || seasons > 0;
-    let goblins = Math.min(c.goblins, Math.round(2 + n * (tough ? c.perWave : 2) + (seasons ? c.veteran : 0) + rank * STRONG.goblins));
-    let bandits = Math.min(c.bandits, Math.floor(n >= 3 ? (n - 1) * (tough ? c.banditsPerWave : 0.5) : 0) + Math.round(rank * STRONG.bandits));
+    const fame = Math.log10(1 + Math.max(0, o.stars));
+    let goblins = Math.min(c.goblins, Math.round(2 + n * (tough ? c.perWave : 2) + (seasons ? c.veteran : Math.max(0, n - c.late) * 1.5) + rank * STRONG.goblins + fame * STRONG.starGoblins));
+    let bandits = Math.min(c.bandits, Math.floor(n >= 3 ? (n - 1) * (tough ? c.banditsPerWave : 0.5) : 0) + Math.round(rank * STRONG.bandits + fame * STRONG.starBandits + (seasons ? 0 : Math.max(0, n - c.late) * 0.35)));
     for (const k of SPECIALS) {
       const d = SPECIAL[k];
       if (m < d.from) continue;
@@ -158,7 +166,7 @@ export function planRaid(o: PlanInput): RaidPlan {
   const order = [...mix(o.open), ...mix(o.shut)];
   const fronts = Math.max(1, Math.min(order.length, horde ? Math.max(2, Math.min(4, o.open.length)) : frontsAt(n, seasons)));
   const sides = order.slice(0, fronts);
-  const count = Math.max(1, n < 4 && !seasons ? Math.ceil(pool.length / 4) : horde ? 3 : m < 8 ? 2 : 3);
+  const count = Math.max(1, n < 4 && !seasons ? Math.ceil(pool.length / 4) : horde ? 2 : m < 8 ? 2 : 3);
   const bursts: RaidPlan['bursts'] = [];
   for (let i = 0, left = pool.length; i < count && left > 0; i++) {
     const c = Math.ceil(left / (count - i));

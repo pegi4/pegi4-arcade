@@ -237,6 +237,8 @@ export interface Pickup {
   ry: number;
   age: number;
   value: number;
+  /** How much of it was earned before (it was stolen out of the purse). */
+  back: number;
   claimed: boolean;
 }
 
@@ -247,11 +249,12 @@ export class Pickups {
   list: Pickup[] = [];
 
   /** Add `value` to the newest loose coin; false when there is none. */
-  private mergeCoin(value: number): boolean {
+  private mergeCoin(value: number, back: number): boolean {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.type !== 'coin' || p.claimed) continue;
       p.value += value;
+      p.back += back;
       // a topped-up coin is as fresh as a new one
       p.age = Math.min(p.age, 0.5);
       return true;
@@ -259,17 +262,17 @@ export class Pickups {
     return false;
   }
 
-  spawn(type: ItemType, x: number, y: number, z: number, value = 1, spread = 2.5): void {
+  spawn(type: ItemType, x: number, y: number, z: number, value = 1, spread = 2.5, back = 0): void {
     if (this.list.length >= PICKUP_CAP) {
       // full: coins merge instead of vanishing, so the cap never eats gold
-      if (type === 'coin' && this.mergeCoin(value)) return;
+      if (type === 'coin' && this.mergeCoin(value, back)) return;
       const coin = type === 'coin' ? -1 : this.list.findIndex((p) => p.type === 'coin' && !p.claimed);
       const [gone] = this.list.splice(Math.max(0, coin), 1);
-      if (gone.type === 'coin' && !gone.claimed) this.mergeCoin(gone.value);
+      if (gone.type === 'coin' && !gone.claimed) this.mergeCoin(gone.value, gone.back);
     }
     const a = Math.random() * Math.PI * 2;
     const sp = spread * (0.4 + Math.random() * 0.6);
-    this.list.push({ type, x, y, z, vx: Math.cos(a) * sp, vy: 4 + Math.random() * 2.5, vz: Math.sin(a) * sp, ry: Math.random() * 6, age: 0, value, claimed: false });
+    this.list.push({ type, x, y, z, vx: Math.cos(a) * sp, vy: 4 + Math.random() * 2.5, vz: Math.sin(a) * sp, ry: Math.random() * 6, age: 0, value, back, claimed: false });
   }
 
   update(dt: number, items: ItemRenderer, time: number): void {

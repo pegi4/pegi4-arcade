@@ -371,6 +371,8 @@ export class Game {
 
     this.joystick = new Joystick(container);
     this.joystick.onFirstInput = () => this.sfx.unlock();
+    window.addEventListener('pointerdown', this.onTouch, true);
+    window.addEventListener('keydown', this.onTouch, true);
 
     window.addEventListener('resize', this.resize);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -632,11 +634,15 @@ export class Game {
     window.removeEventListener('resize', this.resize);
     document.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('pagehide', this.persist);
+    window.removeEventListener('pointerdown', this.onTouch, true);
+    window.removeEventListener('keydown', this.onTouch, true);
     this.joystick.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.overlay.root.remove();
   }
+
+  private onTouch = () => this.danger.awake();
 
   private onVisibility = () => {
     if (document.hidden) {
@@ -910,20 +916,10 @@ export class Game {
     const oz = p.z;
     p.x = nx;
     p.z = nz;
-    const push = (cx: number, cz: number, cr: number) => {
-      const dx = p.x - cx;
-      const dz = p.z - cz;
-      const rr = cr + r;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < rr * rr) {
-        const d = Math.sqrt(d2) || 1e-3;
-        p.x = cx + (dx / d) * rr;
-        p.z = cz + (dz / d) * rr;
-      }
-    };
-    for (const [cx, cz, cr] of this.colliders) push(cx, cz, cr);
-    push(COIN_PILE.x, COIN_PILE.z, this.economy.gold.radius);
-    for (const w of this.walls.list) if (!w.down) for (const [cx, cz, cr] of w.colliders) push(cx, cz, cr);
+    pushAll(p, r, this.colliders);
+    pushOut(p, r, COIN_PILE.x, COIN_PILE.z, this.economy.gold.radius);
+    const walls = this.walls.list;
+    for (let i = 0; i < walls.length; i++) if (!walls[i].down) pushAll(p, r, walls[i].colliders);
     this.nodes.collide(p, r);
     if (!this.walkable(p.x, p.z)) {
       if (this.walkable(p.x, oz)) p.z = oz;
@@ -1012,9 +1008,10 @@ export class Game {
     }
   }
 
-  addGold(n: number, pos: THREE.Vector3 | null, fx = false): void {
+  /** `back`: so much of it was earned before. */
+  addGold(n: number, pos: THREE.Vector3 | null, fx = false, back = 0): void {
     this.save.gold += n;
-    this.save.stats.earned += n;
+    this.save.stats.earned += n - back;
     if (fx && pos) {
       this.overlayText(pos, `+${Math.round(n)}`, 'big', 2.6);
       this.particles.burst(pos.x, 1.4, pos.z, { count: 18, color: [0xffc93c, 0xffe27a, 0xffffff], speed: 4, up: 5, size: 0.11 });
@@ -1153,10 +1150,11 @@ export class Game {
       if (p.type === 'coin') {
         p.claimed = true;
         const v = p.value;
+        const back = p.back;
         this.pend.gold += v;
         this.flyers.launch('coin', from, () => this.tmp.set(this.player.pos.x, 1.2, this.player.pos.z), () => {
           this.pend.gold -= v;
-          this.addGold(v, null);
+          this.addGold(v, null, false, back);
           this.addTally('coins', v, 'gold');
           this.sfx.coin();
         }, 0.3, 1);
@@ -1739,6 +1737,7 @@ export class Game {
     const mag = Math.min(1, Math.hypot(wx, wz));
     if (mag > 0.01 && !this.moved) this.moved = true;
     if (mag > 0.01) this.danger.touched();
+    else if (this.joystick.active) this.danger.awake();
     const swingSlow = p.swingT >= 0 ? 0.82 : 1;
     const tx = wx * this.speed * swingSlow;
     const tz = wz * this.speed * swingSlow;
@@ -1828,9 +1827,10 @@ export class Game {
       this.atlas.whirlFx(reach);
     }
     const cleave = this.cleave;
+    const asleep = this.danger.dozing;
     // enemies in reach
     const enemies = this.combat.enemies
-      .filter((e) => e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < reach + 0.9)
+      .filter((e) => !asleep && e.state !== 'dying' && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < reach + 0.9)
       .sort((a, b) => Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) - Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z))
       .slice(0, whirl ? Infinity : cleave + 1);
     if (enemies.length) {
@@ -2005,7 +2005,8 @@ export class Game {
         this.particles.burst(n.x + (Math.random() - 0.5) * 1.4, h, n.z + (Math.random() - 0.5) * 1.4, { count: 1, color: [0xffe14a, 0xffffff], speed: 0.4, up: 1.4, size: 0.12, life: 0.9, gravity: -0.6 });
       }
     }
-    if (this.goldenT > 0) return;
+    // not now: a raid is on
+    if (this.goldenT > 0 || this.danger.raidOn) return;
     this.goldenT = ((45 + Math.random() * 40) / (1 + this.perk('golden') * 0.35) / this.relics.goldenOften()) * this.atlas.goldenWait;
     if (goldens >= this.atlas.goldens) return;
     const cands = this.nodes.list.filter((n) => n.state === 'alive' && !n.golden && !n.ancient && this.zoneOpen(n.zone) && Math.hypot(n.x - p.x, n.z - p.z) > 5 && Math.hypot(n.x - p.x, n.z - p.z) < GOLDEN_RANGE);
@@ -2097,12 +2098,13 @@ export class Game {
       }
       pad.stay += dt;
       if (pad.kind === 'upgrade') {
-        onUpgrade = true;
+        // in a raid only a deliberate stop with nobody close by opens it
+        onUpgrade = !this.danger.raidOn || (!this.combat.nearest(p.pos.x, p.pos.z, 6) && (this.hud.state.drawerOpen || (pad.stay > 0.5 && p.speed01 < 0.25)));
         continue;
       }
-      // no window pops up in the middle of a siege, nor right after it (the result
+      // no window pops up in the middle of a fight, nor right after it (the result
       // comes first): only stepping off and on again opens it
-      if (this.siege.active && WINDOW_PADS.has(pad.kind)) {
+      if ((this.siege.active || this.danger.raidOn) && WINDOW_PADS.has(pad.kind)) {
         if (pad.kind === 'prestige') onPrestige = this.prestigeDismissed = true;
         else if (pad.kind === 'starShop') onShop = this.shopDismissed = true;
         else if (pad.kind === 'relics') onRelics = this.relicsDismissed = true;
@@ -3078,6 +3080,25 @@ export class Game {
       for (const w of this.walls.list) this.walls.damage(w, n, new THREE.Vector3(w.cx, 1, w.cz));
     },
   };
+}
+
+/** Out of a round obstacle. */
+function pushOut(p: THREE.Vector3, r: number, cx: number, cz: number, cr: number): void {
+  const dx = p.x - cx;
+  const dz = p.z - cz;
+  const rr = cr + r;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= rr * rr) return;
+  const d = Math.sqrt(d2) || 1e-3;
+  p.x = cx + (dx / d) * rr;
+  p.z = cz + (dz / d) * rr;
+}
+
+function pushAll(p: THREE.Vector3, r: number, list: Array<[number, number, number]>): void {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    pushOut(p, r, c[0], c[1], c[2]);
+  }
 }
 
 const isAncient = (n: ResNode) => n.ancient !== null;
