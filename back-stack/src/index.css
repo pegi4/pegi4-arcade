@@ -4137,6 +4137,9 @@ button.of-good {
   }
 }
 @media (max-height: 480px) {
+  .mid-col.raid.boss {
+    top: calc(var(--safe-top) + 176px);
+  }
   /* no room for a third one below a card */
   .raid-card ~ .toast ~ .toast ~ .toast {
     display: none;

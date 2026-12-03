@@ -377,7 +377,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       )}
       {/* one place for cards and toasts: nothing covers anything else */}
       {(s.toasts.length > 0 || card) && !s.overrun && (
-        <div className={`mid-col${column ? ' beside' : ''}${s.waveActive || card ? ' raid' : ''}`}>
+        <div className={`mid-col${column ? ' beside' : ''}${s.waveActive || card || s.dragon ? ' raid' : ''}${s.dragon || s.siege ? ' boss' : ''}`}>
           {card}
           {s.toasts.map((t) => (
             <div className="toast" key={`${t.id}x${t.n}`}>

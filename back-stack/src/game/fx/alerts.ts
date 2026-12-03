@@ -14,9 +14,8 @@ const FRESH = 3;
 const SIDE_AT: Record<Side, [number, number]> = { n: [0, -15], e: [15, 0], s: [0, 15], w: [-15, 0] };
 /** Below the top bars. */
 const TOP = 118;
-const TOP_LOW = 106;
 /** Arrows keep off these. */
-const KEEP_OFF = '.side-btns,.walls-panel > *,.frenzy,.mid-col .toast,.mid-col .raid-card,.hint,.spire-card,.dragon-bar,.drawer.open';
+const KEEP_OFF = '.topbar,.region-line,.side-btns,.walls-panel > *,.frenzy,.mid-col .toast,.mid-col .raid-card,.hint,.spire-card,.dragon-bar,.drawer.open';
 /** Two in nearly the same direction become one. */
 const MERGE = 0.3;
 const SIN = Math.sin(CAMERA_YAW);
@@ -46,7 +45,6 @@ export class Alerts {
   private calledAt = -99;
   private w = 1;
   private h = 1;
-  private top = TOP;
 
   constructor(private root: HTMLElement) {}
 
@@ -54,7 +52,6 @@ export class Alerts {
     this.w = w;
     this.h = h;
     this.boxT = 0;
-    this.top = h < 480 ? TOP_LOW : TOP;
   }
 
   private make(): Arrow {
@@ -147,7 +144,7 @@ export class Alerts {
       const c = Math.cos(o.a);
       const s = Math.sin(o.a);
       const kx = c > 0 ? (this.w - R - 6 - cx) / c : c < 0 ? (R + 6 - cx) / c : Infinity;
-      const ky = s > 0 ? (this.h - R - 8 - cy) / s : s < 0 ? (this.top - cy) / s : Infinity;
+      const ky = s > 0 ? (this.h - R - 8 - cy) / s : s < 0 ? (TOP - cy) / s : Infinity;
       const k = Math.min(kx, ky);
       this.settle(o, cx + c * k, cy + s * k, i);
       o.el.style.transform = `translate3d(${o.px.toFixed(1)}px, ${o.py.toFixed(1)}px, 0)`;
@@ -164,7 +161,7 @@ export class Alerts {
       const px = x + inner * col * 64;
       for (let k = 0; k < 44; k++) {
         const py = y + (k & 1 ? 1 : -1) * ((k + 1) >> 1) * 12;
-        if (py < this.top || py > this.h - R - 8 || !this.free(px, py, i)) continue;
+        if (py < TOP || py > this.h - R - 8 || !this.free(px, py, i)) continue;
         o.px = px;
         o.py = py;
         return;
