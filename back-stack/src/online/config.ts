@@ -2,8 +2,8 @@
 // the publishable key only gives access to what the database rules allow
 // (supabase/migrations). While either is empty everything online is off: no UI,
 // no requests, and the SDK is never loaded.
-export const SUPABASE_URL: string = '';
-export const SUPABASE_KEY: string = '';
+export const SUPABASE_URL: string = 'https://ofosyqejfmqgidyoholc.supabase.co';
+export const SUPABASE_KEY: string = 'sb_publishable_KE380K4J68_ynaRH3ChiyA__9zaIzHG';
 
 /** This game in the shared arcade database. */
 export const GAME_ID = 'back-stack';

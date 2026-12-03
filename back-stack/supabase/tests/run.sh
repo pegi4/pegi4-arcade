@@ -9,7 +9,7 @@ docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=test --tmpfs /var/lib/pos
 for _ in $(seq 60); do docker exec "$name" pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 0.5; done
 psql() { docker exec -i "$name" psql -q -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 "$@"; }
 psql < stub.sql
-psql -U migrator -d postgres < ../migrations/0001_init.sql
+for m in ../migrations/*.sql; do psql -U migrator -d postgres < "$m"; done
 out=$(psql < 0001_test.sql)
 echo "$out" | grep -E '^(PASS|FAIL)|passed,'
 ! echo "$out" | grep -q '^FAIL'

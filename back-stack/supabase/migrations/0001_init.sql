@@ -87,7 +87,7 @@ insert into private.boards (game, board, base, guest_base, per_hour, hard_max) v
   ('back-stack', 'spire_stage', 60, 30, 4, 2000),
   ('back-stack', 'siege_rank', 20, 10, 3, 1000),
   -- hard_max: as many as there are (src/game/achievements.ts)
-  ('back-stack', 'trophies', 110, 60, 20, 129);
+  ('back-stack', 'trophies', 110, 60, 20, 122);
 
 -- Basic list. `whole` words only count as a separate word, the others anywhere.
 create table private.banned_words (

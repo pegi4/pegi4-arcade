@@ -4,7 +4,7 @@ One project serves every game of the arcade (`game` column). The client lives in
 
 ## Setup
 
-1. Create a project and run `migrations/0001_init.sql` in the SQL editor (or `supabase db push`).
+1. Create a project and run the files in `migrations/` in order in the SQL editor (or `supabase db push`).
 2. Authentication settings:
    - **Allow anonymous sign-ins:** on (guests).
    - **Email provider:** on, **Confirm email:** off. Accounts use a made-up address (`<username>@players.pegi4.github.io`, see `LOGIN_DOMAIN`); no mail is ever sent or received. With confirmation on, creating an account fails.
