@@ -172,6 +172,8 @@ const LOOT_SHOWN = 16;
 const WALL_DMG: Partial<Record<EnemyKind, number>> = { goblin: 2, bandit: 5, boss: 14 };
 /** Seconds at a wall that holds before a raider gives up. */
 const GIVE_UP = 75;
+/** Seconds between two damage numbers in a raid. */
+const NUM_GAP = 0.16;
 /** Seconds a Treasure Goblin sticks around before vanishing. */
 const TREASURE_LIFE = 30;
 
@@ -264,6 +266,8 @@ export class Combat {
   private spawnQueue: EnemyKind[] = [];
   private spawnT = 0;
   waveActive = false;
+  /** When the last damage number of a raid showed. */
+  private numT = -9;
   private nextId = 1;
   /** Rigs by look. */
   private pool = new Map<string, Array<Humanoid | RaiderRig>>();
@@ -1082,7 +1086,13 @@ export class Combat {
       // many quick blows add up to one number
       e.sum += dmg;
       if (this.g.time - e.sumT > 0.4 || (e.hp <= 0 && e.kind !== 'zombie')) {
-        this.g.overlayText(e.pos, `-${fmt(Math.max(1, Math.round(e.sum)))}`, 'bad', 1.6);
+        // in a raid small and few: the raiders have to stay visible
+        if (!e.raid) this.g.overlayText(e.pos, `-${fmt(Math.max(1, Math.round(e.sum)))}`, 'bad', 1.6);
+        else if (byPlayer && this.g.time - this.numT > NUM_GAP) {
+          this.numT = this.g.time;
+          this.tmp.set(e.pos.x + (Math.random() - 0.5) * 1.2, 0, e.pos.z + (Math.random() - 0.5) * 1.2);
+          this.g.overlayText(this.tmp, fmt(Math.max(1, Math.round(e.sum))), 'dmg', 2.2);
+        }
         e.sum = 0;
         e.sumT = this.g.time;
       }

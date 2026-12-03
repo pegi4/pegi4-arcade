@@ -84,6 +84,15 @@ body,
 .ft-info {
   color: #fff;
 }
+.ft-dmg {
+  font-size: 14px;
+  -webkit-text-stroke: 3px rgba(30, 20, 20, 0.7);
+}
+.ft-crit {
+  color: #ffd23f;
+  font-size: 20px;
+  -webkit-text-stroke-color: rgba(120, 70, 0, 0.9);
+}
 .max-badge {
   position: absolute;
   left: 0;

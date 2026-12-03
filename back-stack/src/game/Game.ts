@@ -44,7 +44,7 @@ import { ItemRenderer } from './fx/items';
 import { Particles } from './fx/particles';
 import { Fireworks } from './fx/fireworks';
 import { Alerts } from './fx/alerts';
-import { Overlay } from './fx/overlay';
+import { Overlay, type FloatKind } from './fx/overlay';
 import { World } from './world/World';
 import { Nodes, isMineral, nodeItem, nodeLabel, type ResNode } from './systems/nodes';
 import { Player } from './entities/Player';
@@ -991,7 +991,7 @@ export class Game {
     this.relics.addChest(tier, n);
   }
 
-  overlayText(pos: THREE.Vector3, text: string, kind: 'gold' | 'wood' | 'stone' | 'bad' | 'info' | 'big', yOff = 2): void {
+  overlayText(pos: THREE.Vector3, text: string, kind: FloatKind, yOff = 2): void {
     this.tmp2.set(pos.x, pos.y + yOff, pos.z);
     this.overlay.text(this.tmp2, text, kind);
   }
@@ -1882,9 +1882,9 @@ export class Game {
     this.shake(0.28);
     this.feel.haptic('crit');
     // one word for a whole swing
-    if (this.time - this.critT > 0.3) {
+    if (this.time - this.critT > (foe ? 1.2 : 0.3)) {
       this.critT = this.time;
-      this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', 'big');
+      this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', foe ? 'crit' : 'big');
     }
     this.particles.burst(at.x, 1.2, at.z, { count: 14, color: [0xffffff, 0xffe14a, 0xff9f1c], speed: 6, up: 4, size: 0.12, life: 0.5 });
     return foe ? this.relics.critFoe() : 3;

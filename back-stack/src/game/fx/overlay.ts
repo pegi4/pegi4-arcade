@@ -2,6 +2,8 @@
 // Elements are pooled and moved with transforms only (no layout thrash).
 import * as THREE from 'three';
 
+export type FloatKind = 'gold' | 'wood' | 'stone' | 'bad' | 'info' | 'big' | 'dmg' | 'crit';
+
 interface Float {
   el: HTMLDivElement;
   pos: THREE.Vector3;
@@ -56,12 +58,12 @@ export class Overlay {
     return { x: (this.v.x * 0.5 + 0.5) * this.w, y: (-this.v.y * 0.5 + 0.5) * this.h, vis: this.v.z < 1 };
   }
 
-  text(pos: THREE.Vector3, text: string, kind: 'gold' | 'wood' | 'stone' | 'bad' | 'info' | 'big' = 'gold'): void {
+  text(pos: THREE.Vector3, text: string, kind: FloatKind = 'gold'): void {
     let f = this.floats.find((x) => !x.active);
     if (!f) f = this.floats.reduce((a, b) => (a.t > b.t ? a : b));
     f.active = true;
     f.t = 0;
-    f.max = kind === 'big' ? 1.6 : 1.0;
+    f.max = kind === 'big' ? 1.6 : kind === 'dmg' ? 0.6 : 1.0;
     f.pos.copy(pos);
     f.el.textContent = text;
     f.el.className = `float-text ft-${kind}`;
