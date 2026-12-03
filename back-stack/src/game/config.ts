@@ -146,6 +146,9 @@ export const MARKET = {
 
 export const WAVES = {
   firstDelay: 120,
+  /** The first raids are short and come closer together. */
+  early: 150,
+  earlyUntil: 5,
   interval: 180,
 };
 

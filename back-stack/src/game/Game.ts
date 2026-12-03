@@ -2980,7 +2980,7 @@ export class Game {
 
   /** Waves interval exported for HUD progress. */
   get waveInterval(): number {
-    return this.save.wave === 0 ? WAVES.firstDelay : WAVES.interval * this.season.interval;
+    return this.save.wave === 0 ? WAVES.firstDelay : (this.save.wave < WAVES.earlyUntil ? WAVES.early : WAVES.interval) * this.season.interval;
   }
 
   // debug helpers for automated tests

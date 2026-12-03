@@ -66,7 +66,7 @@ export function strongDmg(maxHp: number, plate: number, n: number, rank: number)
 
 /** What raiders do to walls, buildings, towers and the Camp Heart. The very first waves are gentle. */
 export function smashMul(n: number, rank: number, seasons: number): number {
-  const taught = seasons === 0 ? Math.min(1, 0.4 + 0.15 * (n - 1)) : 1;
+  const taught = seasons === 0 ? Math.min(1, 0.22 + 0.26 * Math.max(0, n - 3)) : 1;
   return taught * (1 + Math.min(0.25, 0.03 * (n - 1))) * (1 + STRONG.smashRank * rank);
 }
 
