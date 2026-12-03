@@ -56,6 +56,8 @@ function readyGoods(g: Game): string[] {
 function defenceTip(g: Game): Tip | null {
   const down = g.walls.list.filter((w) => w.down);
   if (down.length) return { icon: '🛡️', text: `The ${down.map((w) => g.wallLabel(w.def.id)).join(' and the ')} ${down.length > 1 ? 'are' : 'is'} down: rebuild with planks, logs or bricks.` };
+  const broken = g.danger.brokenNames();
+  if (broken.length) return { icon: '🔥', text: `Broken: ${broken.join(', ')}. Stand on its pad (towers: the Ammo pad) with planks, logs or bricks, or let Menders do it.` };
   const low = Object.values(g.save.towers).filter((t) => t.ammo < g.ammoCap(t.kind) * 0.25);
   if (low.length) return { icon: '🏹', text: `${low.length === 1 ? 'A tower is' : `${low.length} towers are`} almost out of ammo: bring ${[...new Set(low.map((t) => itemName(TOWER[t.kind].ammoItem)))].join(' and ')}.` };
   return null;

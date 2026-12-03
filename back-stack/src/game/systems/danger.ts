@@ -226,9 +226,21 @@ export class Danger {
   // ---- repair pads: the pads of a broken building take repair goods
 
   siteOf(pad: Pad): Site | null {
+    if (!this.anyBroken) return null;
     const id = pad.kind === 'ammo' ? `tower${pad.id.slice(4)}` : PAD_SITE[pad.id];
     const s = id ? this.byId.get(id) : undefined;
     return s?.broken ? s : null;
+  }
+
+  /** Broken things right now. */
+  private get anyBroken(): boolean {
+    for (const s of this.sites) if (s.broken) return true;
+    return false;
+  }
+
+  /** What is broken, for the advisor. */
+  brokenNames(): string[] {
+    return this.sites.filter((s) => s.broken).map((s) => s.name);
   }
 
   /** One item into a broken building. */
