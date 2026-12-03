@@ -100,6 +100,8 @@ const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
 
 /** Golden events happen this close to the player. */
+/** The MAX badge and floating numbers stay this close to the player, however tall the stack. */
+const BADGE_H = 7;
 const GOLDEN_RANGE = 26;
 const WINDOW_PADS: ReadonlySet<PadKind> = new Set<PadKind>(['prestige', 'starShop', 'relics', 'horn', 'wheel']);
 const COIN_ONLY: readonly ItemType[] = ['coin'];
@@ -977,7 +979,7 @@ export class Game {
       if (t.t <= 0) {
         if (t.n > 0) {
           const pos = this.player.pos;
-          this.overlayText(pos, `+${Math.round(t.n)}`, t.kind, 2.4 + this.player.carrier.totalHeight() * 0.5);
+          this.overlayText(pos, `+${Math.round(t.n)}`, t.kind, 2.4 + Math.min(BADGE_H / 2, this.player.carrier.totalHeight() * 0.5));
         }
         this.tally.delete(k);
       }
@@ -1994,7 +1996,7 @@ export class Game {
     this.addTally('combo', bonus, 'gold');
     if (this.comboN % 8 === 0) {
       const p = this.player.pos;
-      this.overlayText(p, `COMBO x${mult}!`, 'big', 3.4 + this.player.carrier.totalHeight() * 0.4);
+      this.overlayText(p, `COMBO x${mult}!`, 'big', 3.4 + Math.min(BADGE_H / 2, this.player.carrier.totalHeight() * 0.4));
       this.sfx.combo(level);
       this.react(2, 'combo');
       this.particles.burst(p.x, 1.6, p.z, { count: 16, color: [0xffd23f, 0xffffff, 0x7ae582], speed: 4, up: 5, size: 0.12, life: 0.7 });
@@ -2674,8 +2676,9 @@ export class Game {
     const cam = this.camera;
     // MAX badge
     if (p.carrier.count >= p.carrier.capacity && p.dead <= 0) {
-      p.carrier.slotWorld(p.carrier.count, this.tmp);
-      this.tmp.y += 0.35 + this.crates.height;
+      // on top of the stack, or beside it when the top is far above the screen
+      const top = p.carrier.totalHeight() + 0.1 + (0.35 + this.crates.height) / p.carrier.scale;
+      p.carrier.localToWorld(Math.min(top, BADGE_H), this.tmp);
       this.overlay.setMax(this.tmp, cam, this.time);
     } else this.overlay.setMax(null, cam, this.time);
     if (p.hp < this.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / this.maxHp, cam, 'hp');

@@ -4,21 +4,6 @@ import { ITEM_HEIGHT, type CarryType, type ItemType } from '../config';
 import type { ItemRenderer } from '../fx/items';
 import { bezier, clamp, damp } from '../util';
 
-/** A full back never hides the world behind it: it grows tall, but not past this. */
-const STACK_MAX = 5.8;
-/** Up to here every item counts in full, then the stack gets denser instead. */
-const STACK_FREE = 2.6;
-/** How slowly it creeps up from there (items far beyond still make it a bit taller). */
-const STACK_EASE = 13;
-/** Drawn items are at least this share of their own height apart; more of them stand in for bundles. */
-const DENSE = 0.5;
-
-/** Height a stack of `raw` units is shown at. */
-export function boundedHeight(raw: number, max = STACK_MAX): number {
-  if (raw <= STACK_FREE) return raw;
-  return STACK_FREE + (max - STACK_FREE) * (1 - Math.exp(-(raw - STACK_FREE) / STACK_EASE));
-}
-
 /** Anything that carries a physical, wobbling stack of items on its back. */
 export class Carrier {
   stack: CarryType[] = [];
@@ -41,8 +26,6 @@ export class Carrier {
   private lastVX = 0;
   private lastVZ = 0;
   private popT: number[] = [];
-  /** Shown height / real height of the whole stack (1 until it gets dense). */
-  private squeeze = 1;
   onCatch: (() => void) | null = null;
 
   constructor(pos: THREE.Vector3, capacity: number, anchorY = 1.08, anchorBack = 0.42, scale = 1) {
@@ -69,14 +52,8 @@ export class Carrier {
     return h;
   }
 
-  /** Height the stack is drawn at. */
   totalHeight(): number {
-    return boundedHeight(this.heightAt(this.stack.length));
-  }
-
-  private fit(): number {
-    const raw = this.heightAt(this.stack.length);
-    return raw > 0.01 ? boundedHeight(raw) / raw : 1;
+    return this.heightAt(this.stack.length);
   }
 
   countOf(t: CarryType): number {
@@ -90,15 +67,15 @@ export class Carrier {
     let h = 0;
     for (let i = 0; i < Math.min(index, this.stack.length); i++) h += ITEM_HEIGHT[this.stack[i]];
     if (index > this.stack.length) h += (index - this.stack.length) * 0.2;
-    return this.localToWorld(h * this.squeeze + 0.1, out);
+    return this.localToWorld(h + 0.1, out);
   }
 
   topWorld(out: THREE.Vector3): THREE.Vector3 {
     return this.slotWorld(this.stack.length + this.incoming, out);
   }
 
-  /** `h`: shown height above the anchor. */
-  private localToWorld(h: number, out: THREE.Vector3): THREE.Vector3 {
+  /** World position `h` above the anchor, following the bend of the stack. */
+  localToWorld(h: number, out: THREE.Vector3): THREE.Vector3 {
     const s = this.scale;
     const hh = h * s;
     const k = (hh * hh) / 6;
@@ -123,7 +100,7 @@ export class Carrier {
     for (let i = this.stack.length - 1; i >= 0; i--) {
       if (types.includes(this.stack[i])) {
         const t = this.stack[i];
-        this.localToWorld((this.shownY[i] ?? this.heightAt(i)) * this.squeeze, out);
+        this.localToWorld(this.shownY[i] ?? this.heightAt(i), out);
         this.stack.splice(i, 1);
         this.shownY.splice(i, 1);
         this.popT.splice(i, 1);
@@ -146,7 +123,6 @@ export class Carrier {
       this.shownY.push(this.heightAt(this.stack.length - 1));
       this.popT.push(0);
     }
-    this.squeeze = this.fit();
   }
 
   /** Spring physics: the stack lags behind accelerations and bends. */
@@ -181,34 +157,21 @@ export class Carrier {
       h += ITEM_HEIGHT[this.stack[i]];
       if (this.popT[i] > 0) this.popT[i] = Math.max(0, this.popT[i] - dt * 5);
     }
-    this.squeeze += ((h > 0.01 ? boundedHeight(h) / h : 1) - this.squeeze) * k;
   }
 
   render(items: ItemRenderer, time: number, tmp: THREE.Vector3): void {
     const s = this.scale;
-    const q = this.squeeze;
-    // squeezed together: one thicker item stands for a bundle, two abreast
-    const step = Math.max(1, Math.floor(DENSE / q));
-    const bulk = 1 + 0.28 * clamp((1 - q) / 0.8, 0, 1);
-    const wide = 0.11 * clamp((1 - q) / 0.6, 0, 1) * s;
-    const sin = Math.sin(this.yaw);
-    const cos = Math.cos(this.yaw);
-    const n = this.stack.length;
-    let k = 0;
-    // the top item is always among the drawn ones
-    for (let i = (n - 1) % step; i < n; i += step, k++) {
+    for (let i = 0; i < this.stack.length; i++) {
       const t = this.stack[i];
-      const y = this.shownY[i] * q;
-      this.localToWorld(y + ITEM_HEIGHT[t] / 2, tmp);
-      const hh = y * s;
+      this.localToWorld(this.shownY[i] + ITEM_HEIGHT[t] / 2, tmp);
+      const hh = this.shownY[i] * s;
       const tiltS = this.bendS * hh * 0.33;
       const tiltF = this.bendF * hh * 0.33;
-      const wig = Math.sin(k * 2.3) * 0.08 + Math.sin(time * 1.6 + k * 0.35) * 0.035 * Math.min(1, hh * 0.4);
+      const wig = Math.sin(i * 2.3) * 0.08 + Math.sin(time * 1.6 + i * 0.35) * 0.035 * Math.min(1, hh * 0.4);
       const pop = this.popT[i];
-      const sc = s * bulk * (1 + Math.sin(pop * Math.PI) * 0.35);
-      const off = k % 2 ? wide : -wide;
+      const sc = s * (1 + Math.sin(pop * Math.PI) * 0.35);
       // logs/planks lie across the back (perpendicular to facing)
-      items.push(t, tmp.x + sin * off, tmp.y, tmp.z + cos * off, tiltF, this.yaw + wig + (t === 'stone' ? k : 0), -tiltS, sc);
+      items.push(t, tmp.x, tmp.y, tmp.z, tiltF, this.yaw + wig + (t === 'stone' ? i : 0), -tiltS, sc);
     }
   }
 }
