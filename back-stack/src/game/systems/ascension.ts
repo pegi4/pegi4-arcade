@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { CARRY_TYPES, ITEM_VALUE, itemName, type CarryType } from '../config';
 import { offeringRing } from '../fx/offering';
-import { OFFER, OFFER_BY, TRIAL, TRY, clock, elderMercy, freshAscend, offerNeed, trialWave, type AscendMeta, type OfferDef } from '../trials';
+import { OFFER, OFFER_BY, TRIAL, TRY, clock, elderMercy, freshAscend, offerNeed, trialGold, trialWave, type AscendMeta, type OfferDef } from '../trials';
 import { clamp, fmt } from '../util';
 import { BUILDINGS, UNLOCK_BY_ID, ZONE_BY_ID, inRect } from '../world/layout';
 import { FACTORIES } from './factories';
@@ -87,11 +87,24 @@ export class Ascension {
   constructor(private g: Game) {
     const m = g.save.meta;
     this.fresh = m.ascend.season !== m.seasons;
-    if (this.fresh) m.ascend = freshAscend(m.seasons, m.stars, g.season.lasting);
+    if (this.fresh) m.ascend = freshAscend(m.seasons, m.stars);
     for (const d of OFFER) this.need[d.t] = offerNeed(d.t, this.m.rank);
     this.gild = this.frac();
-    this.wasReady = this.ready;
     this.to = () => this.dest.set(AT.x, 2.4, AT.z);
+  }
+
+  /** New trials: the gold follows the prices the season starts with (known once everything is loaded). */
+  settle(): void {
+    if (this.fresh) this.m.gold = trialGold(this.m.rank, this.startPrice(), this.g.season.points);
+    this.wasReady = this.ready;
+  }
+
+  /** Everything permanent on prices, as an average over all goods. */
+  private startPrice(): number {
+    const g = this.g;
+    let n = 0;
+    for (const d of OFFER) n += g.relics.goods(d.t) * g.renown.price(d.t);
+    return (g.season.lasting * g.spire.price * g.relics.priceMul * n) / OFFER.length;
   }
 
   private get m(): AscendMeta {
@@ -170,7 +183,7 @@ export class Ascension {
     return this.open && this.goldHave() >= this.m.gold && this.g.save.wave >= trialWave(this.m.rank) && this.offered;
   }
 
-  /** HP factor of the Elder after lost tries. */
+  /** HP factor of the Elder after lost tries (lowest tier only, see Season). */
   get mercy(): number {
     return elderMercy(this.m.losses);
   }
@@ -234,13 +247,19 @@ export class Ascension {
     return this.missing(t) + (p ? Math.max(0, this.missing(p) - this.g.player.carrier.countOf(p)) : 0);
   }
 
+  /** How many of these on the back are for something else: regions, buildings, towers, walls and the Spire. */
+  private held(t: CarryType): number {
+    const g = this.g;
+    return g.buildNeeds(t) + (g.spire.founded && g.zoneOpen('south') ? g.spire.missing(t) : 0);
+  }
+
   /** Something on a full back that can go so that this good fits (null: nothing, or this isn't asked for). */
   private spare(t: CarryType): CarryType | null {
     const g = this.g;
     const c = g.player.carrier;
     if (!this.open) return null;
     const asked = this.useful(t) > c.countOf(t);
-    // a region or building opens more than the offering does: its goods come before cheaper ones
+    // a region or building opens more than the offering does: its goods come before what is offered
     const build = !asked || RICH.has(t) ? g.buildNeeds(t, true) > c.countOf(t) : false;
     if (!build && !asked) return null;
     let best: CarryType | null = null;
@@ -249,9 +268,8 @@ export class Ascension {
     for (const u of CARRY_TYPES) {
       if (u === t) continue;
       const n = c.countOf(u);
-      if (n === 0 || (!build && n <= this.useful(u))) continue;
       const v = ITEM_VALUE[u];
-      if (v >= bv || n <= g.buildNeeds(u, true)) continue;
+      if (n === 0 || v >= bv || n <= this.held(u) + (build ? 0 : this.useful(u))) continue;
       bv = v;
       best = u;
     }
@@ -479,7 +497,7 @@ export class Ascension {
       grandOffering: v.goods >= OFFER.length ? 'complete' : { goodsComplete: `${v.goods}/${OFFER.length}`, stillNeeds: left, lockedGoods: v.rows.filter((r) => r.locked && r.have < r.need).map((r) => `${r.name}: ${r.locked}`) },
       elder: v.blocked ?? 'can be challenged now',
       lostTries: v.losses,
-      elderHpPercent: v.hp,
+      elderHpPercentAtLowestTier: v.hp,
     };
   }
 
@@ -488,7 +506,7 @@ export class Ascension {
     if (!this.open) return null;
     const v = this.view();
     if (!v.blocked) return { icon: '🌋', text: `All trials are done: challenge the Elder Dragon at the star pad. Slaying it starts the New Season with +${fmt(this.g.season.gain())} stars and more.` };
-    if (v.cool > 0 && v.ready) return { icon: '🌋', text: `The Elder rests for ${clock(v.cool)}: upgrade Chop Power, load the towers and charge FRENZY. Its HP is down to ${v.hp}%.` };
+    if (v.cool > 0 && v.ready) return { icon: '🌋', text: `The Elder rests for ${clock(v.cool)}: upgrade Chop Power, load the towers and charge FRENZY. ${this.g.season.maxTier > this.g.season.minTier ? `At tier ${this.g.season.minTier} its` : 'Its'} HP is down to ${v.hp}%.` };
     const worst = v.rows.filter((r) => r.have < r.need).sort((a, b) => a.have / a.need - b.have / b.need);
     if (worst.length) return { icon: '🏺', text: `Grand Offering ${v.goods}/${OFFER.length}: still ${worst.slice(0, 3).map((r) => `${fmt(r.need - r.have)} ${r.name.toLowerCase()}`).join(', ')}${worst.length > 3 ? ' and more' : ''}. ${worst[0].locked || worst[0].from}.` };
     if (!v.wave.done) return { icon: '⚔️', text: `Trial: reach wave ${v.wave.need} (now ${v.wave.have}). Tap the wave pill to CALL waves early.` };

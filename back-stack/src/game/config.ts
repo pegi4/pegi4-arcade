@@ -259,7 +259,7 @@ function baseUpgradeCost(id: UpgradeId, level: number): number {
     case 'bankers':
       return curve(1500, 2.5, level, 4);
     case 'guards':
-      return curve(900, 1.8, level, 6);
+      return curve(900, 2.6, level, 6);
     case 'gardeners':
       return curve(2500, 1.9, level, 4);
     case 'porters':

@@ -405,6 +405,15 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {/* before every dialog, so none is covered by it */}
       {s.siege && !splash && <SiegeBar s={s.siege} />}
+      {s.dragon && (
+        <div className={`dragon-bar ${s.dragon.elder ? 'elder' : ''}`}>
+          <span>{s.dragon.elder ? `🌋 ELDER${s.dragon.tier ? ` ${s.dragon.tier}` : ' DRAGON'} · ${s.dragon.secs ?? ''}s` : '🐉 DRAGON'}
+            {!!s.dragon.roar && <b className="roar"> HIT x{s.dragon.roar}!</b>}</span>
+          <div className="dragon-track">
+            <div className="dragon-fill" style={{ transform: `scaleX(${Math.max(0, s.dragon.hp / s.dragon.max)})` }} />
+          </div>
+        </div>
+      )}
       {s.offering && !splash ? <OfferingCard o={s.offering} /> : s.spire && !splash && <SpireCard s={s.spire} />}
       {!splash && (
         <div className="side-btns">
@@ -506,15 +515,6 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
       {carryList && !splash && !menu && <CarryList c={carryList} game={game} />}
       {reveal && !splash && !menu && <ChestReveal key={reveal.seq} r={reveal} game={game} />}
 
-      {s.dragon && (
-        <div className={`dragon-bar ${s.dragon.elder ? 'elder' : ''}`}>
-          <span>{s.dragon.elder ? `🌋 ELDER${s.dragon.tier ? ` ${s.dragon.tier}` : ' DRAGON'} · ${s.dragon.secs ?? ''}s` : '🐉 DRAGON'}
-            {!!s.dragon.roar && <b className="roar"> HIT x{s.dragon.roar}!</b>}</span>
-          <div className="dragon-track">
-            <div className="dragon-fill" style={{ transform: `scaleX(${Math.max(0, s.dragon.hp / s.dragon.max)})` }} />
-          </div>
-        </div>
-      )}
 
       {siegeEnd && !splash && !menu && <SiegeEnd e={siegeEnd} game={game} />}
 

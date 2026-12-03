@@ -152,6 +152,7 @@ export class GoldPile {
     this.crown = new THREE.Mesh(crownGeometry(), gold);
     this.crown.castShadow = true;
     this.group.add(this.heap, this.crown);
+    this.heap.visible = this.crown.visible = false;
     const sphere = new THREE.Sphere(new THREE.Vector3(0, 1.8, 0), 4);
     const many = (geo: THREE.BufferGeometry, mat: THREE.Material, cap: number) => {
       const im = new THREE.InstancedMesh(geo, mat, cap);

@@ -90,11 +90,19 @@ function crewGeometry(style: HumanoidStyle): THREE.BufferGeometry {
   return merge(list);
 }
 
+interface UpdateRange {
+  start: number;
+  count: number;
+}
+
 class Batch {
   mesh: THREE.InstancedMesh;
   a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
   b = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2), 2);
   n = 0;
+  private rangeM: UpdateRange = { start: 0, count: 0 };
+  private rangeA: UpdateRange = { start: 0, count: 0 };
+  private rangeB: UpdateRange = { start: 0, count: 0 };
 
   constructor(scene: THREE.Scene, style: HumanoidStyle) {
     const geo = crewGeometry(style);
@@ -115,11 +123,17 @@ class Batch {
     this.mesh.count = n;
     this.mesh.visible = n > 0;
     if (!n) return;
-    for (const [at, size] of [[this.mesh.instanceMatrix, 16], [this.a, 4], [this.b, 2]] as const) {
-      at.clearUpdateRanges();
-      at.addUpdateRange(0, n * size);
-      at.needsUpdate = true;
-    }
+    this.upload(this.mesh.instanceMatrix, this.rangeM, n * 16);
+    this.upload(this.a, this.rangeA, n * 4);
+    this.upload(this.b, this.rangeB, n * 2);
+  }
+
+  /** Only what is used goes to the GPU (three forgets the range after every upload: the same object goes in again). */
+  private upload(at: THREE.InstancedBufferAttribute, range: UpdateRange, count: number): void {
+    range.count = count;
+    at.updateRanges.length = 0;
+    at.updateRanges.push(range);
+    at.needsUpdate = true;
   }
 }
 

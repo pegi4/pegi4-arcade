@@ -42,9 +42,10 @@ export const MAX_TRIAL = GROWTH.length - 1;
 
 export const TRIAL = {
   gold: 350_000,
-  goldStep: 0.2,
-  /** How much of a better price is asked back (prices x10: gold x10^this). */
-  goldPow: 0.85,
+  /** More throughput from the third season on: this much per rank after the first. */
+  goldStep: 0.9,
+  /** Every vow point of the season makes it this much smaller. */
+  goldVow: 1.1,
   wave: 10,
   waveStep: 1,
   /** Away gold counts up to this share of the gold trial. */
@@ -68,8 +69,13 @@ function neat(n: number): number {
   return Math.round(n / p) * p;
 }
 
-export function trialGold(rank: number, price: number): number {
-  return neat(TRIAL.gold * (1 + TRIAL.goldStep * rank) * Math.pow(Math.max(1, price), TRIAL.goldPow));
+/**
+ * `price`: everything permanent on sale prices. Measured: 20 to 30% of the gold a
+ * season makes by the time the other trials are done, with every vow on up to half.
+ */
+export function trialGold(rank: number, price: number, vows = 0): number {
+  const n = (TRIAL.gold * (1 + TRIAL.goldStep * Math.max(0, rank - 1)) * Math.max(1, price)) / Math.pow(TRIAL.goldVow, vows);
+  return neat(Math.min(1e15, Math.max(TRIAL.gold, n)));
 }
 
 export function trialWave(rank: number): number {
@@ -112,9 +118,9 @@ export function defaultAscend(): AscendMeta {
 }
 
 /** The trials of a new season. */
-export function freshAscend(seasons: number, stars: number, price: number): AscendMeta {
+export function freshAscend(seasons: number, stars: number): AscendMeta {
   const rank = trialRank(seasons, stars);
-  return { ...defaultAscend(), season: seasons, rank, gold: trialGold(rank, price) };
+  return { ...defaultAscend(), season: seasons, rank, gold: trialGold(rank, 1) };
 }
 
 export function cleanAscend(raw: unknown): AscendMeta {

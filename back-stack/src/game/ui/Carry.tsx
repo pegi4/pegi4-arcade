@@ -6,10 +6,30 @@ import { iconUrl } from '../fx/icons';
 import type { HudCarry, HudCarryList } from '../state';
 import { fmt } from '../util';
 
-/** Width of one entry: icon and gap, and every digit. Two rows of them while the bar is narrow. */
-const CELL = 21;
-const DIGIT = 8;
+/** One entry in px (see .carry): icon with its gap, a character, the gap between columns, the padding. */
+const SMALL = { icon: 18, char: 8, gap: 3, pad: 12 };
+const BIG = { icon: 29, char: 12, gap: 8, pad: 20 };
+/** Two rows of them while the bar is narrow. */
 const WIDE = 560;
+
+/** The most columns that fit; every column is as wide as its widest entry. */
+function columns(list: HudCarry[], rows: number, room: number, w: typeof SMALL): number {
+  const len = list.map((c) => fmt(c.n).length);
+  for (let cols = Math.ceil(list.length / rows); cols > 1; cols--) {
+    const slots = cols * rows;
+    const shown = list.length > slots ? slots - 1 : list.length;
+    let need = w.pad + w.gap * (cols - 1);
+    for (let c = 0; c < cols; c++) {
+      let widest = 0;
+      for (let i = c; i < shown; i += cols) widest = Math.max(widest, w.icon + w.char * len[i]);
+      // the +N
+      if (shown < list.length && shown % cols === c) widest = Math.max(widest, w.char * (1 + `${list.length - shown}`.length));
+      need += widest;
+    }
+    if (need <= room) return cols;
+  }
+  return 1;
+}
 
 /** Fills the room the gold chip leaves; what doesn't fit is the +N. */
 export const CarryChips = memo(function CarryChips({ list, full, onOpen }: { list: HudCarry[]; full: boolean; onOpen: () => void }) {
@@ -26,9 +46,7 @@ export const CarryChips = memo(function CarryChips({ list, full, onOpen }: { lis
   }, []);
   const wide = window.innerWidth > WIDE;
   const rows = wide ? 1 : Math.min(2, Math.max(1, list.length));
-  const digits = list.reduce((a, c) => Math.max(a, fmt(c.n).length), 1);
-  const cell = wide ? 37 + DIGIT * 1.5 * digits : CELL + DIGIT * digits;
-  const cols = Math.max(1, Math.floor((room - (wide ? 14 : 12)) / cell));
+  const cols = columns(list, rows, room, wide ? BIG : SMALL);
   const slots = cols * rows;
   const shown = list.length > slots ? Math.max(0, slots - 1) : list.length;
   const more = list.length - shown;

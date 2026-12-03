@@ -619,7 +619,7 @@ body,
   }
   100% {
     opacity: 0;
-    transform: translateY(-12px);
+    transform: translateY(-4px);
   }
 }
 .fps {
@@ -2403,6 +2403,25 @@ button.chest.ready .chest-ico {
   .siege-bar [aria-label$='lives'] {
     font-size: 10px;
     letter-spacing: -1px;
+  }
+  /* below that bar */
+  .toasts {
+    top: max(28%, calc(var(--safe-top) + 210px));
+  }
+}
+/* landscape phones: below hint and boss bar, one compact line each */
+@media (max-height: 480px) {
+  .toasts {
+    top: calc(var(--safe-top) + 168px);
+    gap: 2px;
+  }
+  .toast,
+  .toast + .toast {
+    padding: 3px 14px 1px;
+    border-width: 2px;
+    border-radius: 14px;
+    font-size: 14px;
+    box-shadow: 0 3px 0 #d9a520;
   }
 }
 

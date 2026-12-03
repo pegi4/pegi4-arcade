@@ -308,6 +308,8 @@ export class Game {
     this.trophies = new Trophies(this);
     this.carryHud = new CarryHud(this);
     this.online = new Online(this);
+    this.ascension.settle();
+    this.economy.gold.update(0, 0, this.save.coinPile, this);
     this.feel.applySettings();
     hud.set({ settings: this.save.meta.settings });
 

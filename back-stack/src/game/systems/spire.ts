@@ -473,6 +473,7 @@ export class Spire {
     const p = this.g.player.pos;
     if (!this.open || Math.hypot(p.x - PAD.x, p.z - PAD.z) > CARD) return null;
     if (this.hold) return this.hold;
+    if (this.g.finale) return null;
     const rows = this.rows();
     const n = this.m.stage + 1;
     let sig = `${n}`;

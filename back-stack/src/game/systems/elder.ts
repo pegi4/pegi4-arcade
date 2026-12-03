@@ -27,6 +27,11 @@ export class ElderTricks {
     this.roar = -1;
   }
 
+  /** Its HP grew by this factor: so does the towers' share. */
+  grow(k: number): void {
+    this.towerDealt *= k;
+  }
+
   /** Hits left to break the roar (0 = not roaring). */
   get left(): number {
     return this.roar >= 0 ? Math.max(1, ROAR.hits - this.hits) : 0;

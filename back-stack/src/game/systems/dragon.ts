@@ -8,6 +8,7 @@ import { BUILDINGS } from '../world/layout';
 import { DRAGON, ELDER } from '../config';
 import { elderLife } from '../vows';
 import { ElderTricks } from './elder';
+import { overLabels } from './pads';
 import type { Game } from '../Game';
 
 type DState = 'off' | 'arrive' | 'circle' | 'dive' | 'landed' | 'takeoff' | 'leave' | 'dying';
@@ -47,6 +48,7 @@ export class Dragon {
   elder = false;
   readonly tricks: ElderTricks;
   private onEnd: ((slain: boolean) => void) | null = null;
+  private grew = false;
   private burnT = 0;
   private baseCols: number[] = [];
   private mouth = new THREE.Vector3();
@@ -140,6 +142,7 @@ export class Dragon {
     ]) add(root, new THREE.CapsuleGeometry(0.18, 0.5, 4, 6), dark, x, -0.8, zz);
     this.group.scale.setScalar(1.25);
     this.group.visible = false;
+    overLabels(this.group);
     g.scene.add(this.group);
   }
 
@@ -199,9 +202,8 @@ export class Dragon {
     this.wave = Math.max(10, wave);
     this.biteT = 0;
     this.burnT = 0;
-    // ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers.
-    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * g.season.elderMul(tier));
-    this.hp = this.maxHp;
+    this.hp = this.maxHp = this.elderHp();
+    this.grew = false;
     this.state = 'arrive';
     this.t = 0;
     this.life = 0;
@@ -219,6 +221,27 @@ export class Dragon {
     g.toast(`🌋 The ELDER DRAGON${tier ? ` (tier ${tier})` : ''} attacks! Slay it to ascend!`);
     g.shake(0.9);
     this.show();
+  }
+
+  /** ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers. */
+  private elderHp(): number {
+    const g = this.g;
+    return Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * g.season.elderMul(this.tricks.tier));
+  }
+
+  /** Strength gained in the middle of the fight (upgrades, relics, forge) makes the Elder stronger too. */
+  private keepUp(): void {
+    if (!this.elder || this.state === 'dying' || this.state === 'leave') return;
+    const want = this.elderHp();
+    if (want <= this.maxHp) return;
+    const k = want / this.maxHp;
+    this.hp *= k;
+    this.maxHp = want;
+    this.tricks.grow(k);
+    this.show();
+    if (this.grew) return;
+    this.grew = true;
+    this.g.toast('🌋 The Elder Dragon grows with your strength!');
   }
 
   /** The bar at the top. */
@@ -320,6 +343,7 @@ export class Dragon {
   update(dt: number, time: number): void {
     if (!this.active) return;
     const g = this.g;
+    this.keepUp();
     this.t += dt;
     this.life += dt;
     this.flash = Math.max(0, this.flash - dt * 5);

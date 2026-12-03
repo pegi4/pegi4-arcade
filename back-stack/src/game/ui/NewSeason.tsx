@@ -97,7 +97,7 @@ function Elder({ p, game }: { p: HudPrestige; game: Game }) {
         <b>🐉 Defeat the Elder Dragon</b>
         {t.losses > 0 && (
           <span className="ns-hp">
-            {t.losses} {t.losses > 1 ? 'tries' : 'try'} lost: HP {t.hp}%
+            {t.losses} {t.losses > 1 ? 'tries' : 'try'} lost: {e.tier > e.min ? `tier ${e.min} has ` : ''}HP {t.hp}%
           </span>
         )}
       </div>
@@ -125,7 +125,7 @@ function Elder({ p, game }: { p: HudPrestige; game: Game }) {
         Victory: <b>+{fmt(e.bonus)}</b> <img src={iconUrl('star', 32)} alt="stars" /> (+{e.pct}%), {e.chests}
         {e.known && e.first && ', +1% damage for good'}
       </p>
-      <small>Defeat costs nothing: the season goes on, the Elder comes back 8% weaker after 5 minutes of play.</small>
+      <small>Defeat costs nothing: the season goes on and the Elder comes back after 5 minutes of play{e.tier > e.min ? ` (only tier ${e.min} gets weaker)` : ', 8% weaker'}.</small>
     </div>
   );
 }
@@ -151,7 +151,7 @@ function Vows({ n, game }: { n: NonNullable<HudPrestige['next']>; game: Game }) 
           </button>
         ))}
       </div>
-      <small className="ns-note">Locked in until that season ends; the trials stay the same. Ascending at wave 20 or later with more points than ever (best {n.best}) pays 1 Wooden chest per new point.</small>
+      <small className="ns-note">Locked in until that season ends; only the gold trial gets easier. Ascending at wave 20 or later with more points than ever (best {n.best}) pays 1 Wooden chest per new point.</small>
     </div>
   );
 }

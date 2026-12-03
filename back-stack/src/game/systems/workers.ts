@@ -238,6 +238,7 @@ export class Workers {
     let claimed = 0;
     for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === 'mason' && (o.state === 'toSaw' || o.state === 'load')) claimed += o.carrier.free;
     const keep = this.g.ascension;
+    const planks = Math.max(0, s.sawOut - keep.keep('plank', this.g.caps.sawOut));
     const spare = s.masonOut - claimed - keep.keep('brick', this.g.caps.masonOut);
     // gems are worth the long walk: fetch them first when a batch is waiting
     let gemClaimed = 0;
@@ -259,7 +260,7 @@ export class Workers {
     }
     if (best) w.src = best.id;
     else if (this.g.world.jeweler && gemSpare >= 4) w.src = 'jeweler';
-    else w.src = this.g.world.mason && spare >= 4 && (s.sawOut < 6 || spare >= s.sawOut / 3) ? 'mason' : 'saw';
+    else w.src = this.g.world.mason && spare >= 4 && (planks < 6 || spare >= planks / 3) ? 'mason' : 'saw';
     const fsrc = FACTORIES.find((f) => f.id === w.src);
     if (fsrc) this.go(w, fsrc.outPad.x, fsrc.outPad.z + 1.4);
     else if (w.src === 'jeweler') this.go(w, JEWEL_OUT_PILE.x - 0.3, JEWEL_OUT_PILE.z + 2.4);

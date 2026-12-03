@@ -88,6 +88,7 @@ export class Season {
   /** Why an upgrade can't be bought this season. */
   locked(id: UpgradeId): string | undefined {
     if ((id === 'towers' || id === 'suppliers') && this.on.noTowers) return 'No Towers vow';
+    if (id === 'guards' && this.on.noTowers && this.g.save.upgrades.guards >= VOW.guards) return `No Towers vow: ${VOW.guards} guards`;
     if (this.on.thin && HIRES.has(id) && this.g.save.workers.length >= VOW.hires) return `Thin Crew vow: ${VOW.hires} helpers`;
     return undefined;
   }
@@ -160,7 +161,12 @@ export class Season {
   elderMul(tier: number): number {
     const g = this.g;
     const strong = Math.pow(Math.max(1, g.relics.bane() * g.war.blade()), ELDER.strong) * elderHpMul(this.minTier);
-    return Math.max(elderHpMul(tier), strong) * g.ascension.mercy;
+    return Math.max(elderHpMul(tier), strong) * this.mercy(tier);
+  }
+
+  /** Lost tries only soften the lowest tier: they are there so that nobody gets stuck. */
+  private mercy(tier: number): number {
+    return tier <= this.minTier ? this.g.ascension.mercy : 1;
   }
 
   /** Bonus stars for slaying the Elder at a tier. */
@@ -249,8 +255,9 @@ export class Season {
       g.combat.dismissKings();
       s.waveTimer = Math.max(s.waveTimer, 30);
       g.persist();
-      const hp = Math.round(g.ascension.mercy * 100);
-      g.addTimer(1.5, () => g.toast(`🌋 Nothing is lost: try again in ${Math.round(TRY.cool / 60)} minutes. Its HP drops to ${hp}%`));
+      const mercy = this.mercy(tier);
+      const note = mercy < 1 ? `. Its HP drops to ${Math.round(mercy * 100)}%` : `, or pick tier ${this.minTier}: it gets weaker`;
+      g.addTimer(1.5, () => g.toast(`🌋 Nothing is lost: try again in ${Math.round(TRY.cool / 60)} minutes${note}`));
       return;
     }
     const bonus = this.bonus(tier);

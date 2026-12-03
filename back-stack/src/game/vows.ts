@@ -11,10 +11,10 @@ export interface VowDef {
   points: number;
 }
 
-export const VOW = { interval: 0.5, regrow: 1.4, back: 0.6, hires: 6, price: 0.7, perPoint: 0.08, minWave: 20 };
+export const VOW = { interval: 0.5, regrow: 1.4, back: 0.6, hires: 6, guards: 2, price: 0.7, perPoint: 0.08, minWave: 20 };
 
 export const VOWS: readonly VowDef[] = [
-  { id: 'noTowers', icon: '🏹', label: 'No Towers', desc: 'Towers can’t be built', points: 3 },
+  { id: 'noTowers', icon: '🏹', label: 'No Towers', desc: 'No towers, 2 guards at most', points: 3 },
   { id: 'swift', icon: '🐎', label: 'Swift Raids', desc: 'A wave every 75 s', points: 2 },
   { id: 'scarce', icon: '🍂', label: 'Scarce Roots', desc: 'Regrowth takes x1.4', points: 3 },
   { id: 'heavy', icon: '🪨', label: 'Heavy Back', desc: 'Back capacity x0.6', points: 3 },

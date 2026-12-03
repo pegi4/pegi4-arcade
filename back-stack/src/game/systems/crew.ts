@@ -636,7 +636,7 @@ export class Crew {
         w.swingHit = true;
         if (d < reach + 0.5) {
           w.errand = 0;
-          g.combat.damage(e, (G.base + G.perWave * Math.min(G.waves, g.save.wave + 1)) * g.crewPower * g.war.towers(), w.pos.x, w.pos.z, false);
+          g.combat.damage(e, (G.base + G.perWave * Math.min(G.waves, g.save.wave + 1)) * Math.sqrt(g.crewPower), w.pos.x, w.pos.z, false);
         }
       }
       if (w.swingT >= 1) {
