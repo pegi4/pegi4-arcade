@@ -375,7 +375,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         )}
         {s.region && !splash && <RegionLine r={s.region} />}
       </div>
-      {!splash && <WallsPanel walls={s.walls} wave={s.waveActive} heart={s.heart} />}
+      {!splash && !s.overrun && <WallsPanel walls={s.walls} wave={s.waveActive} heart={s.heart} />}
       {s.hint && !splash && <div className={`hint ${s.region ? 'low' : ''}`}>{s.hint}</div>}
       {s.frenzyT > 0 ? (
         <>

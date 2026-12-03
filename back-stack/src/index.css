@@ -3978,3 +3978,13 @@ button.of-good {
     transform: scale(1.5);
   }
 }
+@media (max-height: 480px) {
+  .ko {
+    top: 74%;
+    flex-direction: row;
+    gap: 12px;
+  }
+  .ko b {
+    font-size: 40px;
+  }
+}
