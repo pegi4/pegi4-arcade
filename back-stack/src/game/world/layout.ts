@@ -139,7 +139,9 @@ export const BUILDINGS = {
   masonIn: { x: 26.4, z: -4.7 },
   masonOut: { x: 32.6, z: -4.7 },
   statue: { x: 0, z: 25.4 },
-  prestige: { x: 0, z: 19.4 },
+  /** Golden Statue: the Grand Offering, and the New Season pad beside it. */
+  offering: { x: 0, z: 21.2 },
+  prestige: { x: 1.4, z: 18.7 },
   /** Jeweler deep in the Crystal Caverns: crystals in on the left, gems out on the right. */
   jeweler: { x: 36, z: -35 },
   jewelerIn: { x: 32.5, z: -31 },
@@ -178,7 +180,7 @@ export const MASON_COLLIDERS: Array<[number, number, number]> = [
   [BUILDINGS.mason.x - 1.3, BUILDINGS.mason.z, 1.6],
   [BUILDINGS.mason.x + 1.3, BUILDINGS.mason.z, 1.6],
 ];
-export const STATUE_COLLIDERS: Array<[number, number, number]> = [[BUILDINGS.statue.x, BUILDINGS.statue.z, 1.7]];
+export const STATUE_COLLIDERS: Array<[number, number, number]> = [[BUILDINGS.statue.x, BUILDINGS.statue.z, 2.55]];
 export const JEWELER_COLLIDERS: Array<[number, number, number]> = [
   [BUILDINGS.jeweler.x, BUILDINGS.jeweler.z, 2],
   [BUILDINGS.jeweler.x - 1.4, BUILDINGS.jeweler.z, 1.5],
@@ -292,7 +294,7 @@ export function buildGround(): Array<[number, number, number]> {
 export const PAD_SPOTS: ReadonlyArray<{ x: number; z: number }> = (() => {
   const B = BUILDINGS;
   return [
-    B.sawmillIn, B.sawmillOut, B.marketIn, B.coins, B.upgradePad, B.masonIn, B.masonOut, B.prestige, B.jewelerIn, B.jewelerOut, B.smelterIn, B.smelterOut,
+    B.sawmillIn, B.sawmillOut, B.marketIn, B.coins, B.upgradePad, B.masonIn, B.masonOut, B.offering, B.prestige, B.jewelerIn, B.jewelerOut, B.smelterIn, B.smelterOut,
     B.runeforgeIn, B.runeforgeOut, B.wheel, B.starShop, B.relics, B.horn, B.spirePad,
     ...UNLOCKS,
     ...UNLOCKS.filter((u) => u.kind === 'tower').map((u) => ammoPad(u.towerSlot!, u.x, u.z)),

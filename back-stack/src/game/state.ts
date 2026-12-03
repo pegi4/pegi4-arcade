@@ -11,11 +11,13 @@ import { type RegionNums, cleanAncientT, cleanRenown, cleanRenownPaid } from './
 import type { HudRegion } from './systems/renown';
 import { MEMORY, NORTH, STAR_K, type AtlasOwned, cleanAtlas } from './atlas';
 import { MAX_TIER, MAX_VOW, VOWS, VOW_IDS, type VowId } from './vows';
+import { type AscendMeta, cleanAscend, defaultAscend } from './trials';
 import { type OrdersMeta, cleanOrders, defaultOrders } from './orders';
 import type { HudGoal } from './systems/orders';
 import type { HudTrophies } from './systems/trophies';
 import type { AtlasView } from './systems/atlas';
 import type { HudPrestige } from './systems/season';
+import type { HudOffering } from './systems/ascension';
 import { type CampKind, cleanResting } from './crew';
 import { clampNum, isObj, numList, numMap, oneOf, strList } from './sanitize';
 
@@ -26,6 +28,8 @@ export const STAT_KEYS = [
   'sold', 'soldRunes', 'soldBars', 'soldPearls', 'soldFish', 'elites', 'waves', 'calls', 'sieges', 'ancients', 'chests', 'spireItems', 'offlineEarned',
   // Orders: nodes the player felled, waves nobody escaped from
   'nodes', 'clean',
+  // Ascension: goods offered, Grand Offerings completed
+  'offered', 'offerings',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -115,7 +119,7 @@ export interface Meta {
   achievements: Record<string, number>;
   /** Elder Dragons slain at season's end. */
   elders: number;
-  /** New Season finale: 0 none, 1 running, 2 decided (finaleBonus stars). A reload finishes it. */
+  /** Elder Dragon fight: 0 none, 1 running (a reload loses it), 2 won (finaleBonus stars; a reload ends the season). */
   finaleState: number;
   finaleBonus: number;
   /** Stat totals of every finished season (see lifetime()). */
@@ -163,6 +167,8 @@ export interface Meta {
   orders: OrdersMeta;
   /** Helpers sent to rest (Crew tab). */
   resting: CampKind[];
+  /** Ascension Trials of this season. */
+  ascend: AscendMeta;
 }
 
 export function reducedMotion(): boolean {
@@ -183,7 +189,7 @@ export function defaultPerks(): Record<PerkId, number> {
 }
 
 export function defaultMeta(): Meta {
-  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders(), resting: [] };
+  return { stars: 0, starsSpent: 0, seasons: 0, lifetimeEarned: 0, bestWave: 0, wheelAt: 0, wheelPending: -1, perks: defaultPerks(), achievements: {}, elders: 0, finaleState: 0, finaleBonus: 0, life: {}, settings: defaultSettings(), records: {}, line: '', gifted: 0, chests: CHESTS.map(() => 0), dust: 0, relics: {}, worn: [], pityEpic: 0, pityLeg: 0, treasureN: 0, siege: defaultSiege(), renown: {}, renownPaid: {}, ancientT: {}, spire: defaultSpire(), atlas: {}, northStar: 0, starK: STAR_K, bestMastery: 0, respecSeason: 0, elderTier: 0, finaleTier: 0, vowBest: 0, orders: defaultOrders(), resting: [], ascend: defaultAscend() };
 }
 
 export function defaultUpgrades(): Record<UpgradeId, number> {
@@ -275,6 +281,7 @@ const META_OBJ: { [K in NestedMetaKey]: (raw: unknown) => Meta[K] } = {
   atlas: cleanAtlas,
   orders: cleanOrders,
   resting: cleanResting,
+  ascend: cleanAscend,
 };
 
 function cleanMeta(raw: unknown): Meta {
@@ -564,6 +571,8 @@ export interface HudState {
   region: HudRegion | null;
   /** The Great Spire's running stage, while you stand near it. */
   spire: HudSpire | null;
+  /** The Grand Offering, while you stand by it. */
+  offering: HudOffering | null;
   /** Siege in progress. */
   siege: HudSiege | null;
   /** How the last siege ended (its reward is already in the save). */
@@ -666,6 +675,7 @@ export class HudStore {
     rush: 0,
     region: null,
     spire: null,
+    offering: null,
     siege: null,
     siegeEnd: null,
     online: null,

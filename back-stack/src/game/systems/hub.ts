@@ -146,6 +146,8 @@ function recordsView(g: Game): KingdomViews['records'] {
     row('👑', 'Best Mastery', s.meta.bestMastery),
     row('🗼', 'Great Spire stages', Math.max(0, s.meta.spire.stage)),
     row('🧱', 'Goods built into the Spire', lifetime(s, 'spireItems')),
+    row('🏺', 'Goods offered', lifetime(s, 'offered')),
+    row('🏺', 'Grand Offerings completed', lifetime(s, 'offerings')),
     row('🗝️', 'Chests opened', lifetime(s, 'chests')),
     row('💥', 'Critical hits', lifetime(s, 'crits')),
   ].filter((r) => r.value !== '0');

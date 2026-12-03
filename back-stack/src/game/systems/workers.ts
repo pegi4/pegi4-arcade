@@ -237,11 +237,12 @@ export class Workers {
     // only send another carrier to the bricks if those already heading there can't take them all
     let claimed = 0;
     for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === 'mason' && (o.state === 'toSaw' || o.state === 'load')) claimed += o.carrier.free;
-    const spare = s.masonOut - claimed;
+    const keep = this.g.ascension;
+    const spare = s.masonOut - claimed - keep.keep('brick', this.g.caps.masonOut);
     // gems are worth the long walk: fetch them first when a batch is waiting
     let gemClaimed = 0;
     for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === 'jeweler' && (o.state === 'toSaw' || o.state === 'load')) gemClaimed += o.carrier.free;
-    const gemSpare = s.jewelOut - gemClaimed;
+    const gemSpare = s.jewelOut - gemClaimed - keep.keep('gem', this.g.caps.jewelOut);
     // runes and gold bars beat everything: fetch a waiting batch first
     let best: FactoryDef | null = null;
     let bestVal = 0;
@@ -249,7 +250,7 @@ export class Workers {
       if (!this.g.factories.built.has(f.id)) continue;
       let cl = 0;
       for (const o of this.list) if (o !== w && o.kind === 'carrier' && o.src === f.id && (o.state === 'toSaw' || o.state === 'load')) cl += o.carrier.free;
-      const spareF = this.g.factories.slot(f.id).out - cl;
+      const spareF = this.g.factories.slot(f.id).out - cl - keep.keep(f.output, this.g.factories.caps(f).out);
       const val = spareF >= 3 ? spareF * (f.output === 'rune' ? 400 : 150) : 0;
       if (val > bestVal) {
         bestVal = val;
@@ -447,7 +448,8 @@ export class Workers {
           w.stuckT += dt;
           if (w.timer > 0) break;
           w.timer = 0.15;
-          const avail = fromFac ? g.factories.slot(fromFac.id).out : fromJewel ? s.jewelOut : fromMason ? s.masonOut : s.sawOut;
+          // what the Grand Offering still asks for stays there for the player
+          const avail = fromFac ? g.factories.slot(fromFac.id).out - g.ascension.keep(fromFac.output, g.factories.caps(fromFac).out) : fromJewel ? s.jewelOut - g.ascension.keep('gem', g.caps.jewelOut) : fromMason ? s.masonOut - g.ascension.keep('brick', g.caps.masonOut) : s.sawOut - g.ascension.keep('plank', g.caps.sawOut);
           if (w.carrier.free > 0 && avail > 0) {
             if (fromFac) g.factories.take(fromFac.id, w.carrier);
             else if (fromJewel) g.takeGemFromJeweler(w.carrier);

@@ -7,7 +7,7 @@ import { OnlineWindows } from '../../online/ui/OnlineWindows';
 import { CarryChips, CarryList } from './Carry';
 import { Kingdom } from './Kingdom';
 import { LuckyWheel } from './LuckyWheel';
-import { NewSeason } from './NewSeason';
+import { NewSeason, OfferingCard } from './NewSeason';
 import { GoalCard } from './Orders';
 import { RegionLine } from './Regions';
 import { ChestReveal } from './Relics';
@@ -405,7 +405,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {/* before every dialog, so none is covered by it */}
       {s.siege && !splash && <SiegeBar s={s.siege} />}
-      {s.spire && !splash && <SpireCard s={s.spire} />}
+      {s.offering && !splash ? <OfferingCard o={s.offering} /> : s.spire && !splash && <SpireCard s={s.spire} />}
       {!splash && (
         <div className="side-btns">
           <button className="icon-btn" data-ui onClick={() => game.trophies.show(true)} aria-label="Achievements">
@@ -439,6 +439,17 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
               <p className="modal-stats">
                 {s.vows.icons} {s.vows.labels}: stars x{s.vows.mul.toFixed(2)}
               </p>
+            )}
+            {(s.season > 1 || game.ascension.open) && (
+              <button
+                className="btn trials-btn"
+                onClick={() => {
+                  setMenu(false);
+                  game.showTrials();
+                }}
+              >
+                🌋 Ascension Trials
+              </button>
             )}
             <button
               className="btn"

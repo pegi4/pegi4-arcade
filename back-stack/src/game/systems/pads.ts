@@ -5,7 +5,7 @@ import { padRingGeometry } from '../world/meshes';
 import { clamp, damp, easeOutBack } from '../util';
 import { CAMERA_YAW } from '../config';
 
-export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'relics' | 'horn' | 'facIn' | 'facOut' | 'spire';
+export type PadKind = 'sawIn' | 'sawOut' | 'market' | 'coins' | 'upgrade' | 'unlock' | 'ammo' | 'masonIn' | 'masonOut' | 'jewelIn' | 'jewelOut' | 'prestige' | 'repair' | 'wheel' | 'starShop' | 'relics' | 'horn' | 'facIn' | 'facOut' | 'spire' | 'offering';
 
 /** Draw order of the x-ray labels; people are drawn later, so they cover them. */
 const GHOST_ORDER = 3;

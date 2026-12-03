@@ -815,7 +815,9 @@ export class Combat {
     const pl = g.player;
 
     // --- wave timer (a siege keeps waveActive set, so it stands still)
-    if (!this.waveActive) {
+    if (g.finale && !this.waveActive) {
+      // the Elder comes alone: the next wave waits
+    } else if (!this.waveActive) {
       s.waveTimer -= dt;
       if (s.waveTimer <= 10 && !this.warned) {
         this.warned = true;

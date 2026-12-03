@@ -70,6 +70,7 @@ import { Relics } from './systems/relics';
 import { Renown } from './systems/renown';
 import { Spire } from './systems/spire';
 import { Atlas } from './systems/atlas';
+import { Ascension } from './systems/ascension';
 import { Season } from './systems/season';
 import { War } from './systems/war';
 import { Siege } from './systems/siege';
@@ -157,6 +158,7 @@ export class Game {
   spire: Spire;
   atlas: Atlas;
   season: Season;
+  ascension: Ascension;
   war: War;
   siege: Siege;
   orders: Orders;
@@ -211,6 +213,8 @@ export class Game {
   caps: BuildingCaps = buildingCaps(defaultUpgrades());
   /** Player stepped off the New Season pad since dismissing the dialog. */
   private prestigeDismissed = false;
+  /** The statue was just built: its offering pad waits until the player has stepped off. */
+  private offeringWait = false;
   private shopDismissed = false;
   private wheelDismissed = false;
   /** Starts true: a save made on the pad doesn't open the window by itself. */
@@ -283,6 +287,7 @@ export class Game {
     this.atlas = new Atlas(this);
     this.season = new Season(this);
     this.season.remember();
+    this.ascension = new Ascension(this);
     this.player = new Player(this.scene);
     this.economy = new Economy(this);
     this.workers = new Workers(this);
@@ -408,10 +413,11 @@ export class Game {
     // late-game pads, shown once their building exists
     add(new Pad('masonIn', 'masonIn', B.masonIn.x, B.masonIn.z, 2.2, 0xc0c8d0)).setLabel('Stonemason', [], 'stone');
     add(new Pad('masonOut', 'masonOut', B.masonOut.x, B.masonOut.z, 2.2, 0xff8a6a)).setLabel('Bricks', [], 'brick');
+    add(new Pad('offering', 'offering', B.offering.x, B.offering.z, 2.5, 0xffd23f, true)).setLabel('Grand Offering', [], 'statue');
     add(new Pad('prestige', 'prestige', B.prestige.x, B.prestige.z, 2.6, 0xffd23f)).setLabel('New Season', [], 'star');
     add(new Pad('jewelIn', 'jewelIn', B.jewelerIn.x, B.jewelerIn.z, 2.2, 0xb388ff)).setLabel('Jeweler', [], 'crystal');
     add(new Pad('jewelOut', 'jewelOut', B.jewelerOut.x, B.jewelerOut.z, 2.2, 0xff4fd8)).setLabel('Gems', [], 'gem');
-    for (const id of ['masonIn', 'masonOut', 'prestige', 'jewelIn', 'jewelOut']) this.padById.get(id)!.hide(false);
+    for (const id of ['masonIn', 'masonOut', 'offering', 'prestige', 'jewelIn', 'jewelOut']) this.padById.get(id)!.hide(false);
     for (const f of FACTORIES) {
       const pi = add(new Pad('facIn', `${f.id}:in`, f.inPad.x, f.inPad.z, 2.2, f.padColor));
       pi.setLabel(f.label, [], f.input as IconKind);
@@ -467,7 +473,12 @@ export class Game {
     this.player.setTractor(s.upgrades.tractor > 0);
     if (s.upgrades.truck > 0) this.player.setTruck(true);
     if (s.upgrades.pet > 0) this.spawnPet(false);
-    if (s.meta.finaleState === 1 || s.meta.finaleState === 2) this.pendingFinale = s.meta.finaleState === 2 ? s.meta.finaleBonus : 0;
+    // a won season ends now; one whose Elder was still raging was decided only in older versions
+    if (s.meta.finaleState === 2 || (s.meta.finaleState === 1 && this.ascension.fresh)) this.pendingFinale = s.meta.finaleState === 2 ? s.meta.finaleBonus : 0;
+    else if (s.meta.finaleState === 1) {
+      this.ascension.lost();
+      this.addTimer(1.5, () => this.toast('🌋 You left the fight: the Elder Dragon won this try'));
+    } else s.meta.finaleState = 0;
     this.hud.set({ achCount: this.trophies.count });
     // a spin that was still turning when the page closed: replay it and pay out
     if (s.meta.wheelPending >= 0) this.wheelPrize = s.meta.wheelPending;
@@ -514,7 +525,7 @@ export class Game {
     return ITEM_VALUE[t] * this.valueMul * this.relics.goods(t) * this.renown.price(t);
   }
   /** A pad that always exists. */
-  padOf(id: 'spire'): Pad {
+  padOf(id: 'spire' | 'offering' | 'prestige'): Pad {
     return this.padById.get(id)!;
   }
   get maxHp(): number {
@@ -564,7 +575,7 @@ export class Game {
   // ---------------------------------------------------------------------------
   // lifecycle
 
-  /** Finale interrupted by a reload: finish the season as soon as the game starts. */
+  /** The season was won before a reload: finish it as soon as the game starts. */
   private pendingFinale: number | null = null;
 
   start(): void {
@@ -744,10 +755,10 @@ export class Game {
     return this.season.gain();
   }
 
-  /** The Elder Dragon finale is raging (the season ends when it's over). */
+  /** The Elder Dragon is here (the season ends when it falls). */
   finale = false;
 
-  /** "Start New Season" (see systems/season.ts). */
+  /** "Challenge the Elder Dragon" (see systems/season.ts). */
   prestige(): void {
     this.season.begin();
     if (!this.finale) return;
@@ -770,6 +781,12 @@ export class Game {
       /* ignore */
     }
     this.reload();
+  }
+
+  /** Look at the trials from anywhere. */
+  showTrials(): void {
+    this.sfx.pop();
+    this.hud.set({ prestige: this.season.view(true) });
   }
 
   dismissPrestige(): void {
@@ -1050,6 +1067,7 @@ export class Game {
       if (near) this.react(2, 'golden', this.tmp.set(n.x, 0, n.z));
       this.particles.burst(n.x, 1.6, n.z, { count: 60, color: [0xffc93c, 0xffe27a, 0xffffff, 0xff9f1c], speed: 7, up: 10, size: 0.17, life: 1.4, gravity: 10 });
     }
+    if (byPlayer && !ancient) for (let i = 0; i < yields && this.ascension.open && this.player.carrier.free < yields; i++) if (!this.ascension.freeOne(type)) break;
     // reserve stack space right away so the chopper doesn't over-commit
     const k = carrier ? Math.min(yields, Math.max(0, carrier.free)) : 0;
     for (let i = 0; i < k; i++) this.reserve(type, carrier!);
@@ -1112,7 +1130,7 @@ export class Game {
           this.addTally('coins', v, 'gold');
           this.sfx.coin();
         }, 0.3, 1);
-      } else if (carrier.free > 0) {
+      } else if (carrier.free > 0 || (carrier === this.player.carrier && this.ascension.open && this.ascension.canRoom(p.type as CarryType) && this.ascension.freeOne(p.type as CarryType))) {
         p.claimed = true;
         this.sendToCarrier(p.type as CarryType, from, carrier, 0.32);
       }
@@ -1204,14 +1222,15 @@ export class Game {
     if (p.hp <= 0) {
       p.hp = 0;
       p.dead = 2.2;
-      // drop half of the stack (a siege takes nothing)
-      const drop = this.siege.active ? 0 : Math.ceil(p.carrier.count / 2);
+      // drop half of the stack (a siege and the Elder take nothing)
+      const drop = this.siege.active || this.finale ? 0 : Math.ceil(p.carrier.count / 2);
       for (let i = 0; i < drop; i++) {
         const t = p.carrier.take(CARRY_TYPES, this.tmp);
         if (t) this.pickups.spawn(t, this.tmp.x, this.tmp.y, this.tmp.z, 1, 3.5);
       }
       this.particles.burst(p.pos.x, 1, p.pos.z, { count: 30, color: [0xffffff, 0xe8483a, 0xffd166], speed: 5, up: 6, size: 0.15 });
-      if (!this.siege.active) this.toast('You were knocked out! Dropped some items.');
+      if (this.finale) this.toast('You were knocked out! Get back and hit it!');
+      else if (!this.siege.active) this.toast('You were knocked out! Dropped some items.');
       this.shake(0.5);
       this.siege.onKnockout();
     }
@@ -1314,9 +1333,13 @@ export class Game {
       this.world.addStatue(animate);
       for (const c of STATUE_COLLIDERS) this.addCollider(...c);
       this.padById.get('prestige')!.show(animate);
+      this.padById.get('offering')!.show(animate);
+      // what is on the back right now was not brought for it
+      this.offeringWait = animate;
+      this.ascension.relabel();
       // never pop the dialog on someone who was just paying for the statue
       this.prestigeDismissed = true;
-      if (animate) this.addTimer(1.2, () => this.toast('Stand on the star pad to start a New Season!'));
+      if (animate) this.addTimer(1.2, () => this.toast('🏺 Ascension Trials: the star pad shows what a New Season asks for'));
     }
     if (animate) {
       pad.hide(true);
@@ -1579,6 +1602,7 @@ export class Game {
     this.spire.update(dt);
     this.atlas.update(dt);
     this.world.update(dt, this.time);
+    this.ascension.update(dt);
 
     // pickups: player auto-collects nearby items & coins
     if (this.player.dead <= 0) {
@@ -1692,7 +1716,7 @@ export class Game {
       else {
         const stoneOk = this.wantsStone();
         // an Ancient is worth a swing even with a full back (the rest is paid in gold)
-        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden || !!n.ancient) : this.nodes.nearest(p.pos.x, p.pos.z, reach, isAncient);
+        const node = p.carrier.free > 0 ? this.nodes.nearest(p.pos.x, p.pos.z, reach, stoneOk ? undefined : (n) => n.kind !== 'rock' || n.golden || !!n.ancient) : this.nodes.nearest(p.pos.x, p.pos.z, reach, this.ascension.open ? this.roomFor : isAncient);
         this.swingTarget = node ? { node } : null;
       }
       if (this.swingTarget) {
@@ -1741,8 +1765,12 @@ export class Game {
 
   /** A stone is worth taking along. */
   wantsStone(): boolean {
-    return this.stoneNeeded() || this.player.carrier.countOf('stone') < 10;
+    const n = this.player.carrier.countOf('stone');
+    return this.stoneNeeded() || n < 10 || (this.ascension.open && this.ascension.missing('stone') > n);
   }
+
+  /** Worth a swing with a full back: an Ancient, or something the Grand Offering needs (spare goods make room). */
+  private roomFor = (n: ResNode): boolean => !!n.ancient || this.ascension.canRoom(nodeItem(n.kind));
 
   /** Damage factor of the player's hits on a dragon. */
   dragonHit(): number {
@@ -1779,7 +1807,7 @@ export class Game {
       if (!whirl) return;
     }
     const nodes = this.nodes.list
-      .filter((n) => n.state === 'alive' && (n.ancient || p.carrier.free > 0) && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
+      .filter((n) => n.state === 'alive' && (p.carrier.free > 0 || n.ancient || (this.ascension.open && this.roomFor(n))) && Math.hypot(n.x - p.pos.x, n.z - p.pos.z) - n.radius < reach + 0.15)
       .sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))
       .slice(0, whirl ? Infinity : cleave);
     this.atlas.strikeStart();
@@ -2034,7 +2062,8 @@ export class Game {
         continue;
       }
       if (pad.kind === 'prestige') {
-        onPrestige = pad.stay > 0.35;
+        // the offering pad is next to it: only a deliberate stop opens it
+        onPrestige = this.prestigeDismissed || (pad.stay > 0.45 && p.speed01 < 0.25);
         continue;
       }
       if (pad.kind === 'starShop') {
@@ -2055,9 +2084,10 @@ export class Game {
         continue;
       }
       // so does the Spire: running past it never spends a rune
-      if (pad.kind === 'spire' && p.speed01 > 0.4) pad.stay = 0;
+      if ((pad.kind === 'spire' || pad.kind === 'offering') && p.speed01 > 0.4) pad.stay = 0;
+      if (pad.kind === 'offering' && this.offeringWait) continue;
       // repair pads need a deliberate stop, so just walking through a gate doesn't spend items
-      if (pad.stay < (pad.kind === 'repair' ? 0.5 : pad.kind === 'spire' ? 0.3 : 0.18)) continue;
+      if (pad.stay < (pad.kind === 'repair' ? 0.5 : pad.kind === 'spire' || pad.kind === 'offering' ? 0.3 : 0.18)) continue;
       pad.acc += dt;
       const interval = Math.max(0.03, 0.11 - pad.stay * 0.025);
       const most = pad.kind === 'spire' ? this.spire.ticks : 4;
@@ -2081,6 +2111,7 @@ export class Game {
       this.labelT = 0.15;
       this.refreshPadLabels();
     }
+    if (!this.padById.get('offering')!.occupied) this.offeringWait = false;
     if (!onPrestige) this.prestigeDismissed = false;
     const offer = onPrestige && !this.prestigeDismissed && !this.finale && !this.siege.active;
     if (offer && !this.hud.state.prestige) {
@@ -2374,7 +2405,7 @@ export class Game {
       pad.progress = w.hp / wallMax;
       pad.setLabel(w.down ? 'Rebuild' : 'Repair', [{ icon: 'wall', text: `${Math.ceil(w.hp)}/${wallMax}`, done: w.hp >= wallMax }], undefined, ['plank', 'log', 'brick']);
     }
-    if (this.world.statue) this.padById.get('prestige')!.setLabel('New Season', [{ icon: 'star', text: `+${this.prestigeGain()}` }]);
+    this.ascension.relabel();
     for (const [slot, pad] of this.ammoPads) {
       const st = s.towers[slot];
       if (!st) continue;
@@ -2400,7 +2431,7 @@ export class Game {
         return true;
       }
       case 'sawOut': {
-        if (c.free <= 0 || s.sawOut <= 0) return false;
+        if (s.sawOut <= 0 || !this.ascension.makeRoom('plank')) return false;
         this.takePlankFromSaw(c);
         return true;
       }
@@ -2431,7 +2462,7 @@ export class Game {
         return true;
       }
       case 'masonOut': {
-        if (c.free <= 0 || s.masonOut <= 0) return false;
+        if (s.masonOut <= 0 || !this.ascension.makeRoom('brick')) return false;
         this.takeBrickFromMason(c);
         return true;
       }
@@ -2443,8 +2474,11 @@ export class Game {
         this.factories.deposit(id, from.clone());
         return true;
       }
-      case 'facOut':
-        return this.factories.take(pad.id.split(':')[0] as FactoryId, c);
+      case 'facOut': {
+        const id = pad.id.split(':')[0] as FactoryId;
+        if (this.factories.slot(id).out <= 0 || !this.ascension.makeRoom(FACTORY_BY_ID[id].output)) return false;
+        return this.factories.take(id, c);
+      }
       case 'jewelIn': {
         if (s.jewelIn + this.jewelInIncoming >= this.caps.jewelIn) return false;
         const t = c.take(['crystal'], from);
@@ -2453,28 +2487,21 @@ export class Game {
         return true;
       }
       case 'jewelOut': {
-        if (c.free <= 0 || s.jewelOut <= 0) return false;
+        if (s.jewelOut <= 0 || !this.ascension.makeRoom('gem')) return false;
         this.takeGemFromJeweler(c);
         return true;
       }
       case 'spire':
         return this.spire.transfer();
+      case 'offering':
+        return this.ascension.transfer();
       case 'market': {
         if (s.marketStock.length + this.marketIncoming >= this.caps.market) {
           // stock is full: a trader buys the rest on the spot at 70% (Merchant's Seal, Haggler: more)
           const seal = this.atlas.trader(this.relics.traderPays());
           const t = c.take(['meat', 'stone', 'log', 'fish', 'plank', 'crystal', 'ore', 'brick', 'obsidian', 'gem', 'pearl', 'goldbar', 'rune'], from);
           if (!t) return false;
-          const v = this.priceOf(t) * seal;
-          this.pend.gold += v;
-          const dest = new THREE.Vector3(BUILDINGS.market.x, 1.3, BUILDINGS.market.z + 0.6);
-          this.flyers.launch(t, from.clone(), () => dest, () => {
-            this.pend.gold -= v;
-            this.addGold(v, null);
-            this.addTally('quick', v, 'gold');
-            this.countSale(t);
-            this.sfx.coin();
-          }, 0.32, 1.3);
+          this.traderBuys(t, from, new THREE.Vector3(BUILDINGS.market.x, 1.3, BUILDINGS.market.z + 0.6));
           this.saleCombo(t, seal);
           if (!this.quickSellTold) {
             this.quickSellTold = true;
@@ -2547,6 +2574,20 @@ export class Game {
       }
     }
     return false;
+  }
+
+  /** A trader takes one item off the back (into the air beside the player when no place is given). */
+  traderBuys(t: CarryType, from: THREE.Vector3, to?: THREE.Vector3): void {
+    const v = this.priceOf(t) * this.atlas.trader(this.relics.traderPays());
+    this.pend.gold += v;
+    const dest = to ?? new THREE.Vector3(from.x + (Math.random() - 0.5) * 2, 5.5, from.z + (Math.random() - 0.5) * 2);
+    this.flyers.launch(t, from.clone(), () => dest, () => {
+      this.pend.gold -= v;
+      this.addGold(v, null);
+      this.addTally('quick', v, 'gold');
+      this.countSale(t);
+      this.sfx.coin();
+    }, 0.32, 1.3);
   }
 
   /** Items a tower still has room for (what is flying there counts as in). */
@@ -2661,6 +2702,7 @@ export class Game {
     const s = this.save;
     const c = this.player.carrier;
     if (!this.moved && s.stats.felled === 0) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'Drag anywhere to move' };
+    if (this.finale && this.dragon.active) return { x: this.dragon.pos.x, z: this.dragon.pos.z, hint: this.dragon.landed ? '🌋 It landed: HIT IT!' : '🌋 Dodge its fire, hit it when it lands' };
     const tg = this.combat.enemies.find((e) => e.kind === 'treasure' && e.state !== 'dying');
     if (tg) return { x: tg.pos.x, z: tg.pos.z, hint: '💰 Catch the Treasure Goblin!' };
     if (c.free > 0) {
@@ -2700,13 +2742,14 @@ export class Game {
     }
     const spire = this.spire.hint();
     if (spire) return spire;
+    const build = this.nextBuild();
+    const offer = this.ascension.hint(BUILD_ORDER.some((id) => !s.unlocks[id]?.done));
+    if (offer) return offer;
     const bricks = c.countOf('brick');
     const statueWantsBricks = s.unlocks.mason?.done && !s.unlocks.monument?.done && (this.unlockRemaining(UNLOCK_BY_ID.monument).brick ?? 0) > 0;
     if (!statueWantsBricks && (bricks >= 6 || (bricks > 0 && c.full))) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: `Sell bricks at the Market (${fmt(Math.round(this.priceOf('brick')))} gold each!)` };
     if (this.world.mason && s.masonOut >= 8 && c.free >= 4 && c.count === 0 && Math.hypot(this.player.pos.x - BUILDINGS.masonOut.x, this.player.pos.z - BUILDINGS.masonOut.z) < 16)
       return { x: BUILDINGS.masonOut.x, z: BUILDINGS.masonOut.z, hint: 'Pick up the fresh bricks' };
-    if (s.unlocks.monument?.done && !this.finale && !this.hud.state.prestige && s.stats.earned >= 8000 && Math.hypot(this.player.pos.x, this.player.pos.z) < 14 && c.count === 0)
-      return { x: BUILDINGS.prestige.x, z: BUILDINGS.prestige.z, hint: `Ready for a New Season: +${this.prestigeGain()} stars` };
     // late game: point at the next big build when hands are free (or carrying what it needs)
     // crystals on your back: the Jeweler (or its build pad) wants them
     if (c.countOf('crystal') > 0 && s.unlocks.jeweler?.done) return { x: BUILDINGS.jewelerIn.x, z: BUILDINGS.jewelerIn.z, hint: 'Bring crystals to the Jeweler' };
@@ -2726,7 +2769,6 @@ export class Game {
     }
     const loot = c.countOf('rune') + (this.buildWants('goldbar') ? 0 : c.countOf('goldbar'));
     if (loot > 0) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: '💰 Sell them at the market!' };
-    const build = this.nextBuild();
     if (build) return build;
     // nothing else to do here: the region's Ancient
     const ancient = this.renown.hint();
@@ -2751,6 +2793,13 @@ export class Game {
   buildWants(t: CarryType): boolean {
     for (const u of UNLOCKS) if (!this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done) && (this.unlockRemaining(u)[t] ?? 0) > 0) return true;
     return false;
+  }
+
+  /** How many of these all builds that can be worked on still need (`land`: regions and buildings only). */
+  buildNeeds(t: CarryType, land = false): number {
+    let n = 0;
+    for (const u of UNLOCKS) if (u.cost[t] && !(land && (u.kind === 'tower' || u.kind === 'wall')) && !this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done)) n += this.unlockRemaining(u)[t] ?? 0;
+    return n;
   }
 
   /** Late game: the build that wants what you carry, else (hands free) the next one. */
@@ -2845,6 +2894,7 @@ export class Game {
       region: this.renown.hud(),
       siege: this.siege.hud(),
       spire: this.spire.hud(),
+      offering: this.ascension.hud(),
     };
     this.record('stack', c.count);
     if (force || (this.hud.state.drawerOpen && this.hud.state.gold !== patch.gold)) {
@@ -2922,6 +2972,9 @@ export class Game {
     /** Own these Atlas nodes (a number: the first tiers of every branch). */
     atlas: (ids: AtlasId[] | number) => this.atlas.debugOwn(typeof ids === 'number' ? Atlas.upTo(ids) : ids),
     vows: (list: VowId[]) => this.season.debugVows(list),
+    /** Ascension: offer everything (or these goods); all trials but the Elder. */
+    offer: (share?: number, types?: CarryType[]) => this.ascension.debugOffer(share, types),
+    trials: () => this.ascension.debugReady(),
     /** Highest Elder tier slain. */
     elderTier: (n: number) => {
       this.save.meta.elders = Math.max(1, this.save.meta.elders);

@@ -110,7 +110,7 @@ select t.is('lower is kept', t.try($$select public.submit_scores('back-stack', '
 select t.is('equal is kept', t.try($$select public.submit_scores('back-stack', '{"best_wave":40}') #>> '{results,best_wave}'$$), 'kept');
 select t.is('higher is saved', t.try($$select public.submit_scores('back-stack', '{"best_wave":55}') #>> '{results,best_wave}'$$), 'saved');
 select t.is('an account may be further than a guest', t.try($$select public.submit_scores('back-stack', '{"spire_stage":45}') #>> '{results,spire_stage}'$$), 'saved');
-select t.is('more trophies than there are', t.try($$select public.submit_scores('back-stack', '{"trophies":123}') #>> '{results,trophies}'$$), 'held');
+select t.is('more trophies than there are', t.try($$select public.submit_scores('back-stack', '{"trophies":130}') #>> '{results,trophies}'$$), 'held');
 select t.is('implausible is held', t.try($$select public.submit_scores('back-stack', '{"best_wave":2500}') #>> '{results,best_wave}'$$), 'held');
 select t.is('over the hard cap', t.try($$select public.submit_scores('back-stack', '{"lifetime_gold":1e400}') #>> '{results,lifetime_gold}'$$), 'held');
 select t.is('negative', t.try($$select public.submit_scores('back-stack', '{"best_wave":-1}') #>> '{results,best_wave}'$$), 'invalid');

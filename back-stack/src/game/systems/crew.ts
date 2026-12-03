@@ -75,12 +75,12 @@ export class Crew {
     const s = g.save;
     const fac = (id: FactoryId): Source => {
       const f = FACTORY_BY_ID[id];
-      return { x: f.outPad.x, z: f.outPad.z + 1.4, where: f.label, left: () => (g.factories.built.has(id) ? g.factories.slot(id).out : 0), take: (c) => void g.factories.take(id, c) };
+      return { x: f.outPad.x, z: f.outPad.z + 1.4, where: f.label, left: () => (g.factories.built.has(id) ? g.factories.slot(id).out - g.ascension.keep(f.output, g.factories.caps(f).out) : 0), take: (c) => void g.factories.take(id, c) };
     };
     this.sources = {
-      plank: { x: SAW_OUT_PILE.x + 0.4, z: SAW_OUT_PILE.z + 1.3, where: 'Sawmill', left: () => s.sawOut, take: (c) => g.takePlankFromSaw(c) },
-      brick: { x: MASON_OUT_PILE.x - 0.3, z: MASON_OUT_PILE.z + 1.9, where: 'Stonemason', left: () => (g.world.mason ? s.masonOut : 0), take: (c) => g.takeBrickFromMason(c) },
-      gem: { x: JEWEL_OUT_PILE.x - 0.3, z: JEWEL_OUT_PILE.z + 2.4, where: 'Jeweler', left: () => (g.world.jeweler ? s.jewelOut : 0), take: (c) => g.takeGemFromJeweler(c) },
+      plank: { x: SAW_OUT_PILE.x + 0.4, z: SAW_OUT_PILE.z + 1.3, where: 'Sawmill', left: () => s.sawOut - g.ascension.keep('plank', g.caps.sawOut), take: (c) => g.takePlankFromSaw(c) },
+      brick: { x: MASON_OUT_PILE.x - 0.3, z: MASON_OUT_PILE.z + 1.9, where: 'Stonemason', left: () => (g.world.mason ? s.masonOut - g.ascension.keep('brick', g.caps.masonOut) : 0), take: (c) => g.takeBrickFromMason(c) },
+      gem: { x: JEWEL_OUT_PILE.x - 0.3, z: JEWEL_OUT_PILE.z + 2.4, where: 'Jeweler', left: () => (g.world.jeweler ? s.jewelOut - g.ascension.keep('gem', g.caps.jewelOut) : 0), take: (c) => g.takeGemFromJeweler(c) },
       ...Object.fromEntries(FACTORIES.map((f) => [f.output, fac(f.id)])),
     };
   }

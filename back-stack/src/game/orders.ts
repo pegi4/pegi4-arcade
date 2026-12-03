@@ -115,6 +115,7 @@ const NOW: OrderDef[] = [
   { id: 'n_golden', h: 'now', card: 'Golden finds', icon: '✨', base: 3, max: 6, kind: 'stat', text: (n) => `Fell ${n} golden finds`, metric: stat('golden'), possible: () => true },
   { id: 'n_elites', h: 'now', card: 'Defeat elites', icon: '👹', base: 3, max: 6, kind: 'stat', text: (n) => `Defeat ${n} elites`, note: 'raiders with a coloured ring', metric: stat('elites'), possible: (g) => g.save.wave >= 5 },
   { id: 'n_spire', h: 'now', card: 'Spire goods', icon: '🗼', base: 120, kind: 'stat', text: (n) => `Bring ${n} to the Spire`, note: 'goods its running stage wants', metric: stat('spireItems'), possible: (g) => g.spire.founded && g.zoneOpen('south') && g.spire.wants().some((t) => canMake(g, t)) },
+  { id: 'n_offer', h: 'now', card: 'Offering goods', icon: '🏺', base: 60, max: 100, kind: 'stat', text: (n) => `Bring ${n} to the Offering`, note: 'goods the Golden Statue asks for', metric: stat('offered'), possible: (g, s) => g.ascension.open && g.ascension.left() >= (s ? s.need - s.have : 100) },
   { id: 'n_frenzy', h: 'now', card: 'Trigger FRENZY', icon: '⚡', base: 3, max: 6, kind: 'stat', text: (n) => `Trigger FRENZY ${n} times`, metric: stat('frenzies'), possible: () => true },
   { id: 'n_treasure', h: 'now', card: 'Treasure Goblin', icon: '🪙', base: 1, max: 2, kind: 'stat', text: (n) => many(n, 'Catch a Treasure Goblin', 'Catch # Treasure Goblins'), note: 'one shows up between waves every minute or two', metric: stat('treasures'), possible: (g) => built(g, 'north') },
 ];
@@ -162,7 +163,7 @@ const BIG: OrderDef[] = [
     possible: (g, s) => g.relics.unlocked && (!!s || nextSet(g) !== null),
   },
   { id: 'b_runes', h: 'big', icon: '🔷', base: 1500, kind: 'stat', text: (n) => `Sell ${n.toLocaleString('en-US')} runes`, metric: stat('soldRunes'), possible: (g) => built(g, 'runeforge') },
-  { id: 'b_elder', h: 'big', icon: '🌋', base: 1, max: 1, kind: 'stat', text: (_, s) => `Slay Elder tier ${s.base + 1}`, note: 'at the start of a New Season', metric: (g) => g.save.meta.elderTier, possible: (g) => g.save.meta.elders > 0 && g.save.meta.elderTier < MAX_TIER && built(g, 'monument') },
+  { id: 'b_elder', h: 'big', icon: '🌋', base: 1, max: 1, kind: 'stat', text: (_, s) => `Slay Elder tier ${s.base + 1}`, note: 'the last Ascension Trial', metric: (g) => g.save.meta.elderTier, possible: (g) => g.save.meta.elders > 0 && g.save.meta.elderTier < MAX_TIER && built(g, 'monument') },
   { id: 'b_levels', h: 'big', icon: '✨', base: 4, max: 4, kind: 'stat', text: (n) => `Level relics up ${n} times`, metric: relicLevels, possible: (g, s) => g.relics.unlocked && relicRoom(g) >= (s ? 1 : 4) },
   { id: 'b_wave', h: 'big', icon: '⚔️', base: 10, kind: 'level', text: (n) => `Clear wave ${n}`, need: (g) => Math.max(15, g.save.wave + 10), metric: (g) => g.save.wave, possible: () => true },
 ];

@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../config';
 import { mulberry32 } from '../util';
+import { RING, gildedMaterial, ringAngle } from '../fx/offering';
+import { OFFER } from '../trials';
 
 // ---- helpers ----------------------------------------------------------------
 
@@ -845,7 +847,7 @@ export function buildRuneforge(): FactoryMesh {
 }
 
 /** The end-game monument: a golden hero on a stone plinth. */
-export function buildStatue(): { group: THREE.Group; figure: THREE.Object3D } {
+export function buildStatue(): { group: THREE.Group; figure: THREE.Object3D; gild: { value: number }; glow: { value: number } } {
   const group = new THREE.Group();
   const p: THREE.BufferGeometry[] = [];
   p.push(paint(T(new THREE.CylinderGeometry(2.0, 2.3, 0.35, 10), 0, 0.17, 0), COLORS.stone, 0.12, 1));
@@ -857,8 +859,14 @@ export function buildStatue(): { group: THREE.Group; figure: THREE.Object3D } {
     const a = (i / 8) * Math.PI * 2;
     p.push(paint(T(new THREE.BoxGeometry(0.5, 0.16, 0.26), Math.cos(a) * 1.85, 0.42, Math.sin(a) * 1.85, 0, -a, 0), 0xd2583c, 0.12, i));
   }
+  // a block for every good of the Grand Offering
+  p.push(paint(T(new THREE.CylinderGeometry(2.8, 2.95, 0.12, 26), 0, 0.06, 0), 0x9aa3ad, 0.1, 5));
+  for (let i = 0; i < OFFER.length; i++) {
+    const a = ringAngle(i);
+    p.push(paint(T(new THREE.BoxGeometry(0.46, RING.top, 0.62), Math.cos(a) * RING.r, RING.top / 2, Math.sin(a) * RING.r, 0, -a, 0), i % 2 ? 0xd6dde4 : 0xc2cbd4, 0.08, 20 + i));
+  }
   group.add(mesh(merge(p)));
-  const gold = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: new THREE.Color(0x5a3a00) });
+  const { material: gold, gild, glow } = gildedMaterial();
   const g: THREE.BufferGeometry[] = [];
   const C = 0xffc93c;
   g.push(paint(T(new THREE.BoxGeometry(0.22, 0.7, 0.26), -0.16, 0.35, 0), C, 0.1, 1));
@@ -879,5 +887,5 @@ export function buildStatue(): { group: THREE.Group; figure: THREE.Object3D } {
   figure.castShadow = true;
   figure.position.y = 2.09;
   group.add(figure);
-  return { group, figure };
+  return { group, figure, gild, glow };
 }

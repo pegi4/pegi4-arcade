@@ -1,10 +1,13 @@
 // Seasons: the vows you play under, what the stars are worth, and the New
-// Season itself (Elder tiers, rewards, the next season's save).
+// Season itself (the Elder Dragon to defeat, rewards, the next season's save).
+// What has to be done before it: systems/ascension.ts.
 import { CHESTS, HIRE_ORDER, STARS, WORKER, starsForSeason, type UpgradeId } from '../config';
 import { AWAY_SHARE, FX, MEMORY, NORTH, effStars, starPct } from '../atlas';
 import { HIRES, MAX_TIER, VOW, VOWS, elderBonus, elderChests, elderDamage, elderHpMul, elderLife, elderTraits, vowMul, vowPoints, type VowId } from '../vows';
+import { TRY, defaultAscend } from '../trials';
 import { STAT_KEYS, defaultSave, type HudVows, type SaveData } from '../state';
 import { times } from '../war';
+import type { HudTrials } from './ascension';
 import type { Game } from '../Game';
 
 export interface HudPrestige {
@@ -19,8 +22,12 @@ export interface HudPrestige {
   /** Past the softcap. */
   capped: boolean;
   vows: HudVows | null;
+  trials: HudTrials;
+  /** Looking from the menu: the pad is where the fight starts. */
+  far: boolean;
   elder: {
     tier: number;
+    min: number;
     max: number;
     best: number;
     hp: string;
@@ -32,7 +39,9 @@ export interface HudPrestige {
     /** First kill of this tier. */
     first: boolean;
     chests: string;
-  } | null;
+    /** One has been slain before: the tier can be chosen. */
+    known: boolean;
+  };
   /** Vows for the next season (null before the first one is over). */
   next: { vows: Array<{ id: VowId; icon: string; label: string; desc: string; points: number; on: boolean }>; points: number; mul: number; best: number } | null;
 }
@@ -90,10 +99,15 @@ export class Season {
 
   // ---- what the stars are worth
 
-  /** Everything on prices that outlives a season (and the Iron Purse). */
-  get price(): number {
+  /** Everything on prices that outlives a season. */
+  get lasting(): number {
     const m = this.g.save.meta;
-    return (1 + effStars(m.stars, m.starK) * STARS.valuePerStar) * (1 + m.bestMastery * MEMORY.price) * (1 + m.northStar * NORTH.price) * (this.on.purse ? VOW.price : 1);
+    return (1 + effStars(m.stars, m.starK) * STARS.valuePerStar) * (1 + m.bestMastery * MEMORY.price) * (1 + m.northStar * NORTH.price);
+  }
+
+  /** The same under this season's vows (Iron Purse). */
+  get price(): number {
+    return this.lasting * (this.on.purse ? VOW.price : 1);
   }
 
   get starPct(): number {
@@ -129,9 +143,14 @@ export class Season {
     return m.elders > 0 ? Math.min(MAX_TIER, m.elderTier + 1) : 0;
   }
 
+  /** The first Elder is a gentle one; from then on tier 1 is the least. */
+  get minTier(): number {
+    return Math.min(1, this.maxTier);
+  }
+
   get tier(): number {
     const t = this.tierSel >= 0 ? this.tierSel : this.g.save.meta.finaleTier;
-    return Math.max(0, Math.min(this.maxTier, t));
+    return Math.max(this.minTier, Math.min(this.maxTier, t));
   }
 
   /** Bonus stars for slaying the Elder at a tier. */
@@ -140,7 +159,7 @@ export class Season {
   }
 
   setTier(t: number): void {
-    this.tierSel = Math.max(0, Math.min(this.maxTier, Math.floor(t)));
+    this.tierSel = Math.max(this.minTier, Math.min(this.maxTier, Math.floor(t)));
     this.refresh();
   }
 
@@ -157,10 +176,12 @@ export class Season {
 
   private refresh(): void {
     this.g.sfx.pop();
-    if (this.g.hud.state.prestige) this.g.hud.set({ prestige: this.view() });
+    const open = this.g.hud.state.prestige;
+    if (open) this.g.hud.set({ prestige: this.view(open.far) });
   }
 
-  view(): HudPrestige {
+  /** `far`: not on the star pad, only looking. */
+  view(far = false): HudPrestige {
     const g = this.g;
     const s = g.save;
     const m = s.meta;
@@ -178,21 +199,26 @@ export class Season {
       nextPct: Math.round(starPct(m.stars + gain, m.starK)),
       capped: m.stars + gain > m.starK,
       vows: this.hudRow,
-      elder: m.elders > 0 ? { tier, max: this.maxTier, best: m.elderTier, hp: times(elderHpMul(tier)), secs: elderLife(tier), bonus: this.bonus(tier), pct: Math.round(elderBonus(tier) * 100), traits: elderTraits(tier), first: tier > m.elderTier, chests: `${royal.icon} ${chests > 1 ? `${chests} Royal chests` : 'Royal chest'}` } : null,
+      trials: g.ascension.view(),
+      far,
+      elder: { known: m.elders > 0, tier, min: this.minTier, max: this.maxTier, best: m.elderTier, hp: times(elderHpMul(tier) * g.ascension.mercy), secs: elderLife(tier), bonus: this.bonus(tier), pct: Math.round(elderBonus(tier) * 100), traits: elderTraits(tier), first: tier > m.elderTier, chests: `${royal.icon} ${chests > 1 ? `${chests} Royal chests` : 'Royal chest'}` },
       next: this.vowsOpen ? { vows: VOWS.map((v) => ({ id: v.id, icon: v.icon, label: v.label, desc: v.desc, points: v.points, on: this.chosen.includes(v.id) })), points, mul: vowMul(points), best: m.vowBest } : null,
     };
   }
 
   // ---- the finale
 
-  /** "Start New Season": first the Elder Dragon attacks the town, then the reset. */
+  /** "Challenge the Elder Dragon": only defeating it starts the New Season. */
   begin(): void {
     const g = this.g;
     const s = g.save;
-    if (!s.unlocks.monument?.done || g.finale || g.siege.active) return;
+    if (g.ascension.blocked()) {
+      g.sfx.deny();
+      return;
+    }
     const tier = this.tier;
     g.finale = true;
-    // committed: a reload from here on finishes the season (no retrying for the bonus), vows and all
+    // committed: leaving the page from here on is a lost try
     s.meta.finaleState = 1;
     s.meta.finaleBonus = 0;
     s.meta.finaleTier = tier;
@@ -201,20 +227,24 @@ export class Season {
     g.dragon.spawnElder(s.wave, tier, (slain) => this.ended(tier, slain));
   }
 
-  /** The Elder fell (or burned the town down). */
+  /** The Elder fell (or burned the town down: the season goes on). */
   private ended(tier: number, slain: boolean): void {
     const g = this.g;
     const s = g.save;
     const m = s.meta;
     if (m.finaleState !== 1) return;
-    const bonus = slain ? this.bonus(tier) : 0;
-    m.finaleState = 2;
-    m.finaleBonus = bonus;
     if (!slain) {
+      g.ascension.lost();
+      g.finale = false;
+      s.waveTimer = Math.max(s.waveTimer, 30);
       g.persist();
-      g.addTimer(3, () => g.finishSeason(bonus));
+      const hp = Math.round(g.ascension.mercy * 100);
+      g.addTimer(1.5, () => g.toast(`🌋 Nothing is lost: try again in ${Math.round(TRY.cool / 60)} minutes. Its HP drops to ${hp}%`));
       return;
     }
+    const bonus = this.bonus(tier);
+    m.finaleState = 2;
+    m.finaleBonus = bonus;
     // everything is in the save before any of it is shown
     const first = tier > m.elderTier;
     const royal = elderChests(tier, m.elderTier);
@@ -227,7 +257,7 @@ export class Season {
     }
     g.persist();
     g.addTimer(1.6, () => {
-      g.toast(`🌋 +${bonus} bonus stars for slaying the Elder Dragon!`);
+      g.toast(`🌅 ASCENSION! +${bonus} bonus stars for the Elder Dragon`);
       g.relics.announce(2, royal);
       if (first) g.toast(`🗡️ Elder tier ${tier} slain: +1% damage for good`);
       if (vow) {
@@ -250,6 +280,8 @@ export class Season {
       ...s.meta,
       finaleState: 0,
       finaleBonus: 0,
+      // set for the new season when it loads
+      ascend: defaultAscend(),
       stars: s.meta.stars + gain,
       seasons: s.meta.seasons + 1,
       lifetimeEarned: s.meta.lifetimeEarned + s.stats.earned,

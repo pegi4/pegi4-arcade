@@ -116,8 +116,8 @@ export const OBSIDIAN = { hp: 26, respawn: 60 };
 export const CLAM = { hp: 14, respawn: 55 };
 export const FISH = { hp: 6, respawn: 20 };
 
-/** New Season finale: an Elder Dragon attacks the town before the reset. */
-export const ELDER = { life: 50, hpMul: 3.2, bonusStarFrac: 0.5 };
+/** The Elder Dragon that has to fall before a New Season. `strong`: how much of permanent damage its HP follows. */
+export const ELDER = { life: 50, hpMul: 3.2, bonusStarFrac: 0.5, strong: 0.75 };
 
 export const SAWMILL = {
   processTime: 0.9,

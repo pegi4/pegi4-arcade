@@ -199,9 +199,9 @@ export class Dragon {
     this.wave = Math.max(10, wave);
     this.biteT = 0;
     this.burnT = 0;
-    // tough but beatable in ~2 landings: scaled to the player's own damage (plus tower help)
-    // ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers
-    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * elderHpMul(tier));
+    // ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers.
+    // Permanent damage is mostly asked back, lost tries make it softer.
+    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * elderHpMul(tier) * Math.pow(Math.max(1, g.relics.bane() * g.war.blade()), ELDER.strong) * g.ascension.mercy);
     this.hp = this.maxHp;
     this.state = 'arrive';
     this.t = 0;
@@ -217,7 +217,7 @@ export class Dragon {
     this.group.visible = true;
     g.sfx.horn();
     this.roar();
-    g.toast(`🌋 The ELDER DRAGON${tier ? ` (tier ${tier})` : ''} attacks the town! Slay it for bonus stars!`);
+    g.toast(`🌋 The ELDER DRAGON${tier ? ` (tier ${tier})` : ''} attacks! Slay it to ascend!`);
     g.shake(0.9);
     this.show();
   }
@@ -287,7 +287,7 @@ export class Dragon {
     g.sfx.jackpot();
     g.sfx.unlock2();
     g.shake(0.9);
-    g.toast(this.elder ? '🌋 ELDER DRAGON SLAIN! Bonus stars for the New Season!' : '🐉 DRAGON SLAIN! Grab its hoard!');
+    g.toast(this.elder ? '🌋 ELDER DRAGON SLAIN! A New Season dawns!' : '🐉 DRAGON SLAIN! Grab its hoard!');
     g.react(5, this.elder ? 'elder' : 'dragon', this.pos);
     g.feel.bossDown(this.pos, byPlayer, crit);
   }
@@ -340,10 +340,10 @@ export class Dragon {
         if (Math.floor(this.life) !== Math.floor(this.life - dt)) this.show();
       }
       if (this.life > elderLife(this.tricks.tier) && this.state !== 'dying' && this.state !== 'leave') {
-        // the town burns: the season ends without the bonus
+        // the town burns: a lost try
         this.state = 'leave';
         this.t = 0;
-        g.toast('🔥 The Elder Dragon burned the town down…');
+        g.toast('🔥 The Elder Dragon won and flew off…');
         g.shake(1);
         g.hud.set({ dragon: null });
         const cb = this.onEnd;
@@ -476,8 +476,9 @@ export class Dragon {
         const fx = this.pos.x + Math.sin(this.yaw) * 2;
         const fz = this.pos.z + Math.cos(this.yaw) * 2;
         if (Math.hypot(p.x - fx, p.z - fz) < 2.8) g.hurtPlayer(DRAGON.fireDps * 0.25, this.tmp.set(fx, 0, fz));
+        // (the Elder's fire takes nothing: only the try can be lost)
         for (const w of g.walls.list) {
-          if (w.down) continue;
+          if (w.down || this.elder) continue;
           g.walls.nearestPoint(w, fx, fz, this.tmp);
           if (Math.hypot(this.tmp.x - fx, this.tmp.z - fz) < 3) g.walls.damage(w, 12, this.tmp);
         }
