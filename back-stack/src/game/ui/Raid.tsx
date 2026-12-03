@@ -150,7 +150,7 @@ const TITLE = ['over', 'held!', ''];
 
 /** How a raid ended. */
 export function ResultCard({ r }: { r: HudResult }) {
-  const lost = [r.gold > 0 ? `${fmt(r.gold)} gold` : '', r.items > 0 ? `${fmt(r.items)} goods` : ''].filter(Boolean).join(' and ');
+  const lost = [r.gold > 0 ? `${fmt(r.gold)} gold` : '', r.items > 0 ? `${fmt(r.items)} ${r.items === 1 ? 'item' : 'items'}` : ''].filter(Boolean).join(' and ');
   const broken = r.broken.length > 2 ? `${r.broken.slice(0, 2).join(', ')} +${r.broken.length - 2}` : r.broken.join(', ');
   return (
     <div className={`raid-card result-card rank${r.rank}`} role="status">
@@ -167,7 +167,7 @@ export function ResultCard({ r }: { r: HudResult }) {
       </span>
       {lost && <span className="rc-lost">They got away with {lost}</span>}
       {r.note && <span className="rc-lost">{r.note}</span>}
-      {broken && <span className="rc-lost">🔨 Broken: {broken}</span>}
+      {broken && <span className="rc-lost">🔨 To repair: {broken}</span>}
       {r.tip && (
         <span className="rc-tip">
           <b>Next</b> {r.tip}

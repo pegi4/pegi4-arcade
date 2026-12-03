@@ -1253,7 +1253,7 @@ body,
   flex-flow: column wrap-reverse;
   align-content: flex-start;
   align-items: flex-end;
-  gap: 3px;
+  gap: 3px 10px;
   pointer-events: none;
 }
 .wall-row {

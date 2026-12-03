@@ -367,7 +367,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         <div className="overrun" role="alert">
           <h2>🔥 CAMP OVERRUN</h2>
           <p>
-            They took <b>{fmt(s.overrun.gold)}</b> gold{s.overrun.items > 0 && <> and <b>{s.overrun.items}</b> goods</>}
+            They took <b>{fmt(s.overrun.gold)}</b> gold{s.overrun.items > 0 && <> and <b>{fmt(s.overrun.items)}</b> {s.overrun.items === 1 ? 'item' : 'items'}</>}
           </p>
           <p>
             Wave {s.overrun.wave} comes again, <b>{s.overrun.mercy}% weaker</b>
