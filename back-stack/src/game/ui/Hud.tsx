@@ -413,7 +413,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
           </p>
         </div>
       )}
-      {s.toasts.length > 0 && (
+      {s.toasts.length > 0 && !s.overrun && (
         <div className="toasts">
           {s.toasts.map((t) => (
             <div className="toast" key={`${t.id}x${t.n}`}>

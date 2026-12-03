@@ -655,7 +655,7 @@ export class Combat {
       if (s.broken || s.kind === 'heart') continue;
       const way = Math.hypot(s.x - x, s.z - z);
       // places outside the camp only when they are close by
-      if (!s.camp && way > 24) continue;
+      if (!s.camp && (way > 24 || Math.random() < 0.75)) continue;
       const score = way * (0.6 + Math.random() * 0.8) * (s.camp ? 1 : 1.6);
       if (score < bs) {
         bs = score;
@@ -1446,6 +1446,10 @@ export class Combat {
         e.retargets++;
         e.target = this.pickTarget(e.kind, e.home.x, e.target.kind);
         e.path = findPath(e.pos.x, e.pos.z, e.target.x, e.target.z);
+      } else if (this.ctx.n < 3 && g.save.meta.seasons === 0) {
+        // the very first ones just go home
+        e.fleeing = true;
+        this.march(e);
       } else {
         // nothing to steal: break something
         e.role = 'wrecker';

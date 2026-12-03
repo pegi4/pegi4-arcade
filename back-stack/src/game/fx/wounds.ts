@@ -98,7 +98,7 @@ export class Wounds {
     this.t += dt * (raid ? 3 + (1 - frac) * 7 : 2);
     const beat = Math.max(0, Math.sin(this.t)) ** 6 * 0.14;
     const k = (0.62 + 0.38 * this.shown) * this.size * (1 + beat - this.hit * 0.16);
-    this.heart.scale.setScalar(Math.max(0.01, k * 0.82));
+    this.heart.scale.setScalar(Math.max(0.01, k));
     this.heart.rotation.y = Math.PI / 4 + Math.sin(this.t * 0.35) * 0.5 + this.hit * Math.sin(g.time * 60) * 0.25;
     this.heart.position.y = 1.95 + Math.sin(g.time * 1.6) * 0.06;
     this.heartMat.color.copy(LOW).lerp(FULL, this.shown);

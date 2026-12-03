@@ -1240,7 +1240,7 @@ export class Game {
       }
       this.particles.burst(p.pos.x, 1, p.pos.z, { count: 30, color: [0xffffff, 0xe8483a, 0xffd166], speed: 5, up: 6, size: 0.15 });
       if (this.finale) this.toast('You were knocked out! Get back and hit it!');
-      else if (!this.siege.active) this.toast(this.danger.raidOn ? '💫 Knocked out! The raid goes on' : 'You were knocked out! Dropped some items.');
+      else if (!this.siege.active) this.toast(this.danger.raidOn ? '💫 You dropped some items. The raid goes on!' : 'You were knocked out! Dropped some items.');
       this.shake(0.5);
       this.siege.onKnockout();
     }

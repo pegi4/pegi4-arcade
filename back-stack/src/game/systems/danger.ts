@@ -5,7 +5,7 @@ import { BOSS, type CarryType } from '../config';
 import { BUILDINGS } from '../world/layout';
 import { CAMP_HP, CHEST, DAZE, OVERRUN, raidMercy } from '../danger';
 import { Wounds } from '../fx/wounds';
-import { clamp, damp, fmt } from '../util';
+import { clamp, damp } from '../util';
 import { FACTORIES } from './factories';
 import type { Pad } from './pads';
 import type { Worker } from './workers';
@@ -60,7 +60,7 @@ export interface Defence {
 
 const PAD_SITE: Record<string, string> = { sawIn: 'sawmill', market: 'market', masonIn: 'mason', jewelIn: 'jeweler', 'smelter:in': 'smelter', 'runeforge:in': 'runeforge' };
 const FIRE = [0xff6a00, 0xffc93c, 0xff2a00];
-const SMOKE = [0x3a3436, 0x55504f, 0x2a2526];
+const SMOKE = [0x5a5456, 0x787271, 0x464042];
 /** Income is averaged over this many seconds. */
 const INCOME_T = 240;
 
@@ -406,7 +406,6 @@ export class Danger {
     const mercy = Math.round((1 - raidMercy(d.losses)) * 100);
     g.hud.set({ overrun: { wave: n, gold: purse + coins, items, mercy, wait: d.wait } });
     g.addTimer(5, () => g.hud.set({ overrun: null }));
-    g.toast(`🔥 Camp overrun! They took ${fmt(purse + coins)} gold${items ? ` and ${items} goods` : ''}`);
     if (n % BOSS.every === 0) g.addTimer(1.2, () => g.toast('👑 The Goblin King will be back'));
   }
 
@@ -465,7 +464,7 @@ export class Danger {
     const x = s.x + (Math.random() - 0.5) * s.r * 1.4;
     const z = s.z + (Math.random() - 0.5) * s.r * 1.4;
     const y = s.h * (0.35 + Math.random() * 0.35);
-    g.particles.burst(x, y, z, { count: 1, color: SMOKE, speed: 0.5, up: 2.6, size: 0.34, life: 1.5, gravity: -1.2, drag: 0.6 });
+    g.particles.burst(x, y, z, { count: 1, color: SMOKE, speed: 0.5, up: 2.6, size: 0.27, life: 1.5, gravity: -1.2, drag: 0.6 });
     if (s.broken || s.frac < 0.3) g.particles.burst(x, y * 0.8, z, { count: 1, color: FIRE, speed: 0.6, up: 2.4, size: 0.22, life: 0.6, gravity: -1.5, drag: 1 });
   }
 
