@@ -251,7 +251,7 @@ export class Ascension {
       const n = c.countOf(u);
       if (n === 0 || (!build && n <= this.useful(u))) continue;
       const v = ITEM_VALUE[u];
-      if (v >= bv || n <= g.buildNeeds(u)) continue;
+      if (v >= bv || n <= g.buildNeeds(u, true)) continue;
       bv = v;
       best = u;
     }

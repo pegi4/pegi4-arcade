@@ -424,7 +424,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
       {menu && (
         <div className="modal-bg" data-ui onClick={() => setMenu(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal menu" onClick={(e) => e.stopPropagation()}>
             <h3>Back Stack</h3>
             <p className="modal-stats">
               Season {s.season}

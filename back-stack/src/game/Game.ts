@@ -2791,14 +2791,14 @@ export class Game {
 
   /** An unlock that can be worked on now still needs this. */
   buildWants(t: CarryType): boolean {
-    for (const u of UNLOCKS) if (!this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done) && (this.unlockRemaining(u)[t] ?? 0) > 0) return true;
-    return false;
+    return this.buildNeeds(t) > 0;
   }
 
   /** How many of these all builds that can be worked on still need (`land`: regions and buildings only). */
   buildNeeds(t: CarryType, land = false): number {
     let n = 0;
-    for (const u of UNLOCKS) if (u.cost[t] && !(land && (u.kind === 'tower' || u.kind === 'wall')) && !this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done)) n += this.unlockRemaining(u)[t] ?? 0;
+    const noTowers = land || this.season.vow('noTowers');
+    for (const u of UNLOCKS) if (u.cost[t] && !(u.kind === 'tower' && noTowers) && !(u.kind === 'wall' && land) && !this.save.unlocks[u.id]?.done && (!u.requires || this.save.unlocks[u.requires]?.done)) n += this.unlockRemaining(u)[t] ?? 0;
     return n;
   }
 

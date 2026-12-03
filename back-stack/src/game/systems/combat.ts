@@ -348,6 +348,11 @@ export class Combat {
     }
   }
 
+  /** The Elder flew off: so do the kings it called. */
+  dismissKings(): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].hunt && this.enemies[i].minion && this.enemies[i].state !== 'dying') this.vanish(this.enemies[i], i, 'Gone!');
+  }
+
   warlord(): Enemy | null {
     for (const e of this.enemies) if (e.warlord && e.state !== 'dying') return e;
     return null;

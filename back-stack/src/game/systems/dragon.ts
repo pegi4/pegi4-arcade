@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../world/layout';
 import { DRAGON, ELDER } from '../config';
-import { elderHpMul, elderLife } from '../vows';
+import { elderLife } from '../vows';
 import { ElderTricks } from './elder';
 import type { Game } from '../Game';
 
@@ -200,8 +200,7 @@ export class Dragon {
     this.biteT = 0;
     this.burnT = 0;
     // ≈ 14 s of the player's own melee (~7.3 dmg/s per power level): two good landings + towers.
-    // Permanent damage is mostly asked back, lost tries make it softer.
-    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * elderHpMul(tier) * Math.pow(Math.max(1, g.relics.bane() * g.war.blade()), ELDER.strong) * g.ascension.mercy);
+    this.maxHp = Math.round(Math.max(800, g.power * 7.3 * ELDER.hpMul * 4.4 + this.wave * 20) * g.season.elderMul(tier));
     this.hp = this.maxHp;
     this.state = 'arrive';
     this.t = 0;

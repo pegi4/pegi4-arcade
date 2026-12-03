@@ -3537,6 +3537,16 @@ button.goal::after {
   }
 }
 
+/* landscape phones */
+.modal.menu {
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.modal.menu > * {
+  flex: none;
+}
+
 /* ---- Ascension Trials --------------------------------------------------------- */
 .ns-trials {
   display: flex;

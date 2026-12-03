@@ -1,7 +1,7 @@
 // Seasons: the vows you play under, what the stars are worth, and the New
 // Season itself (the Elder Dragon to defeat, rewards, the next season's save).
 // What has to be done before it: systems/ascension.ts.
-import { CHESTS, HIRE_ORDER, STARS, WORKER, starsForSeason, type UpgradeId } from '../config';
+import { CHESTS, ELDER, HIRE_ORDER, STARS, WORKER, starsForSeason, type UpgradeId } from '../config';
 import { AWAY_SHARE, FX, MEMORY, NORTH, effStars, starPct } from '../atlas';
 import { HIRES, MAX_TIER, VOW, VOWS, elderBonus, elderChests, elderDamage, elderHpMul, elderLife, elderTraits, vowMul, vowPoints, type VowId } from '../vows';
 import { TRY, defaultAscend } from '../trials';
@@ -153,6 +153,16 @@ export class Season {
     return Math.max(this.minTier, Math.min(this.maxTier, t));
   }
 
+  /**
+   * HP factor of the Elder. Permanent damage is mostly asked back, whatever tier is
+   * picked: for strong players the low tiers are as tough as the one that fits them.
+   */
+  elderMul(tier: number): number {
+    const g = this.g;
+    const strong = Math.pow(Math.max(1, g.relics.bane() * g.war.blade()), ELDER.strong) * elderHpMul(this.minTier);
+    return Math.max(elderHpMul(tier), strong) * g.ascension.mercy;
+  }
+
   /** Bonus stars for slaying the Elder at a tier. */
   bonus(tier: number): number {
     return Math.max(1, Math.round(this.gain() * elderBonus(tier)));
@@ -201,7 +211,7 @@ export class Season {
       vows: this.hudRow,
       trials: g.ascension.view(),
       far,
-      elder: { known: m.elders > 0, tier, min: this.minTier, max: this.maxTier, best: m.elderTier, hp: times(elderHpMul(tier) * g.ascension.mercy), secs: elderLife(tier), bonus: this.bonus(tier), pct: Math.round(elderBonus(tier) * 100), traits: elderTraits(tier), first: tier > m.elderTier, chests: `${royal.icon} ${chests > 1 ? `${chests} Royal chests` : 'Royal chest'}` },
+      elder: { known: m.elders > 0, tier, min: this.minTier, max: this.maxTier, best: m.elderTier, hp: times(this.elderMul(tier)), secs: elderLife(tier), bonus: this.bonus(tier), pct: Math.round(elderBonus(tier) * 100), traits: elderTraits(tier), first: tier > m.elderTier, chests: `${royal.icon} ${chests > 1 ? `${chests} Royal chests` : 'Royal chest'}` },
       next: this.vowsOpen ? { vows: VOWS.map((v) => ({ id: v.id, icon: v.icon, label: v.label, desc: v.desc, points: v.points, on: this.chosen.includes(v.id) })), points, mul: vowMul(points), best: m.vowBest } : null,
     };
   }
@@ -236,6 +246,7 @@ export class Season {
     if (!slain) {
       g.ascension.lost();
       g.finale = false;
+      g.combat.dismissKings();
       s.waveTimer = Math.max(s.waveTimer, 30);
       g.persist();
       const hp = Math.round(g.ascension.mercy * 100);
