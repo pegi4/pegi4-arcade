@@ -76,6 +76,7 @@ const FIX_ROWS = 4;
 /** Right column: the raid to come, the Heart, what is broken, the walls. */
 export function RaidColumn({ s }: { s: HudState }) {
   const { walls, heart, preview } = s;
+  const life = s.maxHp ? Math.max(0, Math.min(1, s.hp / s.maxHp)) : 1;
   // only while there's something to know: a wave is on, or a wall is hurt
   const showWalls = walls.length > 0 && (s.waveActive || walls.some((w) => w.down || w.frac < 0.999));
   if (!showWalls && !heart && !preview) return null;
@@ -90,6 +91,15 @@ export function RaidColumn({ s }: { s: HudState }) {
             <span className="wall-bar-fill" style={{ transform: `scaleX(${heart.pct / 100})` }} />
           </span>
           <b>{heart.pct}</b>
+        </div>
+      )}
+      {heart && s.waveActive && (
+        <div className={`wall-row heart-row me-row${life < 0.3 ? ' low' : life < 0.6 ? ' mid' : ''}`} role="meter" aria-label="Your health" aria-valuenow={Math.round(life * 100)}>
+          <span className="heart-ico">{s.ko > 0 ? '💫' : '🙂'}</span>
+          <span className="wall-bar">
+            <span className="wall-bar-fill" style={{ transform: `scaleX(${life})` }} />
+          </span>
+          <b>{s.ko > 0 ? 0 : s.hp}</b>
         </div>
       )}
       {fix.slice(0, FIX_ROWS).map((f) => (

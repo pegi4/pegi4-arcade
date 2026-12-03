@@ -161,6 +161,8 @@ export class Wounds {
         this.q.setFromEuler(this.e);
         this.v.set(s.x + Math.cos(a) * r, 0.12 + rnd() * 0.25, s.z + Math.sin(a) * r);
         this.s.set(0.6 + rnd() * 0.7, 1, 1);
+        // nothing lies on a pad, nor in front of one
+        if (g.pads.some((p) => p.visible && Math.hypot(p.x - this.v.x, p.z - this.v.z) < 2 + this.s.x / 2)) continue;
         this.beams.setMatrixAt(b++, this.m.compose(this.v, this.q, this.s));
       }
     }

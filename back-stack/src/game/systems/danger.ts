@@ -346,13 +346,13 @@ export class Danger {
   }
 
   /** Nearest broken thing the player can repair with what is carried. */
-  repairHint(): { x: number; z: number; hint: string } | null {
+  repairHint(reach = 30): { x: number; z: number; hint: string } | null {
     const g = this.g;
     const c = g.player.carrier;
     if (c.countOf('plank') + c.countOf('log') + c.countOf('brick') === 0) return null;
     let best: Pad | null = null;
     let site: Site | null = null;
-    let bd = 30;
+    let bd = reach;
     for (const p of g.pads) {
       if (!p.visible) continue;
       const s = this.siteOf(p);
@@ -386,6 +386,37 @@ export class Danger {
   heartHint(): { x: number; z: number; hint: string } | null {
     if (!this.raidOn || this.g.time - this.heart.lastHit > 3) return null;
     return { x: this.heart.x, z: this.heart.z, hint: '❤️ Defend the Camp Heart!' };
+  }
+
+  /** In a raid: what is being smashed, what can be rebuilt on the spot, else the raiders. */
+  raidHint(): { x: number; z: number; hint: string } | null {
+    const g = this.g;
+    const p = g.player.pos;
+    let x = 0;
+    let z = 0;
+    let name = '';
+    let bd = Infinity;
+    for (const s of this.sites) {
+      if (s.broken || s.kind === 'heart' || g.time - s.lastHit > 3) continue;
+      const d = (s.x - p.x) ** 2 + (s.z - p.z) ** 2;
+      if (d < bd) [bd, x, z, name] = [d, s.x, s.z, s.name];
+    }
+    if (name) return { x, z, hint: `⚔️ They smash the ${name}!` };
+    // a broken wall or tower close by, with the goods on the back and nobody in the way
+    if (!g.combat.nearest(p.x, p.z, 8)) {
+      const fix = this.repairHint(12);
+      if (fix) return fix;
+      const wall = g.wallHint(true);
+      if (wall && Math.hypot(wall.x - p.x, wall.z - p.z) < 14) return wall;
+    }
+    for (const w of g.walls.list) {
+      if (w.down || g.time - w.lastHit > 3) continue;
+      const d = (w.hitX - p.x) ** 2 + (w.hitZ - p.z) ** 2;
+      if (d < bd) [bd, x, z, name] = [d, w.hitX, w.hitZ, g.wallLabel(w.def.id)];
+    }
+    if (name) return { x, z, hint: `🛡️ They attack the ${name}!` };
+    const e = g.combat.nearest(p.x, p.z, 60);
+    return e ? { x: e.pos.x, z: e.pos.z, hint: e.loot.length || e.stolen > 0 ? '💰 Stop the thief!' : '⚔️ Fight the raiders!' } : null;
   }
 
   // ---- helpers

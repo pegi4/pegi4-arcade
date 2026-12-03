@@ -346,14 +346,14 @@ export class Ascension {
     this.sparkT -= dt;
     if (m.cool > 0 && !g.finale) {
       m.cool = Math.max(0, m.cool - dt);
-      if (m.cool === 0) g.toast('🌋 The Elder Dragon can be challenged again');
+      if (m.cool === 0) g.news('🌋 The Elder Dragon can be challenged again');
     }
     this.checkT -= dt;
     if (this.checkT <= 0) {
       this.checkT = 0.5;
       const ready = this.ready;
       if (ready && !this.wasReady) {
-        g.toast('🌋 All trials done! Challenge the Elder Dragon at the star pad in Pine Ridge');
+        g.news('🌋 All trials done! Challenge the Elder Dragon at the star pad in Pine Ridge');
         g.sfx.jackpot();
         g.react(3, 'trials');
       }

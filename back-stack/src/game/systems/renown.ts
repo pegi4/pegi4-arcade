@@ -179,7 +179,7 @@ export class Renown {
     let news: string | null = null;
     for (let k = from + 1; k <= r.rank; k++) news = milestone(k, r.def.ancient) ?? news;
     const here = this.here === r;
-    if (news) g.toast(`${r.def.icon} ${r.name} rank ${r.rank}: ${news}`);
+    if (news) g.news(`${r.def.icon} ${r.name} rank ${r.rank}: ${news}`);
     if (here) {
       g.overlayText(g.player.pos, `${r.def.icon} RANK ${r.rank}!`, 'big', 3.2);
       g.sfx.unlock2();
@@ -257,7 +257,7 @@ export class Renown {
     if (Math.hypot(n.x - p.x, n.z - p.z) > 26) return;
     g.particles.burst(n.x, 1.5, n.z, { count: 40, color: SPARK, speed: 5, up: 7, size: 0.15, life: 1.2 });
     g.sfx.unlock2();
-    g.toast(`🌟 The ${r.def.ancient} awakes!`);
+    g.news(`🌟 The ${r.def.ancient} awakes!`);
   }
 
   ancientItems(n: ResNode): number {

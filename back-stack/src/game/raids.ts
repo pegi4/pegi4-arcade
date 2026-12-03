@@ -46,12 +46,12 @@ const SPECIAL: Record<Special, { from: number; every: number; max: number; inste
 export const SPECIALS = Object.keys(SPECIAL) as Special[];
 
 /** Raiders of a plain wave; the first waves are small, a first season picks up after wave `late`. */
-const SIZE = { from: 5, goblins: 34, bandits: 9, perWave: 2.7, banditsPerWave: 0.65, veteran: 8, late: 6 };
+const SIZE = { from: 5, goblins: 34, bandits: 9, perWave: 2.7, banditsPerWave: 0.65, veteran: 8, late: 5 };
 
 export const HORDE = {
   every: 6,
   base: 19,
-  perWave: 3.1,
+  perWave: 3.4,
   perRank: 1,
   max: 90,
   /** A second Ironclad from here on. */
@@ -124,7 +124,7 @@ export function planRaid(o: PlanInput): RaidPlan {
   let fresh: Fresh | null = null;
   const pool: Unit[] = [];
   if (horde) {
-    const z = Math.min(HORDE.max, Math.round(HORDE.base + n * HORDE.perWave + rank * HORDE.perRank));
+    const z = Math.min(HORDE.max, Math.round(HORDE.base + (seasons > 0 ? n + 3 : n) * HORDE.perWave + rank * HORDE.perRank));
     for (let i = 0; i < z; i++) pool.push('zombie');
     if (!o.seen.includes('zombie')) fresh = 'zombie';
     else {
@@ -170,7 +170,9 @@ export function planRaid(o: PlanInput): RaidPlan {
   const bursts: RaidPlan['bursts'] = [];
   for (let i = 0, left = pool.length; i < count && left > 0; i++) {
     const c = Math.ceil(left / (count - i));
-    bursts.push({ n: c, sides: mix(sides) });
+    const from = mix(sides);
+    // the dead come as a crowd: from two sides at a time, the others next
+    bursts.push({ n: c, sides: horde ? [sides[(i * 2) % fronts], sides[(i * 2 + 1) % fronts]] : from });
     left -= c;
   }
   const by = new Map<Unit, number>();

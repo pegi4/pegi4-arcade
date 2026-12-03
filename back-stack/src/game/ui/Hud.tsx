@@ -356,6 +356,7 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         )
       )}
       {s.heart && s.waveActive && s.heart.pct < 30 && !splash && <div className="heart-glow" />}
+      {s.waveActive && !s.ko && s.hp < s.maxHp * 0.3 && !splash && <div className="hurt-glow" />}
       {s.ko > 0 && !splash && !s.overrun && (
         <div className="ko">
           <span>💫 KNOCKED OUT</span>

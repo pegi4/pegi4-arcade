@@ -76,7 +76,7 @@ export class Records {
     g.save.meta.dust = Math.min(1e9, g.save.meta.dust + DUST);
     g.persist();
     const l = RECORD_LABEL[k];
-    g.toast(`${l.icon} New best ${fmt(Math.floor(v))}: ${l.label.toLowerCase()}! +${DUST} dust`);
+    g.news(`${l.icon} New best ${fmt(Math.floor(v))}: ${l.label.toLowerCase()}! +${DUST} dust`);
     g.sfx.combo(8);
     g.react(2, `best-${k}`);
   }

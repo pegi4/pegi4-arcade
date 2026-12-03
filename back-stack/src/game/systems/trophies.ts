@@ -90,7 +90,7 @@ export class Trophies {
     if (r.stars) parts.push(`+${r.stars} ⭐`);
     if (r.dust) parts.push(`+${r.dust} dust`);
     if (r.chest !== undefined) parts.push(`${CHESTS[r.chest].icon} ${CHESTS[r.chest].name} chest`);
-    g.toast(`🏆 ${a.icon} ${a.name}! ${parts.join(', ')}`);
+    g.news(`🏆 ${a.icon} ${a.name}! ${parts.join(', ')}`);
     g.sfx.jackpot();
     g.sfx.unlock2();
     if (r.chest !== undefined) g.crates.pop();
@@ -124,7 +124,7 @@ export class Trophies {
     if (stars) parts.push(`+${stars} ⭐`);
     if (dust) parts.push(`+${dust} dust`);
     if (chests) parts.push(`${chests} ${chests > 1 ? 'chests' : 'chest'}`);
-    g.toast(`🏆 ${n} trophies recognised! ${parts.join(', ')}`);
+    g.news(`🏆 ${n} trophies recognised! ${parts.join(', ')}`);
     g.sfx.jackpot();
     if (chests) g.crates.pop();
     g.react(2, 'trophy');

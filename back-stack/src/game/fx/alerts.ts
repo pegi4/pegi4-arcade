@@ -12,8 +12,11 @@ const R = 23;
 const FRESH = 3;
 /** A side's arrow points here. */
 const SIDE_AT: Record<Side, [number, number]> = { n: [0, -15], e: [15, 0], s: [0, 15], w: [-15, 0] };
-/** Below the top bars. */
+/** Below the top bars (a low screen has no room to spare). */
 const TOP = 118;
+const TOP_LOW = 104;
+/** Never this close to the hero. */
+const HERO = 105;
 /** Arrows keep off these. */
 const KEEP_OFF = '.topbar,.region-line,.side-btns,.walls-panel > *,.frenzy,.mid-col .toast,.mid-col .raid-card,.hint,.spire-card,.dragon-bar,.drawer.open';
 /** Two in nearly the same direction become one. */
@@ -125,8 +128,6 @@ export class Alerts {
         for (const el of document.querySelectorAll(KEEP_OFF)) this.boxes.push(el.getBoundingClientRect());
       }
     } else this.boxT = 0;
-    const cx = this.w / 2;
-    const cy = this.h / 2;
     for (let i = 0; i < this.pool.length; i++) {
       const o = this.pool[i];
       const on = i < this.n;
@@ -141,31 +142,44 @@ export class Alerts {
         }
       }
       if (!on) continue;
-      const c = Math.cos(o.a);
-      const s = Math.sin(o.a);
-      const kx = c > 0 ? (this.w - R - 6 - cx) / c : c < 0 ? (R + 6 - cx) / c : Infinity;
-      const ky = s > 0 ? (this.h - R - 8 - cy) / s : s < 0 ? (TOP - cy) / s : Infinity;
-      const k = Math.min(kx, ky);
-      this.settle(o, cx + c * k, cy + s * k, i);
+      this.settle(o, i);
       o.el.style.transform = `translate3d(${o.px.toFixed(1)}px, ${o.py.toFixed(1)}px, 0)`;
       o.head.style.transform = `rotate(${o.a.toFixed(2)}rad)`;
     }
   }
 
-  /** The free spot nearest to (x,y): along the edge, else further in. */
-  private settle(o: Arrow, x: number, y: number, i: number): void {
-    const inner = x < this.w / 2 ? 1 : -1;
+  /** The free spot on the screen's edge nearest to where it points. */
+  private settle(o: Arrow, i: number): void {
+    const l = R + 6;
+    const t = this.h < 480 ? TOP_LOW : TOP;
+    const w = this.w - 2 * l;
+    const h = this.h - R - 8 - t;
+    const cx = this.w / 2;
+    const cy = this.h / 2;
+    const c = Math.cos(o.a);
+    const s = Math.sin(o.a);
+    const kx = c > 0 ? (l + w - cx) / c : c < 0 ? (l - cx) / c : Infinity;
+    const ky = s > 0 ? (t + h - cy) / s : s < 0 ? (t - cy) / s : Infinity;
+    const k = Math.min(kx, ky);
+    const x = cx + c * k;
+    const y = cy + s * k;
+    // how far along the edge (clockwise from the top left corner)
+    const u = ky <= kx ? (s < 0 ? x - l : w + h + (l + w - x)) : c > 0 ? w + (y - t) : 2 * w + h + (t + h - y);
+    const round = 2 * (w + h);
     o.px = x;
     o.py = y;
-    for (let col = 0; col < 3; col++) {
-      const px = x + inner * col * 64;
-      for (let k = 0; k < 44; k++) {
-        const py = y + (k & 1 ? 1 : -1) * ((k + 1) >> 1) * 12;
-        if (py < TOP || py > this.h - R - 8 || !this.free(px, py, i)) continue;
-        o.px = px;
-        o.py = py;
-        return;
-      }
+    for (let n = 0; n * 12 < round; n++) {
+      let v = (u + (n & 1 ? 1 : -1) * ((n + 1) >> 1) * 12 + round) % round;
+      let px = l;
+      let py = t;
+      if (v < w) px += v;
+      else if ((v -= w) < h) [px, py] = [l + w, t + v];
+      else if ((v -= h) < w) [px, py] = [l + w - v, t + h];
+      else py = t + h - (v - w);
+      if (Math.hypot(px - cx, py - cy) < HERO || !this.free(px, py, i)) continue;
+      o.px = px;
+      o.py = py;
+      return;
     }
   }
 

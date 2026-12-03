@@ -105,7 +105,7 @@ export class Orders {
     const g = this.g;
     const p = g.player.pos;
     g.sfx.unlock2();
-    g.toast(text);
+    g.news(text);
     g.particles.burst(p.x, 1.5, p.z, { count: 40, color: PARTY, speed: 6, up: 8, size: 0.14, life: 1.2, gravity: 10 });
   }
 
@@ -114,7 +114,7 @@ export class Orders {
   /** True when an order was just paid. */
   private tick(): boolean {
     const m = this.m;
-    if (!m.now && !m.soon && !m.big && !m.done && !m.offer.length) this.g.addTimer(1, () => this.g.toast('📋 Orders are open: tap the goal card'));
+    if (!m.now && !m.soon && !m.big && !m.done && !m.offer.length) this.g.addTimer(1, () => this.g.news('📋 Orders are open: tap the goal card'));
     for (const h of HORIZONS) {
       const slot = m[h];
       if (!slot) continue;
@@ -158,7 +158,7 @@ export class Orders {
     this.party(`${d.icon} Order done: ${d.text(slot.need, slot)}! +${pay.dust} dust`);
     g.react(h === 'big' ? 4 : h === 'soon' ? 3 : 2, `order-${h}`);
     if (chest) g.relics.announce(pay.chest);
-    if (h === 'big') g.addTimer(2, () => g.toast('📋 Choose your next big order'));
+    if (h === 'big') g.addTimer(2, () => g.news('📋 Choose your next big order'));
     g.hub.refresh();
   }
 

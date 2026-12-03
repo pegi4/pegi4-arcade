@@ -84,6 +84,10 @@ export interface Enemy {
   aggro: number;
   stun: number;
   lastHit: number;
+  /** Damage not told yet, and when it was last; a BLOCKED may come again. */
+  sum: number;
+  sumT: number;
+  blockT: number;
   /** Attack under way: seconds into the wind-up (0 = none), then left of the lunge. */
   wind: number;
   lunge: number;
@@ -859,6 +863,9 @@ export class Combat {
       aggro: 0,
       stun: 0,
       lastHit: -99,
+      sum: 0,
+      sumT: -99,
+      blockT: 0,
       wind: 0,
       lunge: 0,
       victim: null,
@@ -1037,7 +1044,10 @@ export class Combat {
         if ((dx / l) * Math.sin(e.yaw) + (dz / l) * Math.cos(e.yaw) > BRUTE.front) {
           dmg *= BRUTE.through;
           this.g.sfx.clang();
-          this.g.overlayText(e.pos, 'BLOCKED', 'info', 2.6);
+          if (this.g.time > e.blockT) {
+            e.blockT = this.g.time + 1.2;
+            this.g.overlayText(e.pos, 'BLOCKED', 'info', 2.6);
+          }
           this.g.particles.burst(e.pos.x + (dx / l) * 0.9, 1.1, e.pos.z + (dz / l) * 0.9, { count: 6, color: [0xffe14a, 0xffffff], speed: 4, up: 2, size: 0.08, life: 0.3 });
         }
       }
@@ -1069,7 +1079,13 @@ export class Combat {
     e.kz += (dz / l) * kb;
     this.g.particles.burst(e.pos.x, 0.9, e.pos.z, { count: 6, color: shielded ? [0xff5ad0, 0xffffff] : [0xffffff, 0xffe14a], speed: 3, up: 3, size: 0.09, life: 0.35 });
     if (!quiet) {
-      this.g.overlayText(e.pos, `-${fmt(Math.max(1, Math.round(dmg)))}`, 'bad', 1.6);
+      // many quick blows add up to one number
+      e.sum += dmg;
+      if (this.g.time - e.sumT > 0.4 || (e.hp <= 0 && e.kind !== 'zombie')) {
+        this.g.overlayText(e.pos, `-${fmt(Math.max(1, Math.round(e.sum)))}`, 'bad', 1.6);
+        e.sum = 0;
+        e.sumT = this.g.time;
+      }
       this.g.sfx.hit();
     }
     if (byPlayer) this.g.shake(0.12);

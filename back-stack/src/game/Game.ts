@@ -947,6 +947,13 @@ export class Game {
     this.toasts.push(text);
   }
 
+  /** Good news that can wait until a raid is over. */
+  news(text: string): void {
+    if (!this.danger.raidOn) this.toast(text);
+    else if (this.later.length < 4) this.later.push(text);
+  }
+  private later: string[] = [];
+
   /** Earned celebration, 1 tick … 5 spectacle (see systems/feel.ts). */
   react(tier: Tier, cause: string, pos?: THREE.Vector3): Tier {
     return this.feel.react(tier, cause, pos);
@@ -1247,6 +1254,11 @@ export class Game {
     const l = Math.hypot(dx, dz) || 1;
     this.moveAgent(p.pos, p.pos.x + (dx / l) * 0.35, p.pos.z + (dz / l) * 0.35, PLAYER.radius, null);
     this.overlayText(p.pos, `-${Math.round(dmg)}`, 'bad', 2.2);
+    if (p.hp > 0 && p.hp < this.maxHp * 0.3 && p.hp + dmg >= this.maxHp * 0.3) {
+      this.overlayText(p.pos, '❗ LOW HP', 'big', 3);
+      this.sfx.alarm();
+      this.feel.haptic('alarm');
+    }
     if (p.hp <= 0 && this.relics.revive()) return;
     if (p.hp <= 0) {
       p.hp = 0;
@@ -1404,9 +1416,9 @@ export class Game {
     }
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
-      if (st?.kind === 'catapult' && st.ammo < this.ammoCap('catapult') - TOWER.catapult.ammoPerItem) consider(t.padX, t.padZ, 'Load stones into the catapult');
+      if (st?.kind === 'catapult' && !this.danger.towerBroken(t.slot) && st.ammo < this.ammoCap('catapult') - TOWER.catapult.ammoPerItem) consider(t.padX, t.padZ, 'Load stones into the catapult');
     }
-    if (includeMason && this.world.mason && this.save.masonIn + this.masonInIncoming < this.caps.masonIn) consider(BUILDINGS.masonIn.x, BUILDINGS.masonIn.z, 'Turn stones into bricks at the Stonemason');
+    if (includeMason && this.world.mason && !this.danger.isBroken('mason') && this.save.masonIn + this.masonInIncoming < this.caps.masonIn) consider(BUILDINGS.masonIn.x, BUILDINGS.masonIn.z, 'Turn stones into bricks at the Stonemason');
     return best;
   }
 
@@ -1678,6 +1690,7 @@ export class Game {
       this.hudT = 0.1;
       this.syncHud(false);
     }
+    if (this.later.length && !this.danger.raidOn) for (const t of this.later.splice(0)) this.toast(t);
     this.saveT += dt;
     if (this.saveT > 4) {
       this.saveT = 0;
@@ -1859,6 +1872,8 @@ export class Game {
     if (nodes.length && !echo) this.chargeFrenzy();
   }
 
+  private critT = -9;
+
   /** 15% chance (30% in FRENZY) of a 3x critical strike, with fanfare. */
   private critRoll(at: THREE.Vector3, foe = false): number {
     if (Math.random() >= (this.frenzyT > 0 ? 0.3 : 0.15) + this.atlas.crit) return 1;
@@ -1866,7 +1881,11 @@ export class Game {
     this.sfx.crit();
     this.shake(0.28);
     this.feel.haptic('crit');
-    this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', 'big');
+    // one word for a whole swing
+    if (this.time - this.critT > 0.3) {
+      this.critT = this.time;
+      this.overlay.text(this.tmp.set(at.x, 2.4, at.z), 'CRIT!', 'big');
+    }
     this.particles.burst(at.x, 1.2, at.z, { count: 14, color: [0xffffff, 0xffe14a, 0xff9f1c], speed: 6, up: 4, size: 0.12, life: 0.5 });
     return foe ? this.relics.critFoe() : 3;
   }
@@ -2732,7 +2751,6 @@ export class Game {
       p.carrier.localToWorld(Math.min(top, BADGE_H), this.tmp);
       this.overlay.setMax(this.tmp, cam, this.time);
     } else this.overlay.setMax(null, cam, this.time);
-    if (p.hp < this.maxHp) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), p.hp / this.maxHp, cam, 'hp');
     for (const e of this.combat.enemies) {
       const mark = e.elite ? AFFIX[e.elite].icon : RAIDER_MARK[e.kind];
       // a horde has no time for bars
@@ -2748,6 +2766,9 @@ export class Game {
     }
     this.renown.bars(cam);
     this.danger.bars(cam);
+    // you: over everything else
+    const life = p.hp / this.maxHp;
+    if (p.dead <= 0 && (life < 1 || this.combat.waveActive)) this.overlay.bar(this.tmp.set(p.pos.x, p.pos.y + 1.95, p.pos.z), life, cam, life > 0.6 ? 'me' : life > 0.3 ? 'me mid' : 'me low');
     for (const t of this.combat.towers) {
       const st = this.save.towers[t.slot];
       if (!st || this.danger.towerBroken(t.slot)) continue;
@@ -2775,7 +2796,7 @@ export class Game {
         if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: `✨ ${nodeLabel(n.kind).verb} the golden ${nodeLabel(n.kind).name}!` };
       }
     }
-    const first = defenceHint(this);
+    const first = this.danger.raidOn ? null : defenceHint(this);
     // standing on a build pad you can't pay into: say exactly what's missing
     for (const u of UNLOCKS) {
       const pad = this.padById.get(u.id);
@@ -2788,7 +2809,12 @@ export class Game {
       const tip = (rem.plank ?? 0) > 0 && c.countOf('log') > 0 ? ' (logs → planks at the Sawmill)' : (rem.brick ?? 0) > 0 && c.countOf('stone') > 0 ? ' (stones → bricks at the Stonemason)' : '';
       return { x: u.x, z: u.z, hint: `${u.label} needs ${parts}${tip}` };
     }
+    // in a raid: the raid
+    if (this.danger.raidOn) return this.danger.raidHint();
     if (first) return first;
+    // what is broken comes before every chore
+    const broken = this.danger.repairHint() ?? this.wallHint();
+    if (broken) return broken;
     const stones = c.countOf('stone');
     if (stones > 0) {
       // the always-hungry stonemason only takes over the hint for a real load or when close by
@@ -2796,18 +2822,6 @@ export class Game {
       const sink = this.stoneSink(stones >= 6 || c.full || nearMason);
       if (sink) return sink;
       if (stones >= 6 || c.full) return { x: BUILDINGS.marketIn.x, z: BUILDINGS.marketIn.z, hint: 'Sell spare stones at the Market' };
-    }
-    const fix = this.danger.repairHint();
-    if (fix) return fix;
-    // damaged walls: send repair material their way
-    const repairable = c.countOf('plank') + c.countOf('log') + c.countOf('brick');
-    if (repairable > 0) {
-      for (const w of this.walls.list) {
-        if (w.hp < this.walls.maxHp() * (w.down ? 1 : 0.6)) {
-          const u = UNLOCK_BY_ID[w.def.id];
-          return { x: u.x, z: u.z, hint: w.down ? `Rebuild the ${u.label} with planks` : `Repair the ${u.label}` };
-        }
-      }
     }
     const spire = this.spire.hint();
     if (spire) return spire;
@@ -2856,6 +2870,27 @@ export class Game {
     if (s.unlocks.north?.done && !s.unlocks.quarry?.done && c.countOf('plank') >= 4) return { x: UNLOCK_BY_ID.quarry.x, z: UNLOCK_BY_ID.quarry.z, hint: 'Build the bridge with planks & stone' };
     if (logs > 0) return { x: BUILDINGS.sawmillIn.x, z: BUILDINGS.sawmillIn.z, hint: 'Drop logs at the Sawmill' };
     return null;
+  }
+
+  /** Damaged walls: where to take the repair goods on the back (`down`: only smashed ones). */
+  wallHint(down = false): { x: number; z: number; hint: string } | null {
+    const c = this.player.carrier;
+    if (c.countOf('plank') + c.countOf('log') + c.countOf('brick') === 0) return null;
+    const p = this.player.pos;
+    let best: UnlockDef | null = null;
+    let smashed = false;
+    let bd = Infinity;
+    for (const w of this.walls.list) {
+      if (w.down ? false : down || w.hp >= this.walls.maxHp() * 0.6) continue;
+      const u = UNLOCK_BY_ID[w.def.id];
+      // smashed ones first
+      const d = Math.hypot(u.x - p.x, u.z - p.z) + (w.down ? 0 : 100);
+      if (d >= bd) continue;
+      bd = d;
+      best = u;
+      smashed = w.down;
+    }
+    return best && { x: best.x, z: best.z, hint: smashed ? `🔨 Rebuild the ${best.label}` : `Repair the ${best.label}` };
   }
 
   /** An unlock that can be worked on now still needs this. */
