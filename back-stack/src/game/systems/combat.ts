@@ -14,7 +14,7 @@ import type { Worker } from './workers';
 import type { Game } from '../Game';
 import { HORDE, INTRO, RAID, SIDE_NAME, planRaid, type Fresh, type RaidPlan, type Side, type Unit } from '../raids';
 import { Raiders } from './raiders';
-import { AGGRO, BRUTE, MAX_STRIKERS, RAIDER, SHAMAN, SIGHT, SPIKES, STRONG, TO_HEART, WALL_BLOW, roleMix, smashMul, spikes, strongDmg, strongHp, type RaiderDef, type RaiderKind, type Role } from '../danger';
+import { AGGRO, BRUTE, MAX_STRIKERS, RAIDER, SHAMAN, SIGHT, SPIKES, STRONG, TO_HEART, WALL_BLOW, crowdHp, roleMix, smashMul, spikes, strongDmg, strongHp, type RaiderDef, type RaiderKind, type Role } from '../danger';
 import { AFFIX, ELITE, SCALE_FROM, SIEGE, WARLORD, type Affix, eliteChance, waveDmgMul, waveHpMul } from '../war';
 import { Rings } from '../fx/rings';
 import { angleLerp, bezier, damp, fmt } from '../util';
@@ -114,6 +114,8 @@ export interface WaveCtx {
   smash?: number;
   guard?: number;
   rush?: number;
+  /** Part of hpMul that is for hitting many at once. */
+  crowd?: number;
 }
 
 /** Something a Bomber left behind. */
@@ -380,7 +382,8 @@ export class Combat {
     const plan = this.planNext();
     const boss = plan.kings > 0;
     // as strong as the player is right now: nothing bought in the middle of it changes that
-    const strong = strongHp(g.power * g.war.blade(), g.cleave, s.meta.stars);
+    const crowd = crowdHp(g.cleave);
+    const strong = strongHp(g.power * g.war.blade(), s.meta.stars) * crowd;
     const mercy = g.danger.mercy;
     this.begin({
       n,
@@ -390,6 +393,7 @@ export class Combat {
       smash: smashMul(n, rank, s.meta.seasons) * mercy,
       guard: Math.pow(strong * mercy, STRONG.guard),
       rush: 1 + STRONG.rushRank * rank,
+      crowd,
     });
     g.danger.beginWave();
     if (called) g.danger.touched();
@@ -400,12 +404,12 @@ export class Combat {
     this.burstT = 0;
     this.horde = plan.horde;
     this.plan = null;
-    const from = list(plan.sides.map((x) => SIDE_NAME[x]));
+    const from = list(plan.sides);
     this.g.sfx.horn();
     // one dragon per 10th wave, ever (a reload mid-wave can't summon another hoard)
     if (plan.dragon) this.dragonIn(n, 6);
     else if (plan.horde) this.g.sfx.howl();
-    if (!plan.dragon || plan.sides.length > 1) this.g.toast(plan.horde ? `🧟 Wave ${n}: NIGHT HORDE from the ${from}!` : boss ? `👑 Wave ${n}: the Goblin King comes from the ${from}!` : `⚔️ Wave ${n}: raiders from the ${from}!`);
+    if (!plan.dragon || plan.sides.length > 1) this.g.toast(plan.horde ? `🧟 Wave ${n}: NIGHT HORDE from ${from}!` : boss ? `👑 Wave ${n}: the Goblin King comes from ${from}!` : `⚔️ Wave ${n}: raiders from ${from}!`);
     if (plan.horde && plan.fresh === 'zombie') this.introduce('zombie');
     this.g.shake(boss ? 0.5 : 0.25);
   }
@@ -675,7 +679,7 @@ export class Combat {
         const at = side === 'n' || side === 's' ? (e === 0 ? { x, z: side === 'n' ? r.z0 + M : r.z1 - M } : { x: e === 1 ? r.x0 + M : r.x1 - M, z }) : e === 0 ? { x: side === 'w' ? r.x0 + M : r.x1 - M, z } : { x, z: e === 1 ? r.z0 + M : r.z1 - M };
         // far enough to be seen coming, close enough to arrive with the others
         const d = Math.hypot(at.x, at.z);
-        if (d < 19 || d > 36 || !g.walkable(at.x, at.z, 0.4) || (at.x - p.x) ** 2 + (at.z - p.z) ** 2 < 36) continue;
+        if (d < 22 || d > 36 || !g.walkable(at.x, at.z, 0.4) || (at.x - p.x) ** 2 + (at.z - p.z) ** 2 < 36) continue;
         // out of the wild rather than out of a region the player owns
         let shared = false;
         for (const o of ZONES) {
@@ -761,7 +765,7 @@ export class Combat {
     rig.root.scale.setScalar(scale);
     rig.material.color.setHex(elite ? AFFIX[elite].tint : warlord ? 0xff9a8a : 0xffffff);
     if (!body) this.g.scene.add(rig.root);
-    const hp = o.minion ?? (raid ? RAIDER[kind as RaiderKind] : def).hp(wave ? ctx.n : this.g.save.wave + 1) * (wave ? ctx.hpMul : 1) * (elite ? ELITE.hp : 1) * (small ? 0.5 : 1) * (warlord ? WARLORD.hp : 1);
+    const hp = o.minion ?? (raid ? RAIDER[kind as RaiderKind] : def).hp(wave ? ctx.n : this.g.save.wave + 1) * (wave ? ctx.hpMul : 1) * (elite ? ELITE.hp : 1) * (small ? 0.5 : 1) * (warlord ? WARLORD.hp : 1) * (raid && (kind === 'boss' || kind === 'brute') ? Math.pow(ctx.crowd ?? 1, kind === 'boss' ? -0.9 : -0.5) : 1);
     if (kind === 'boss') {
       this.g.sfx.horn();
       this.g.shake(0.4);
@@ -1000,7 +1004,7 @@ export class Combat {
     return false;
   }
 
-  private hit(e: Enemy, dmg: number, fromX: number, fromZ: number, byPlayer: boolean, crit: boolean): void {
+  private hit(e: Enemy, dmg: number, fromX: number, fromZ: number, byPlayer: boolean, crit: boolean, quiet = false): void {
     const shielded = this.bannered(e);
     if (shielded) dmg *= 0.5;
     e.hp -= dmg;
@@ -1013,9 +1017,11 @@ export class Combat {
     e.kx += (dx / l) * kb;
     e.kz += (dz / l) * kb;
     this.g.particles.burst(e.pos.x, 0.9, e.pos.z, { count: 6, color: shielded ? [0xff5ad0, 0xffffff] : [0xffffff, 0xffe14a], speed: 3, up: 3, size: 0.09, life: 0.35 });
-    this.g.overlayText(e.pos, `-${fmt(Math.max(1, Math.round(dmg)))}`, 'bad', 1.6);
+    if (!quiet) {
+      this.g.overlayText(e.pos, `-${fmt(Math.max(1, Math.round(dmg)))}`, 'bad', 1.6);
+      this.g.sfx.hit();
+    }
     if (byPlayer) this.g.shake(0.12);
-    this.g.sfx.hit();
     if (e.hp <= 0) this.down(e, byPlayer, crit);
     else if (e.warlord) this.callAdds(e);
   }
@@ -1262,7 +1268,7 @@ export class Combat {
       if (s.waveTimer <= 10 && !this.warned) {
         this.warned = true;
         const next = this.planNext();
-        g.toast(next.horde ? '🌙 Night falls early: the dead are coming!' : `Raid in 10 s from the ${list(next.sides.map((x) => SIDE_NAME[x]))}`);
+        g.toast(next.horde ? '🌙 Night falls early: the dead are coming!' : `Raid in 10 s from ${list(next.sides)}`);
       }
       if (s.waveTimer <= 5 && s.waveTimer > 0) g.sfx.tick();
       if (s.waveTimer <= 0) this.startWave();
@@ -1930,7 +1936,7 @@ export class Combat {
     if (this.blow(e, dt)) {
       g.walls.damage(w, R.smash * WALL_BLOW * (e.elite === 'bomber' ? 3 : 1) * (this.ctx.smash ?? 1), wp);
       const sharp = spikes(g.save.upgrades.walls) * (e.kind === 'boss' ? SPIKES.boss : 1);
-      if (sharp > 0 && !w.down) this.hit(e, e.maxHp * sharp, wp.x, wp.z, false, false);
+      if (sharp > 0 && !w.down) this.hit(e, e.maxHp * sharp, wp.x, wp.z, false, false, true);
     }
     return 0;
   }
@@ -2136,7 +2142,9 @@ export function styleOf(look: string): HumanoidStyle {
   return { ...ENEMY_STYLE[kind], ...(role ? ROLE_STYLE[kind as 'goblin'][role] : null) };
 }
 
-/** North, East and South. */
-function list(names: string[]): string {
-  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+/** the North, East and South. */
+function list(sides: Side[]): string {
+  if (sides.length > 3) return 'all sides';
+  const names = sides.map((x) => SIDE_NAME[x]);
+  return 'the ' + (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 }

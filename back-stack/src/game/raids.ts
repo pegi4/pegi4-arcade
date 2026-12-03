@@ -43,6 +43,9 @@ const SPECIAL: Record<Special, { from: number; every: number; max: number; inste
 };
 export const SPECIALS = Object.keys(SPECIAL) as Special[];
 
+/** Raiders of a plain wave; the first waves are small. */
+const SIZE = { from: 5, goblins: 30, bandits: 12, perWave: 2.5, banditsPerWave: 0.65, veteran: 3 };
+
 export const HORDE = {
   every: 6,
   base: 9,
@@ -121,8 +124,10 @@ export function planRaid(o: PlanInput): RaidPlan {
     if (!o.seen.includes('zombie')) fresh = 'zombie';
     else if (m >= 12 && o.seen.includes('shaman')) for (let i = 0; i < 1 + Math.floor(m / 24); i++) pool.push('shaman');
   } else {
-    let goblins = Math.min(26, Math.round(2 + n * 2 + rank * STRONG.goblins));
-    let bandits = Math.min(10, (n >= 3 ? Math.floor((n - 1) / 2) : 0) + Math.round(rank * STRONG.bandits));
+    const c = SIZE;
+    const tough = n >= c.from || seasons > 0;
+    let goblins = Math.min(c.goblins, Math.round(2 + n * (tough ? c.perWave : 2) + (seasons ? c.veteran : 0) + rank * STRONG.goblins));
+    let bandits = Math.min(c.bandits, Math.floor(n >= 3 ? (n - 1) * (tough ? c.banditsPerWave : 0.5) : 0) + Math.round(rank * STRONG.bandits));
     for (const k of SPECIALS) {
       const d = SPECIAL[k];
       if (m < d.from) continue;
@@ -130,10 +135,10 @@ export function planRaid(o: PlanInput): RaidPlan {
       // one new face per wave, and never together with a king
       if (!known && (fresh || kings)) continue;
       if (!known) fresh = k;
-      const c = known ? Math.min(d.max, 1 + Math.floor((m - d.from) / d.every)) : 1;
-      for (let i = 0; i < c; i++) pool.push(k);
-      if (d.instead === 'goblin') goblins = Math.max(2, goblins - c);
-      else bandits = Math.max(0, bandits - c);
+      const add = known ? Math.min(d.max, 1 + Math.floor((m - d.from) / d.every)) : 1;
+      for (let i = 0; i < add; i++) pool.push(k);
+      if (d.instead === 'goblin') goblins = Math.max(2, goblins - add);
+      else bandits = Math.max(0, bandits - add);
     }
     for (let i = 0; i < goblins; i++) pool.push('goblin');
     for (let i = 0; i < bandits; i++) pool.push('bandit');

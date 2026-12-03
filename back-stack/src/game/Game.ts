@@ -164,7 +164,7 @@ export class Game {
   walls: Walls;
   dragon: Dragon;
   danger: Danger;
-  private night: Night;
+  night: Night;
   factories: Factories;
   feel: Feel;
   hub: Hub;

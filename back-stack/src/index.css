@@ -579,11 +579,11 @@ body,
   pointer-events: none;
 }
 .toasts.below {
-  top: calc(28% + 104px);
+  top: calc(max(28%, var(--safe-top) + 126px) + 104px);
 }
 .intro-card {
   position: absolute;
-  top: 28%;
+  top: max(28%, calc(var(--safe-top) + 126px));
   left: 50%;
   width: min(350px, calc(100vw - 28px));
   transform: translateX(-50%);
@@ -599,6 +599,12 @@ body,
   pointer-events: none;
   animation: introIn 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
+@keyframes introInLeft {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
 .intro-ico {
   font-size: 40px;
   line-height: 1;
@@ -613,6 +619,28 @@ body,
 .intro-txt b {
   font-size: 19px;
   color: #ffc07a;
+}
+@media (max-width: 620px) {
+  /* beside the walls panel */
+  .intro-card {
+    top: max(28%, calc(var(--safe-top) + 236px));
+    left: 10px;
+    width: calc(100vw - 142px);
+    max-width: 350px;
+    transform: none;
+    animation-name: introInLeft;
+    gap: 8px;
+    padding: 8px 10px 8px 8px;
+  }
+  .intro-txt {
+    font-size: 13px;
+  }
+  .intro-txt b {
+    font-size: 17px;
+  }
+  .toasts.below {
+    top: calc(max(28%, var(--safe-top) + 236px) + 148px);
+  }
 }
 @keyframes introIn {
   from {

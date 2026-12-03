@@ -31,9 +31,14 @@ export const STRONG = {
   guard: 0.7,
 };
 
-/** Raider HP factor for this hit strength, this many enemies per swing and this many stars. */
-export function strongHp(hit: number, cleave: number, stars: number): number {
-  return Math.pow(Math.max(1, hit), STRONG.hit) * (1 + STRONG.cleave * Math.max(0, cleave - 2)) * (1 + STRONG.stars * Math.log10(1 + Math.max(0, stars)));
+/** … and for hitting this many at once (kings stand alone and don't get it). */
+export function crowdHp(cleave: number): number {
+  return 1 + STRONG.cleave * Math.max(0, cleave - 2);
+}
+
+/** Raider HP factor for this hit strength and this many stars. */
+export function strongHp(hit: number, stars: number): number {
+  return Math.pow(Math.max(1, hit), STRONG.hit) * (1 + STRONG.stars * Math.log10(1 + Math.max(0, stars)));
 }
 
 /** Raider damage factor for this max HP, Plate (share of the damage that gets through) and wave. */
@@ -91,7 +96,7 @@ export const RAIDER: Record<RaiderKind, RaiderDef> = {
 };
 
 /** Chance that a wrecker goes straight for the Heart. */
-export const TO_HEART = 0.35;
+export const TO_HEART = 0.5;
 
 /** Archers shoot from this far and walk away from anyone closer than `near`. */
 export const ARCHER = { range: 10, near: 4.2, flee: 2, stand: 2.6, speed: 15, draws: 4 };
@@ -119,7 +124,7 @@ export function roleMix(kind: RaiderKind, n: number, seasons: number): [number, 
 // ---- the camp
 
 export const CAMP_HP = {
-  heart: 420,
+  heart: 320,
   building: 150,
   buildingPerWall: 14,
   tower: 140,
@@ -137,7 +142,7 @@ export const CAMP_HP = {
 };
 
 /** Blows on a wall count this much more than on anything else. */
-export const WALL_BLOW = 1.8;
+export const WALL_BLOW = 2.5;
 /** Walls: HP per level; from stone on their spikes hurt whoever bashes them (share of its HP per blow, kings a tenth). */
 export const SPIKES = { from: 4, base: 0.03, perLevel: 0.0035, boss: 0.1 };
 export function wallHp(level: number): number {

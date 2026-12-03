@@ -387,8 +387,11 @@ export class Raiders {
     const r = this.renderer;
     r.begin(g.camera);
     const rings = this.c.rings;
+    // they catch the moonlight
+    const pale = 1 + g.night.level * 1.1;
     for (const e of this.c.enemies) {
       if (!e.body) continue;
+      if (e.kind === 'zombie') e.body.material.color.setRGB(pale * 0.92, pale, pale * 0.95);
       if (e.state === 'dying' && e.rise <= 0 && e.dieT > 0.45) continue;
       if (!r.push(e.body)) continue;
       if (e.state !== 'dying') {
@@ -455,6 +458,6 @@ export class Raiders {
     const a = b.pose.body;
     const y = (1.28 * Math.cos(a) - 0.24 * Math.sin(a) + b.pose.bob) * k + b.root.position.y;
     const f = (1.28 * Math.sin(a) + 0.24 * Math.cos(a)) * k;
-    for (const sx of [-0.1, 0.1]) this.renderer.light(b.root.position.x + s * f + c * sx * k, y, b.root.position.z + c * f - s * sx * k, 0.055 * k, dim < 1 ? 0x2a5a1a : 0xb6ff3a);
+    for (const sx of [-0.1, 0.1]) this.renderer.light(b.root.position.x + s * f + c * sx * k, y, b.root.position.z + c * f - s * sx * k, 0.07 * k, dim < 1 ? 0x2a5a1a : 0xb6ff3a);
   }
 }
