@@ -12,7 +12,7 @@ import type { Site } from './danger';
 import type { Wall } from './walls';
 import type { Worker } from './workers';
 import type { Game } from '../Game';
-import { HORDE, INTRO, RAID, SIDE_NAME, planRaid, type Fresh, type RaidPlan, type Side, type Unit } from '../raids';
+import { HORDE, INTRO, RAID, SIDE_NAME, isHorde, planRaid, type Fresh, type RaidPlan, type Side, type Unit } from '../raids';
 import { Raiders } from './raiders';
 import { AGGRO, BRUTE, MAX_STRIKERS, RAIDER, SHAMAN, SIGHT, SPIKES, STRONG, TO_HEART, WALL_BLOW, crowdHp, roleMix, smashMul, spikes, strongDmg, strongHp, type RaiderDef, type RaiderKind, type Role } from '../danger';
 import { AFFIX, ELITE, SCALE_FROM, SIEGE, WARLORD, type Affix, eliteChance, waveDmgMul, waveHpMul } from '../war';
@@ -436,7 +436,8 @@ export class Combat {
   /** It is getting dark (a Night Horde is on, or close). */
   get darkening(): boolean {
     if (this.waveActive) return this.horde;
-    return this.g.save.waveTimer <= HORDE.dusk && !!this.preview()?.horde;
+    const s = this.g.save;
+    return s.waveTimer <= HORDE.dusk && !s.danger.wait && !this.g.finale && isHorde(s.wave + 1);
   }
 
   /** Somebody new: told once, ever. */
