@@ -146,7 +146,7 @@ export const MARKET = {
 
 export const WAVES = {
   firstDelay: 120,
-  interval: 150,
+  interval: 180,
 };
 
 export const UPGRADE_MAX = {

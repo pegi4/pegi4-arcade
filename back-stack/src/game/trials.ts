@@ -35,8 +35,9 @@ export const OFFER_BY = Object.fromEntries(OFFER.map((d) => [d.t, d])) as Record
 /**
  * Offering steps by trial rank, measured with a bot that plays the real game: the
  * second and third season are where players get strong fast, later it levels off.
+ * (A fifth less than at first: defending the camp takes its share of a season.)
  */
-const GROWTH = [0, 3.2, 6.4, 9.5, 12.5, 13.8, 14.8, 15.7, 16.5, 17.2, 17.9, 18.5, 19];
+const GROWTH = [0, 2.5, 4.9, 7.4, 9.7, 10.7, 11.4, 12.1, 12.7, 13.2, 13.7, 14.2, 14.6];
 /** Trials stop growing at this rank. */
 export const MAX_TRIAL = GROWTH.length - 1;
 

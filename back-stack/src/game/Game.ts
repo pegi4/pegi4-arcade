@@ -1254,8 +1254,8 @@ export class Game {
       p.hp = 0;
       this.feel.haptic('boss');
       p.dead = this.danger.raidOn ? REGEN.down : 2.2;
-      // drop half of the stack (a siege and the Elder take nothing)
-      const drop = this.siege.active || this.finale ? 0 : Math.ceil(p.carrier.count / 2);
+      // drop half of the stack, in a raid a quarter (a siege and the Elder take nothing)
+      const drop = this.siege.active || this.finale ? 0 : Math.ceil(p.carrier.count / (this.danger.raidOn ? 4 : 2));
       for (let i = 0; i < drop; i++) {
         const t = p.carrier.take(CARRY_TYPES, this.tmp);
         if (t) this.pickups.spawn(t, this.tmp.x, this.tmp.y, this.tmp.z, 1, 3.5);

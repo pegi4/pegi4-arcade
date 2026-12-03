@@ -106,15 +106,15 @@ export interface RaiderDef {
 const NO_LOOT = { items: 0, maxItems: 0, coins: 0, purse: 0, secs: 0 };
 
 export const RAIDER: Record<RaiderKind, RaiderDef> = {
-  goblin: { hp: (n) => 3.4 + n * 0.4, dmg: 1.05, wind: 0.5, cool: 1.3, from: 2, r: 0.7, rush: 1.5, knock: 5, stun: 0.4, knock2: 1, smash: 4.4, items: 0.08, maxItems: 60, coins: 0.06, purse: 0.006, secs: 8, bash: 1 },
-  bandit: { hp: (n) => 10.5 + n * 1.2, dmg: 2.5, wind: 0.65, cool: 1.6, from: 2.2, r: 0.85, rush: 1.55, knock: 2.6, stun: 0.25, knock2: 0.4, smash: 10, items: 0.14, maxItems: 100, coins: 0.1, purse: 0.01, secs: 14, bash: 2 },
+  goblin: { hp: (n) => 3.4 + n * 0.4, dmg: 1.05, wind: 0.5, cool: 1.3, from: 2, r: 0.7, rush: 1.5, knock: 5, stun: 0.4, knock2: 1, smash: 5.6, items: 0.08, maxItems: 60, coins: 0.06, purse: 0.006, secs: 8, bash: 1 },
+  bandit: { hp: (n) => 10.5 + n * 1.2, dmg: 2.5, wind: 0.65, cool: 1.6, from: 2.2, r: 0.85, rush: 1.55, knock: 2.6, stun: 0.25, knock2: 0.4, smash: 13, items: 0.14, maxItems: 100, coins: 0.1, purse: 0.01, secs: 14, bash: 2 },
   boss: { hp: (n) => 40 + n * 3.4, dmg: 4.2, wind: 0.85, cool: 2, from: 3, r: 1.9, rush: 1.35, knock: 0.6, stun: 0, knock2: 0.2, smash: 16, items: 0.2, maxItems: 150, coins: 0.2, purse: 0.03, secs: 40, bash: 3 },
   archer: { hp: (n) => 3 + n * 0.45, dmg: 2, wind: 0.85, cool: 2.4, from: 10, r: 0.75, rush: 1.25, knock: 5, stun: 0.4, knock2: 1, smash: 3, bash: 1, ...NO_LOOT },
   brute: { hp: (n) => 30 + n * 2.8, dmg: 3.6, wind: 0.95, cool: 2.4, from: 2.8, r: 1.6, rush: 1.1, knock: 0.2, stun: 0, knock2: 0.1, smash: 26, bash: 3, ...NO_LOOT },
   torcher: { hp: (n) => 5.5 + n * 0.8, dmg: 2.6, wind: 0.8, cool: 4.2, from: 6.5, r: 1.2, rush: 1.2, knock: 4, stun: 0.35, knock2: 0.8, smash: 5, bash: 1, ...NO_LOOT },
   shaman: { hp: (n) => 7 + n, dmg: 1.6, wind: 0.8, cool: 3.2, from: 2, r: 0.8, rush: 1.15, knock: 4, stun: 0.4, knock2: 0.8, smash: 4, bash: 1, ...NO_LOOT },
-  ironclad: { hp: (n) => 20 + n * 2.4, dmg: 2.5, wind: 0.8, cool: 1.8, from: 2.3, r: 1, rush: 1.3, knock: 1, stun: 0.15, knock2: 0.2, smash: 17, bash: 2, ...NO_LOOT },
-  zombie: { hp: (n) => 3.2 + n * 0.5, dmg: 1.4, wind: 0.55, cool: 1.5, from: 1.7, r: 0.65, rush: 1.15, knock: 3.5, stun: 0.3, knock2: 1.2, smash: 3.2, bash: 1, ...NO_LOOT },
+  ironclad: { hp: (n) => 20 + n * 2.4, dmg: 2.5, wind: 0.8, cool: 1.8, from: 2.3, r: 1, rush: 1.3, knock: 1, stun: 0.15, knock2: 0.2, smash: 13, bash: 2, ...NO_LOOT },
+  zombie: { hp: (n) => 3.2 + n * 0.5, dmg: 1.4, wind: 0.55, cool: 1.5, from: 1.7, r: 0.65, rush: 1.15, knock: 3.5, stun: 0.3, knock2: 1.2, smash: 3.9, bash: 1, ...NO_LOOT },
 };
 
 /** Chance that a wrecker goes straight for the Heart. */
@@ -125,7 +125,7 @@ export const ARCHER = { range: 10, near: 4.2, flee: 2, stand: 2.6, speed: 15, dr
 /** A Brute's shield: what gets through from the front, and how long it is open after a blow. Towers and guards hit it harder. */
 export const BRUTE = { through: 0.25, front: 0.3, open: 1.3, tower: 1.5, turn: 2.6 };
 /** Arrows, rocks and guards hardly get through an Ironclad, and only a little of them to a king. Spikes hurt both a tenth as much. */
-export const IRONCLAD = { through: 0.035, toHeart: 0.8, stubborn: 6.5, wall: 2 };
+export const IRONCLAD = { through: 0.035, toHeart: 0.8, stubborn: 6.5, wall: 3 };
 export const KING_THROUGH = 0.15;
 export const SHAMAN = { range: 6, heal: 0.16, haste: 3.6, speed: 1.35, near: 5 };
 /** Fire: seconds it burns when nobody puts it out, its damage per second (share of the maximum), and how fast standing by puts it out. */
@@ -149,7 +149,7 @@ export function roleMix(kind: RaiderKind, n: number, seasons: number): [number, 
 // ---- the camp
 
 export const CAMP_HP = {
-  heart: 285,
+  heart: 270,
   building: 150,
   buildingPerWall: 14,
   tower: 140,
@@ -167,7 +167,7 @@ export const CAMP_HP = {
 };
 
 /** Blows on a wall count this much more than on anything else. */
-export const WALL_BLOW = 1.9;
+export const WALL_BLOW = 1.5;
 /** Walls: HP per level; from stone on their spikes hurt whoever bashes them (share of its HP per blow, kings and Ironclads a tenth). */
 export const SPIKES = { from: 4, base: 0.015, perLevel: 0.002, boss: 0.1 };
 export function wallHp(level: number): number {

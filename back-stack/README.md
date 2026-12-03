@@ -24,7 +24,7 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 3. Pick up planks and sell them at the **Market**. Customers line up and pay 3× the log price.
 4. Collect the **Gold** pile, then spend it at the **Upgrade** station on speed, chop power and reach, back capacity, helpers, and a mini tractor.
 5. Unlock **North Woods → Bridge & Quarry → West Grove → Pine Ridge**, plus arrow towers and catapults.
-6. A raid arrives every 2½ minutes and wants the **Camp Heart**, the fire in the middle. Fight, build towers and walls, and refill the towers with logs (arrows) or stones (catapult rocks). Every 5th wave brings a **Goblin King**. See Raids below.
+6. A raid arrives every 3 minutes and wants the **Camp Heart**, the fire in the middle. Fight, build towers and walls, and refill the towers with logs (arrows) or stones (catapult rocks). Every 5th wave brings a **Goblin King**. See Raids below.
 
 ## Raids
 
