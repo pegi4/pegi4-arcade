@@ -110,7 +110,7 @@ const MOON = new THREE.Color(0xa8d0ff);
 const HEMI_DAY = new THREE.Color(0xdff4ff);
 const HEMI_DUSK = new THREE.Color(0x8f86ff);
 /** Told apart from afar. */
-const RAIDER_MARK: Partial<Record<EnemyKind, string>> = { archer: INTRO.archer.icon, brute: INTRO.brute.icon, torcher: INTRO.torcher.icon, shaman: INTRO.shaman.icon };
+const RAIDER_MARK: Partial<Record<EnemyKind, string>> = { archer: INTRO.archer.icon, ironclad: INTRO.ironclad.icon, brute: INTRO.brute.icon, torcher: INTRO.torcher.icon, shaman: INTRO.shaman.icon };
 
 /** Golden events happen this close to the player. */
 /** The MAX badge and floating numbers stay this close to the player, however tall the stack. */
@@ -1752,7 +1752,8 @@ export class Game {
     // auto-action: enemies first, then trees/rocks
     const reach = this.reach;
     if (p.swingT < 0) {
-      const enemy = this.combat.nearest(p.pos.x, p.pos.z, reach + 0.7);
+      // a raid is not fought by a phone that lies on the table
+      const enemy = this.danger.dozing ? null : this.combat.nearest(p.pos.x, p.pos.z, reach + 0.7);
       if (enemy) this.swingTarget = { enemy };
       else if (this.dragon.landed && this.dragon.alt < 1 && Math.hypot(this.dragon.pos.x - p.pos.x, this.dragon.pos.z - p.pos.z) < reach + 2.2) this.swingTarget = { dragon: true };
       else {

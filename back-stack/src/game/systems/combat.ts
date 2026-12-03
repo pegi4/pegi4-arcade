@@ -15,7 +15,7 @@ import type { Worker } from './workers';
 import type { Game } from '../Game';
 import { HORDE, INTRO, RAID, SIDE_NAME, isHorde, planRaid, type Fresh, type RaidPlan, type Side, type Unit } from '../raids';
 import { Raiders } from './raiders';
-import { AGGRO, BRUTE, MAX_STRIKERS, RAIDER, SHAMAN, SIGHT, SPIKES, STRONG, TO_HEART, WALL_BLOW, crowdHp, roleMix, smashMul, spikes, strongDmg, strongHp, type RaiderDef, type RaiderKind, type Role } from '../danger';
+import { AGGRO, BRUTE, IRONCLAD, KING_THROUGH, MAX_STRIKERS, RAIDER, SHAMAN, SIGHT, SPIKES, STRONG, TO_HEART, WALL_BLOW, crowdHp, raidLevel, roleMix, smashMul, soloHp, spikes, strongDmg, strongHp, type RaiderDef, type RaiderKind, type Role } from '../danger';
 import { AFFIX, ELITE, SCALE_FROM, SIEGE, WARLORD, type Affix, eliteChance, waveDmgMul, waveHpMul } from '../war';
 import { Rings } from '../fx/rings';
 import { angleLerp, bezier, damp, fmt } from '../util';
@@ -97,7 +97,7 @@ export interface Enemy {
   mark: Site | Wall | null;
   /** Seconds a Shaman's chant still drives it. */
   haste: number;
-  /** Archer: seconds spent backing off. Brute: seconds its shield is open. */
+  /** Archer: seconds spent backing off; Ironclad: until it clangs again. Brute: seconds its shield is open. */
   kite: number;
   open: number;
   /** Zombie: seconds on the ground until it gets up again; it did. */
@@ -114,6 +114,7 @@ export interface WaveCtx {
   /** Raids: how hard they smash walls and the camp, how strong guards are, how fast they run at you. */
   smash?: number;
   guard?: number;
+  tower?: number;
   rush?: number;
   /** Part of hpMul that is for hitting many at once. */
   crowd?: number;
@@ -167,7 +168,7 @@ const WALL_DMG: Partial<Record<EnemyKind, number>> = { goblin: 2, bandit: 5, bos
 /** Seconds a Treasure Goblin sticks around before vanishing. */
 const TREASURE_LIFE = 30;
 
-export type EnemyKind = 'goblin' | 'bandit' | 'boss' | 'treasure' | 'archer' | 'brute' | 'torcher' | 'shaman' | 'zombie';
+export type EnemyKind = 'goblin' | 'bandit' | 'boss' | 'treasure' | 'archer' | 'brute' | 'torcher' | 'shaman' | 'ironclad' | 'zombie';
 
 const ENEMY_STYLE = {
   goblin: { skin: 0x7bc043, shirt: 0x8a5a2e, pants: 0x5b4636, ears: true, tool: 'club', scale: 0.82, hat: 0x6b4226, hatKind: 'none' },
@@ -178,6 +179,7 @@ const ENEMY_STYLE = {
   brute: { skin: 0x7f9a6a, shirt: 0x4a5260, pants: 0x2b2b35, ears: true, tool: 'maul', scale: 1.6, hat: 0x3a424e, hatKind: 'helmet', gear: 'tower', belly: true },
   torcher: { skin: 0x9ac04a, shirt: 0xc0452a, pants: 0x3a2a22, ears: true, tool: 'torch', scale: 1.0, hat: 0xff8a1f, hatKind: 'bandana', gear: 'barrel' },
   shaman: { skin: 0x6fae5a, shirt: 0x7a2fb0, pants: 0x4a1f6a, ears: false, tool: 'staff', scale: 1.15, hat: 0xf3ead2, hatKind: 'skull', gear: 'robe' },
+  ironclad: { skin: 0x6f8f5a, shirt: 0x9aa6b2, pants: 0x59636f, ears: false, tool: 'hammer', scale: 1.35, hat: 0xc3ccd6, hatKind: 'knight', belly: true },
   zombie: { skin: 0xa9c79a, shirt: 0x46606a, pants: 0x353844, ears: false, tool: 'none', scale: 0.95, hat: null, hatKind: 'none', gear: 'rags' },
 } as const;
 
@@ -206,6 +208,7 @@ const ENEMY_DEF: Record<EnemyKind, { hp: (n: number) => number; speed: number; j
   brute: { hp: RAIDER.brute.hp, speed: 1.4, jitter: 0, dmg: 4, knock: 0.3, coins: 10, worth: 1.2, reach: 1.6 },
   torcher: { hp: RAIDER.torcher.hp, speed: 2.3, jitter: 0.2, dmg: 2, knock: 4, coins: 5, worth: 1, reach: 1.15 },
   shaman: { hp: RAIDER.shaman.hp, speed: 2.2, jitter: 0, dmg: 1, knock: 4, coins: 8, worth: 1, reach: 1.15 },
+  ironclad: { hp: RAIDER.ironclad.hp, speed: 1.7, jitter: 0, dmg: 3, knock: 1, coins: 8, worth: 1.2, reach: 1.3 },
   zombie: { hp: RAIDER.zombie.hp, speed: 1.5, jitter: 0.7, dmg: 1, knock: 3.5, coins: 1, worth: 1, reach: 1.15 },
 };
 /** The zone that lies on a side of the camp. */
@@ -393,6 +396,7 @@ export class Combat {
       siege: false,
       smash: smashMul(n, rank, s.meta.seasons) * mercy,
       guard: Math.pow(strong * mercy, STRONG.guard),
+      tower: Math.pow(Math.max(1, strong / STRONG.tower.from), STRONG.tower.share),
       rush: 1 + STRONG.rushRank * rank,
       crowd,
     });
@@ -778,7 +782,7 @@ export class Combat {
     rig.root.scale.setScalar(scale);
     rig.material.color.setHex(elite ? AFFIX[elite].tint : warlord ? 0xff9a8a : 0xffffff);
     if (!body) this.g.scene.add(rig.root);
-    const hp = o.minion ?? (raid ? RAIDER[kind as RaiderKind] : def).hp(wave ? ctx.n : this.g.save.wave + 1) * (wave ? ctx.hpMul : 1) * (elite ? ELITE.hp : 1) * (small ? 0.5 : 1) * (warlord ? WARLORD.hp : 1) * (raid && (kind === 'boss' || kind === 'brute') ? Math.pow(ctx.crowd ?? 1, kind === 'boss' ? -0.9 : -0.5) : 1);
+    const hp = o.minion ?? (raid ? RAIDER[kind as RaiderKind].hp(raidLevel(ctx.n)) : def.hp(wave ? ctx.n : this.g.save.wave + 1)) * (wave ? ctx.hpMul : 1) * (elite ? ELITE.hp : 1) * (small ? 0.5 : 1) * (warlord ? WARLORD.hp : 1) * (raid ? soloHp(kind as RaiderKind, ctx.crowd ?? 1, this.g.save.meta.stars) : 1);
     if (kind === 'boss') {
       this.g.sfx.horn();
       this.g.shake(0.4);
@@ -872,7 +876,7 @@ export class Combat {
     let best = d.heart;
     let bs = Infinity;
     // the dead only know one way
-    if (kind === 'zombie' || Math.random() < (kind === 'brute' ? 0.15 : TO_HEART)) return best;
+    if (kind === 'zombie' || Math.random() < (kind === 'brute' ? 0.15 : kind === 'ironclad' ? IRONCLAD.toHeart : TO_HEART)) return best;
     for (const s of d.sites) {
       if (s.broken || s.kind === 'heart') continue;
       const way = Math.hypot(s.x - x, s.z - z);
@@ -990,6 +994,15 @@ export class Combat {
     if (!byPlayer && (e.kind === 'treasure' || e.elite === 'gilded')) return;
     if (byPlayer) dmg *= this.g.war.blade();
     else if (e.elite === 'stone') dmg *= 0.5;
+    if (!byPlayer && e.raid && e.kind === 'boss') dmg *= KING_THROUGH;
+    else if (!byPlayer && e.kind === 'ironclad') {
+      dmg *= IRONCLAD.through;
+      if (e.kite <= 0) {
+        e.kite = 1.5;
+        this.g.sfx.clang();
+        this.g.overlayText(e.pos, 'CLANG', 'info', 2.4);
+      }
+    }
     if (e.kind === 'brute') {
       if (!byPlayer) dmg *= BRUTE.tower;
       else if (e.open <= 0) {
@@ -1546,6 +1559,11 @@ export class Combat {
     for (let k = 0; k < E.length; k++) {
       const e = E[k];
       if (e.state === 'dying' || e.kind === 'treasure') continue;
+      // nobody is shoved off the bridge or the map: there would be no way back
+      if (!g.walkable(e.pos.x, e.pos.z) && g.walkable(pre[k * 2], pre[k * 2 + 1])) {
+        e.pos.x = pre[k * 2];
+        e.pos.z = pre[k * 2 + 1];
+      }
       this.hold(e, pre[k * 2], pre[k * 2 + 1]);
     }
 
@@ -1698,6 +1716,7 @@ export class Combat {
     e.cool -= dt;
     e.aggro = Math.max(0, e.aggro - dt);
     e.open = Math.max(0, e.open - dt);
+    if (e.kind === 'ironclad') e.kite -= dt;
     if (e.haste > 0) {
       e.haste -= dt;
       e.cool -= dt * 0.35;
@@ -1717,11 +1736,14 @@ export class Combat {
       e.away = this.walk(e, dt);
       return 1;
     }
-    const hunts = playerOk && !e.fleeing && (e.aggro > 0 ? pd < SIGHT.aggro : e.role === 'slayer' ? pd < SIGHT.slayer : e.role === 'wrecker' && pd < SIGHT.near && e.state !== 'smash');
+    // close to what it came for, nothing turns an Ironclad away
+    const job = e.kind === 'ironclad' && (e.site ?? g.danger.heart);
+    const stubborn = job && (job.x - e.pos.x) ** 2 + (job.z - e.pos.z) ** 2 < IRONCLAD.stubborn ** 2;
+    const hunts = playerOk && !e.fleeing && !stubborn && (e.aggro > 0 ? pd < SIGHT.aggro : e.role === 'slayer' ? pd < SIGHT.slayer : e.role === 'wrecker' && pd < SIGHT.near && e.state !== 'smash');
     if (e.state === 'bash') return this.bash(e, R, dt, hunts, pd);
     if (hunts) return this.chase(e, R, dt, pdx, pdz, pd);
     if (e.state === 'chase') this.march(e);
-    if (e.cool <= 0 && e.role !== 'thief' && this.findHelper(e, dt)) return 0;
+    if (e.cool <= 0 && e.role !== 'thief' && e.kind !== 'ironclad' && this.findHelper(e, dt)) return 0;
     if (e.state === 'smash') return this.smash(e, R, dt);
     // --- on the way
     const to = this.goal(e);
@@ -1928,7 +1950,7 @@ export class Combat {
       this.march(e);
       return 0;
     }
-    if (e.bashT > 75 && !e.fleeing) {
+    if (e.bashT > 75 && !e.fleeing && e.kind !== 'ironclad') {
       // the wall held: give up and slink off empty-handed
       e.wall = null;
       e.fleeing = true;
@@ -1944,12 +1966,12 @@ export class Combat {
       e.repath = 0;
       return 0;
     }
-    if (e.cool <= 0 && this.findHelper(e, dt)) return 0;
+    if (e.cool <= 0 && e.kind !== 'ironclad' && this.findHelper(e, dt)) return 0;
     const wp = g.walls.nearestPoint(w, e.pos.x, e.pos.z, this.tmp);
     e.yaw = angleLerp(e.yaw, Math.atan2(wp.x - e.pos.x, wp.z - e.pos.z), damp(10, dt));
     if (this.blow(e, dt)) {
-      g.walls.damage(w, R.smash * WALL_BLOW * (e.elite === 'bomber' ? 3 : 1) * (this.ctx.smash ?? 1), wp);
-      const sharp = spikes(g.save.upgrades.walls) * (e.kind === 'boss' ? SPIKES.boss : 1);
+      g.walls.damage(w, R.smash * WALL_BLOW * (e.elite === 'bomber' ? 3 : e.kind === 'ironclad' ? IRONCLAD.wall : 1) * (this.ctx.smash ?? 1), wp);
+      const sharp = spikes(g.save.upgrades.walls) * (e.kind === 'boss' || e.kind === 'ironclad' ? SPIKES.boss : 1);
       if (sharp > 0 && !w.down) this.hit(e, e.maxHp * sharp, wp.x, wp.z, false, false, true);
     }
     return 0;
@@ -2047,7 +2069,7 @@ export class Combat {
 
   private fire(t: Tower, target: Enemy, n: number): void {
     const cfg = TOWER[t.kind];
-    const dmg = n * cfg.damage * this.g.caps.dmgMul * this.g.war.towers();
+    const dmg = n * cfg.damage * this.g.caps.dmgMul * this.g.war.towers() * (this.ctx.tower ?? 1);
     const from = new THREE.Vector3(t.x, t.kind === 'arrow' ? 3.8 : 2.2, t.z);
     if (t.kind === 'arrow') {
       const d = Math.hypot(target.pos.x - t.x, target.pos.z - t.z);

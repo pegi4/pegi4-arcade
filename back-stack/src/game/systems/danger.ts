@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { BOSS, type CarryType } from '../config';
 import { BUILDINGS } from '../world/layout';
-import { CAMP_HP, CHEST, DAZE, FIRE, OVERRUN, raidMercy } from '../danger';
+import { CAMP_HP, CHEST, DAZE, DOZE, FIRE, OVERRUN, raidMercy } from '../danger';
 import { Wounds } from '../fx/wounds';
 import { clamp, damp } from '../util';
 import { defenceAdvice } from './defence';
@@ -112,6 +112,7 @@ export class Danger {
   /** The Heart at its lowest in the last raid. */
   lastLow = 1;
   private lastInput = 0;
+  private dozeT = 0;
   /** Seconds the screen still burns after an overrun. */
   private burnT = 0;
 
@@ -433,6 +434,11 @@ export class Danger {
     this.windfall += n;
   }
 
+  /** A raid is on and nobody holds the phone. */
+  get dozing(): boolean {
+    return this.raidOn && this.g.time - this.lastInput > DOZE;
+  }
+
   /** Any touch of the stick, or a called wave. */
   touched(): void {
     this.lastInput = this.g.time;
@@ -525,6 +531,11 @@ export class Danger {
       this.sync();
     }
     this.warnT -= dt;
+    this.dozeT -= dt;
+    if (this.dozeT <= 0 && this.dozing && g.player.dead <= 0) {
+      this.dozeT = 3;
+      g.overlayText(g.player.pos, '💤 Move to fight', 'info', 2.6);
+    }
     this.trackIncome(dt);
     const calm = !this.raidOn && !g.finale;
     const pp = g.player.pos;

@@ -2,7 +2,7 @@
 // the others, see combat.ts), what they shoot and throw, and the looks of everyone.
 import * as THREE from 'three';
 import type { HumanoidStyle } from '../entities/humanoid';
-import { ARCHER, FIRE, RAIDER, SHAMAN, type RaiderDef } from '../danger';
+import { ARCHER, FIRE, RAIDER, SHAMAN, WALL_BLOW, type RaiderDef } from '../danger';
 import { RaiderRenderer, type RaiderRig } from '../fx/raiders';
 import { angleLerp, bezier, damp } from '../util';
 import type { Site } from './danger';
@@ -373,7 +373,7 @@ export class Raiders {
       if (isSite(s.mark)) {
         g.danger.hurt(s.mark, smash, s.from.x, s.from.z);
         if (s.kind === 'fire' && s.mark.kind !== 'heart') g.danger.ignite(s.mark);
-      } else g.walls.damage(s.mark, smash * 2.5, this.tmp.copy(s.to));
+      } else g.walls.damage(s.mark, smash * WALL_BLOW, this.tmp.copy(s.to));
       return;
     }
     const p = g.player;

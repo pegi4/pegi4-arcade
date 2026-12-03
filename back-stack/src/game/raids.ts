@@ -8,7 +8,7 @@ import { mulberry32 } from './util';
 export type Side = 'n' | 'e' | 's' | 'w';
 export const SIDE_NAME: Record<Side, string> = { n: 'North', e: 'East', s: 'South', w: 'West' };
 
-export type Special = 'archer' | 'brute' | 'torcher' | 'shaman';
+export type Special = 'archer' | 'ironclad' | 'brute' | 'torcher' | 'shaman';
 export type Unit = 'goblin' | 'bandit' | 'boss' | 'zombie' | Special;
 /** Raiders that introduce themselves once. */
 export type Fresh = Special | 'zombie';
@@ -21,6 +21,7 @@ export interface IntroDef {
 
 export const INTRO: Record<Fresh, IntroDef> = {
   archer: { icon: '🏹', name: 'Archer', tip: 'Shoots from afar and keeps its distance. Step out of the red circle, or leave it to your towers.' },
+  ironclad: { icon: '🪖', name: 'Ironclad', tip: 'Arrows, rocks and guards bounce off. Your towers need you: hit it yourself!' },
   brute: { icon: '🛡️', name: 'Brute', tip: 'Breaks walls and towers. Its shield stops you: hit it from behind. Towers hit it hard.' },
   torcher: { icon: '🔥', name: 'Torcher', tip: 'Sets buildings on fire. Walk up to the flames to put them out.' },
   shaman: { icon: '💚', name: 'Shaman', tip: 'Heals and speeds up everyone around it. Take it down first!' },
@@ -32,23 +33,24 @@ const FRESH = new Set<string>(Object.keys(INTRO));
 export const cleanSeen = (raw: unknown): Fresh[] => strList<Fresh>(raw, FRESH as ReadonlySet<string>, FRESH.size, true);
 
 /** Veterans of a season meet everything this many waves sooner. */
-const VETERAN = 5;
+const VETERAN = 4;
 
 /** From this wave on, one more every so many waves. */
 const SPECIAL: Record<Special, { from: number; every: number; max: number; instead: 'goblin' | 'bandit' }> = {
-  archer: { from: 4, every: 3, max: 6, instead: 'goblin' },
-  brute: { from: 7, every: 5, max: 4, instead: 'bandit' },
-  torcher: { from: 8, every: 4, max: 4, instead: 'goblin' },
-  shaman: { from: 9, every: 7, max: 3, instead: 'bandit' },
+  archer: { from: 4, every: 3, max: 5, instead: 'goblin' },
+  ironclad: { from: 7, every: 2, max: 2, instead: 'bandit' },
+  brute: { from: 8, every: 7, max: 2, instead: 'bandit' },
+  torcher: { from: 9, every: 5, max: 3, instead: 'goblin' },
+  shaman: { from: 11, every: 10, max: 2, instead: 'bandit' },
 };
 export const SPECIALS = Object.keys(SPECIAL) as Special[];
 
 /** Raiders of a plain wave; the first waves are small. */
-const SIZE = { from: 5, goblins: 30, bandits: 12, perWave: 2.5, banditsPerWave: 0.65, veteran: 3 };
+const SIZE = { from: 5, goblins: 27, bandits: 7, perWave: 2.7, banditsPerWave: 0.65, veteran: 3 };
 
 export const HORDE = {
   every: 6,
-  base: 9,
+  base: 11,
   perWave: 3,
   perRank: 1,
   max: 90,
@@ -135,7 +137,9 @@ export function planRaid(o: PlanInput): RaidPlan {
       // one new face per wave, and never together with a king
       if (!known && (fresh || kings)) continue;
       if (!known) fresh = k;
-      const add = known ? Math.min(d.max, 1 + Math.floor((m - d.from) / d.every)) : 1;
+      let add = known ? Math.min(d.max, 1 + Math.floor((m - d.from) / d.every)) : 1;
+      // a king brings fewer of them
+      if (kings) add >>= 1;
       for (let i = 0; i < add; i++) pool.push(k);
       if (d.instead === 'goblin') goblins = Math.max(2, goblins - add);
       else bandits = Math.max(0, bandits - add);
@@ -167,4 +171,4 @@ export function planRaid(o: PlanInput): RaidPlan {
 }
 
 /** Worst last. */
-const ORDER: Unit[] = ['goblin', 'bandit', 'zombie', 'archer', 'torcher', 'shaman', 'brute', 'boss'];
+const ORDER: Unit[] = ['goblin', 'bandit', 'zombie', 'archer', 'torcher', 'shaman', 'ironclad', 'brute', 'boss'];

@@ -13,6 +13,7 @@ const UNIT: Record<Unit, { icon: string; name: string }> = {
   boss: { icon: '👑', name: 'Goblin King' },
   zombie: INTRO.zombie,
   archer: INTRO.archer,
+  ironclad: INTRO.ironclad,
   brute: INTRO.brute,
   torcher: INTRO.torcher,
   shaman: INTRO.shaman,

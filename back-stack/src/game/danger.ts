@@ -2,7 +2,7 @@
 // can fall. No game objects in here (what runs them: systems/danger.ts, combat.ts).
 import { clampNum, isObj, numMap } from './sanitize';
 
-export type RaiderKind = 'goblin' | 'bandit' | 'boss' | 'archer' | 'brute' | 'torcher' | 'shaman' | 'zombie';
+export type RaiderKind = 'goblin' | 'bandit' | 'boss' | 'archer' | 'brute' | 'torcher' | 'shaman' | 'ironclad' | 'zombie';
 /** Thieves steal, wreckers smash buildings and towers, slayers come for you. */
 export type Role = 'thief' | 'wrecker' | 'slayer';
 
@@ -11,8 +11,10 @@ export type Role = 'thief' | 'wrecker' | 'slayer';
 export const STRONG = {
   /** How much of the player's hit strength (power x Blade; a fresh player has 1) raider HP follows. */
   hit: 0.84,
+  /** … and more of it from here on (Mastery and the War Forge outrun the rest). */
+  master: { from: 150, hit: 0.28 },
   /** Raider HP per power of ten of stars: the rest of a veteran's strength (reach, cleave, crits, relics). */
-  stars: 0.8,
+  stars: 0.9,
   /** … and per extra enemy a swing hits. */
   cleave: 0.25,
   /** How much of max HP raider damage follows: Armor still helps. */
@@ -29,6 +31,8 @@ export const STRONG = {
   bandits: 0.25,
   /** Guards train with you: their blows follow this much of raider HP. */
   guard: 0.7,
+  /** Towers only once raiders have outgrown them: from this HP factor on, this much of it. */
+  tower: { from: 10, share: 0.17 },
 };
 
 /** … and for hitting this many at once (kings stand alone and don't get it). */
@@ -36,20 +40,37 @@ export function crowdHp(cleave: number): number {
   return 1 + STRONG.cleave * Math.max(0, cleave - 2);
 }
 
+/** … and for a veteran's stars. */
+export function starsHp(stars: number): number {
+  return 1 + STRONG.stars * Math.log10(1 + Math.max(0, stars));
+}
+
 /** Raider HP factor for this hit strength and this many stars. */
 export function strongHp(hit: number, stars: number): number {
-  return Math.pow(Math.max(1, hit), STRONG.hit) * (1 + STRONG.stars * Math.log10(1 + Math.max(0, stars)));
+  return Math.pow(Math.max(1, hit), STRONG.hit) * Math.pow(Math.max(1, hit / STRONG.master.from), STRONG.master.hit) * starsHp(stars);
+}
+
+/** Those you fight one at a time don't get all of it: hitting many at once is no help there. */
+export function soloHp(kind: RaiderKind, crowd: number, stars: number): number {
+  if (kind === 'boss') return Math.pow(crowd, -1);
+  if (kind === 'brute') return Math.pow(crowd, -0.7);
+  return kind === 'ironclad' ? Math.pow(crowd, -1) * Math.pow(starsHp(stars), -0.5) : 1;
 }
 
 /** Raider damage factor for this max HP, Plate (share of the damage that gets through) and wave. */
 export function strongDmg(maxHp: number, plate: number, n: number, rank: number): number {
-  return Math.pow(plate, -STRONG.plate) * Math.pow(Math.max(1, maxHp / STRONG.baseHp), STRONG.hp) * Math.min(1.5, 0.66 + 0.07 * n) * (1 + STRONG.dmgRank * rank);
+  return Math.pow(plate, -STRONG.plate) * Math.pow(Math.max(1, maxHp / STRONG.baseHp), STRONG.hp) * Math.min(1.1, 0.74 + 0.036 * n) * (1 + STRONG.dmgRank * rank);
 }
 
 /** What raiders do to walls, buildings, towers and the Camp Heart. The very first waves are gentle. */
 export function smashMul(n: number, rank: number, seasons: number): number {
   const taught = seasons === 0 ? Math.min(1, 0.4 + 0.15 * (n - 1)) : 1;
-  return taught * (1 + Math.min(0.5, 0.04 * (n - 1))) * (1 + STRONG.smashRank * rank);
+  return taught * (1 + Math.min(0.25, 0.03 * (n - 1))) * (1 + STRONG.smashRank * rank);
+}
+
+/** Raider HP grows at a third of the pace past wave 8 (the endless scaling takes over later). */
+export function raidLevel(n: number): number {
+  return n <= 8 ? n : 8 + (n - 8) * 0.35;
 }
 
 export interface RaiderDef {
@@ -85,14 +106,15 @@ export interface RaiderDef {
 const NO_LOOT = { items: 0, maxItems: 0, coins: 0, purse: 0, secs: 0 };
 
 export const RAIDER: Record<RaiderKind, RaiderDef> = {
-  goblin: { hp: (n) => 3.4 + n * 0.4, dmg: 1.1, wind: 0.5, cool: 1.3, from: 2, r: 0.7, rush: 1.5, knock: 5, stun: 0.4, knock2: 1, smash: 3, items: 0.08, maxItems: 60, coins: 0.06, purse: 0.006, secs: 8, bash: 1 },
-  bandit: { hp: (n) => 10.5 + n * 1.2, dmg: 2.8, wind: 0.65, cool: 1.6, from: 2.2, r: 0.85, rush: 1.55, knock: 2.6, stun: 0.25, knock2: 0.4, smash: 7.5, items: 0.14, maxItems: 100, coins: 0.1, purse: 0.01, secs: 14, bash: 2 },
-  boss: { hp: (n) => 44 + n * 4.5, dmg: 4.8, wind: 0.85, cool: 2, from: 3, r: 1.9, rush: 1.35, knock: 0.6, stun: 0, knock2: 0.2, smash: 20, items: 0.2, maxItems: 150, coins: 0.2, purse: 0.03, secs: 40, bash: 3 },
+  goblin: { hp: (n) => 3.4 + n * 0.4, dmg: 1.05, wind: 0.5, cool: 1.3, from: 2, r: 0.7, rush: 1.5, knock: 5, stun: 0.4, knock2: 1, smash: 4.4, items: 0.08, maxItems: 60, coins: 0.06, purse: 0.006, secs: 8, bash: 1 },
+  bandit: { hp: (n) => 10.5 + n * 1.2, dmg: 2.5, wind: 0.65, cool: 1.6, from: 2.2, r: 0.85, rush: 1.55, knock: 2.6, stun: 0.25, knock2: 0.4, smash: 10, items: 0.14, maxItems: 100, coins: 0.1, purse: 0.01, secs: 14, bash: 2 },
+  boss: { hp: (n) => 40 + n * 3.4, dmg: 4.2, wind: 0.85, cool: 2, from: 3, r: 1.9, rush: 1.35, knock: 0.6, stun: 0, knock2: 0.2, smash: 16, items: 0.2, maxItems: 150, coins: 0.2, purse: 0.03, secs: 40, bash: 3 },
   archer: { hp: (n) => 3 + n * 0.45, dmg: 2, wind: 0.85, cool: 2.4, from: 10, r: 0.75, rush: 1.25, knock: 5, stun: 0.4, knock2: 1, smash: 3, bash: 1, ...NO_LOOT },
-  brute: { hp: (n) => 30 + n * 3.6, dmg: 4.2, wind: 0.95, cool: 2.4, from: 2.8, r: 1.6, rush: 1.1, knock: 0.2, stun: 0, knock2: 0.1, smash: 26, bash: 3, ...NO_LOOT },
+  brute: { hp: (n) => 30 + n * 2.8, dmg: 3.6, wind: 0.95, cool: 2.4, from: 2.8, r: 1.6, rush: 1.1, knock: 0.2, stun: 0, knock2: 0.1, smash: 26, bash: 3, ...NO_LOOT },
   torcher: { hp: (n) => 5.5 + n * 0.8, dmg: 2.6, wind: 0.8, cool: 4.2, from: 6.5, r: 1.2, rush: 1.2, knock: 4, stun: 0.35, knock2: 0.8, smash: 5, bash: 1, ...NO_LOOT },
   shaman: { hp: (n) => 7 + n, dmg: 1.6, wind: 0.8, cool: 3.2, from: 2, r: 0.8, rush: 1.15, knock: 4, stun: 0.4, knock2: 0.8, smash: 4, bash: 1, ...NO_LOOT },
-  zombie: { hp: (n) => 3.2 + n * 0.5, dmg: 1.4, wind: 0.55, cool: 1.5, from: 1.7, r: 0.65, rush: 1.15, knock: 3.5, stun: 0.3, knock2: 1.2, smash: 2.4, bash: 1, ...NO_LOOT },
+  ironclad: { hp: (n) => 20 + n * 2.4, dmg: 2.5, wind: 0.8, cool: 1.8, from: 2.3, r: 1, rush: 1.3, knock: 1, stun: 0.15, knock2: 0.2, smash: 17, bash: 2, ...NO_LOOT },
+  zombie: { hp: (n) => 3.2 + n * 0.5, dmg: 1.4, wind: 0.55, cool: 1.5, from: 1.7, r: 0.65, rush: 1.15, knock: 3.5, stun: 0.3, knock2: 1.2, smash: 3.2, bash: 1, ...NO_LOOT },
 };
 
 /** Chance that a wrecker goes straight for the Heart. */
@@ -102,12 +124,15 @@ export const TO_HEART = 0.5;
 export const ARCHER = { range: 10, near: 4.2, flee: 2, stand: 2.6, speed: 15, draws: 4 };
 /** A Brute's shield: what gets through from the front, and how long it is open after a blow. Towers and guards hit it harder. */
 export const BRUTE = { through: 0.25, front: 0.3, open: 1.3, tower: 1.5, turn: 2.6 };
+/** Arrows, rocks and guards hardly get through an Ironclad, and only a little of them to a king. Spikes hurt both a tenth as much. */
+export const IRONCLAD = { through: 0.035, toHeart: 0.8, stubborn: 6.5, wall: 2 };
+export const KING_THROUGH = 0.15;
 export const SHAMAN = { range: 6, heal: 0.16, haste: 3.6, speed: 1.35, near: 5 };
 /** Fire: seconds it burns when nobody puts it out, its damage per second (share of the maximum), and how fast standing by puts it out. */
 export const FIRE = { secs: 20, dps: 0.016, douse: 14, reach: 2.2, range: 7, atPlayer: 5.5, air: 0.85 };
 
 /** Raiders with a strike on the player under way at once. */
-export const MAX_STRIKERS = 5;
+export const MAX_STRIKERS = 4;
 /** Slayers see the player from here; whoever was hit by them follows this far. */
 export const SIGHT = { slayer: 15, aggro: 13, near: 2.8 };
 /** Seconds a raider stays on whoever hit it. */
@@ -124,7 +149,7 @@ export function roleMix(kind: RaiderKind, n: number, seasons: number): [number, 
 // ---- the camp
 
 export const CAMP_HP = {
-  heart: 320,
+  heart: 285,
   building: 150,
   buildingPerWall: 14,
   tower: 140,
@@ -142,9 +167,9 @@ export const CAMP_HP = {
 };
 
 /** Blows on a wall count this much more than on anything else. */
-export const WALL_BLOW = 2.5;
-/** Walls: HP per level; from stone on their spikes hurt whoever bashes them (share of its HP per blow, kings a tenth). */
-export const SPIKES = { from: 4, base: 0.03, perLevel: 0.0035, boss: 0.1 };
+export const WALL_BLOW = 1.9;
+/** Walls: HP per level; from stone on their spikes hurt whoever bashes them (share of its HP per blow, kings and Ironclads a tenth). */
+export const SPIKES = { from: 4, base: 0.015, perLevel: 0.002, boss: 0.1 };
 export function wallHp(level: number): number {
   return 220 + level * 110;
 }
@@ -172,6 +197,9 @@ export const OVERRUN = {
 export function raidMercy(losses: number): number {
   return Math.max(OVERRUN.floor, 1 - OVERRUN.mercy * losses);
 }
+
+/** Nobody touched the screen for this long: the hero dozes off and does not swing at raiders. */
+export const DOZE = 45;
 
 /** Regeneration: seconds without a hit, then this share of max HP per second. */
 export const REGEN = { delay: 5, rate: 0.04, fire: 2.5, fireRange: 4.5, down: 5 };
