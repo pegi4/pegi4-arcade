@@ -14,20 +14,21 @@ export interface GoalDef {
 
 const done = (id: string) => (s: SaveData) => (s.unlocks[id]?.done ? 1 : 0);
 const towers = (s: SaveData) => ['tower0', 'tower1', 'tower2', 'tower3'].filter((t) => s.unlocks[t]?.done).length;
+const walls = (s: SaveData) => ['wallN', 'wallE', 'wallW', 'wallS'].filter((w) => s.unlocks[w]?.done).length;
 const miners = (s: SaveData) => s.workers.filter((w) => w === 'miner').length;
 
 const FIXED: GoalDef[] = [
   { text: 'Chop 15 trees', need: 15, reward: 30, metric: (s) => s.stats.felled },
   { text: 'Unlock the North Woods', need: 1, reward: 50, metric: done('north') },
-  { text: 'Defeat 10 goblins', need: 10, reward: 60, metric: (s) => s.stats.kills },
+  { text: 'Build an Arrow Tower', need: 1, reward: 60, metric: towers, vow: 'noTowers' },
   { text: 'Build the bridge to the Quarry', need: 1, reward: 100, metric: done('quarry') },
-  { text: 'Hire 2 helpers', need: 2, reward: 120, metric: (s) => s.workers.length },
-  { text: 'Earn 1,000 gold', need: 1000, reward: 150, metric: (s) => s.stats.earned },
+  { text: 'Build a camp wall', need: 1, reward: 120, metric: walls },
+  { text: 'Hire 2 helpers', need: 2, reward: 150, metric: (s) => s.workers.length },
   { text: 'Survive wave 4', need: 4, reward: 250, metric: (s) => s.wave },
   { text: 'Unlock the West Grove', need: 1, reward: 300, metric: done('west') },
   { text: 'Unlock Pine Ridge', need: 1, reward: 400, metric: done('south') },
   { text: 'Build all 4 towers', need: 4, reward: 500, metric: towers, vow: 'noTowers' },
-  { text: 'Build 2 camp walls', need: 2, reward: 500, metric: (s) => ['wallN', 'wallE', 'wallW', 'wallS'].filter((w) => s.unlocks[w]?.done).length },
+  { text: 'Build 2 camp walls', need: 2, reward: 500, metric: walls },
   { text: 'Build the Stonemason', need: 1, reward: 600, metric: done('mason') },
   { text: 'Sell 40 bricks', need: 40, reward: 900, metric: (s) => s.stats.bricks },
   { text: 'Earn 10,000 gold', need: 10000, reward: 1000, metric: (s) => s.stats.earned },

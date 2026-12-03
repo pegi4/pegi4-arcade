@@ -7,7 +7,7 @@ import type { Game } from '../Game';
 
 /** 1 tick, 2 pop, 3 burst, 4 show, 5 spectacle. */
 export type Tier = 1 | 2 | 3 | 4 | 5;
-export type HapticKind = 'item' | 'fell' | 'crit' | 'reveal' | 'boss';
+export type HapticKind = 'item' | 'fell' | 'crit' | 'reveal' | 'boss' | 'hurt' | 'alarm';
 
 /** The same cause within this many seconds drops one tier. */
 const REPEAT = 60;
@@ -21,6 +21,8 @@ const HAPTICS: Record<HapticKind, { ms: number[]; prio: number; light: boolean }
   crit: { ms: [12, 30, 12], prio: 2, light: true },
   reveal: { ms: [10, 60, 20, 60, 35], prio: 3, light: true },
   boss: { ms: [180], prio: 4, light: true },
+  hurt: { ms: [22], prio: 2, light: false },
+  alarm: { ms: [60, 70, 60], prio: 3, light: true },
 };
 /** Item ticks per second at most. */
 const ITEM_RATE = 12;

@@ -24,7 +24,17 @@ Built with **React + TypeScript + Vite + Three.js**, packaged for Android with *
 3. Pick up planks and sell them at the **Market**. Customers line up and pay 3× the log price.
 4. Collect the **Gold** pile, then spend it at the **Upgrade** station on speed, chop power and reach, back capacity, helpers, and a mini tractor.
 5. Unlock **North Woods → Bridge & Quarry → West Grove → Pine Ridge**, plus arrow towers and catapults.
-6. A goblin wave arrives every 2½ minutes. Fight them yourself and refill your towers with logs (arrows) or stones (catapult rocks). Goblins that reach the campfire steal gold. Every 5th wave brings a **Goblin King** boss.
+6. A raid arrives every 2½ minutes and wants the **Camp Heart**, the fire in the middle. Fight, build towers and walls, and refill the towers with logs (arrows) or stones (catapult rocks). Every 5th wave brings a **Goblin King**. See Raids below.
+
+## Raids
+
+- **They keep up with you.** Raider HP and damage follow your own strength when the wave begins (hit strength, HP, stars), with an exponent below 1, so upgrades still pay. They do not follow towers, walls and guards: those are the better answer, worth building from about wave 3. The first waves of a first season are gentle.
+- **A card 15 s before** shows who comes and from which sides (a map of the camp with your walls on it). From wave 4 raids come from two sides, later from three and four, in squads that arrive together. **Arrows at the screen's edge** point at whatever is attacked out of sight.
+- **Roles:** thieves go for your piles, wreckers for buildings, towers and the Heart, slayers for you. Every blow is announced by a red circle. Knocked out, you lie there for 5 seconds while the raid goes on. Helpers can be dazed for 15 seconds.
+- **New raiders,** introduced one at a time: **Archers** (keep their distance), **Brutes** (a shield in front, towers hit them harder), **Torchers** (set buildings on fire; walk up to put it out), **Shamans** (heal and speed up the others), and every 6th wave the **Night Horde**: the sky goes dark and dozens of zombies walk to the Heart. They get up once, unless a tower, a guard, a crit or FRENZY fells them.
+- **The camp can fall.** Buildings and towers have HP; broken ones stop working until they are repaired at their own pad (towers: the Ammo pad) with planks, logs or bricks, by Menders, or slowly by themselves between waves. When the Heart reaches 0 the camp is **overrun**: raiders take some gold and goods (a few minutes of income at most), the wave is lost and comes again, 9% weaker for every loss in a row (60% at least). If nobody touched the screen for two minutes, the next wave waits. An overrun never takes anything permanent or anything on your back, and nothing happens while you are away.
+- **Holding pays:** a card after the wave shows the Heart at its lowest, the chest, what was lost and what to build next. A Heart above 75% makes the wave chest x1.5, a **perfect defence** x2.5.
+- **Walls** hold raiders outside, and from Wall Strength 4 their spikes hurt whoever bashes them. In a first season a hint, a golden pad and two goals lead to the first tower and wall before wave 4.
 
 ## Late game
 
@@ -98,7 +108,7 @@ Progress auto-saves to `localStorage`.
 ## Tech notes
 
 - Plain Three.js runs inside a React shell; React only renders the HUD.
-- Helpers are one instanced draw call per kind; their limbs are posed in the vertex shader.
+- Helpers and raiders are one instanced draw call per kind; their limbs are posed in the vertex shader.
 - `InstancedMesh` draws trees, rocks, every carried, flying or piled item, particles and the backdrop forest. The forest is chunked so frustum culling also trims the shadow pass.
 - Spring physics bend the back stack, and items fly in quadratic Bezier arcs.
 - Canopies between the camera and the player dissolve with a screen-door pattern, so trees never hide you.

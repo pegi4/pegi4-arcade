@@ -340,6 +340,31 @@ export class Sfx {
     for (let i = 0; i < 4; i++) this.tone(i % 2 ? 660 : 880, 0.16, 'triangle', 0.16, undefined, i * 0.17);
   }
 
+  /** A raid is coming: two pairs of low drums. */
+  drums(): void {
+    if (!this.ok('drums', 3)) return;
+    for (const d of [0, 0.2, 0.75, 0.95]) {
+      this.tone(96, 0.28, 'sine', 0.42, 44, d);
+      this.noise(0.05, 0.12, 'lowpass', 700, 1, d);
+    }
+  }
+
+  /** Blows on wood, somewhere out of sight. */
+  knock(): void {
+    if (!this.ok('knock', 1)) return;
+    for (const d of [0, 0.16, 0.32]) this.tone(190, 0.1, 'triangle', 0.22, 110, d);
+  }
+
+  /** Nothing got through: a short fanfare. */
+  fanfare(): void {
+    if (!this.ok('fanfare', 2)) return;
+    const notes: Array<[number, number, number]> = [[392, 0, 0.16], [523, 0.14, 0.16], [659, 0.28, 0.16], [784, 0.42, 0.55], [1046, 0.42, 0.55]];
+    for (const [f, d, l] of notes) {
+      this.tone(f, l, 'triangle', 0.17, undefined, d, 0.01);
+      this.tone(f / 2, l, 'sawtooth', 0.035, undefined, d, 0.01);
+    }
+  }
+
   horn(): void {
     if (!this.ok('horn', 1)) return;
     const ctx = this.ctx!;

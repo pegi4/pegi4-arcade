@@ -11,6 +11,7 @@ import { NewSeason, OfferingCard } from './NewSeason';
 import { GoalCard } from './Orders';
 import { RegionLine } from './Regions';
 import { ChestReveal } from './Relics';
+import { IntroCard, RaidColumn, ResultCard } from './Raid';
 import { SettingsRows } from './SettingsRows';
 import { SpireCard } from './Spire';
 import { StarShop } from './StarShop';
@@ -71,50 +72,6 @@ function Chip({ icon, value: target, accent, count }: { icon: IconKind; value: n
       <span key={bump} className="chip-val bump">
         {fmt(value)}
       </span>
-    </div>
-  );
-}
-
-function WallsPanel({ walls, wave, heart }: { walls: HudState['walls']; wave: boolean; heart: HudState['heart'] }) {
-  // only while there's something to know: a wave is on, or a wall is hurt
-  const showWalls = walls.length > 0 && (wave || walls.some((w) => w.down || w.frac < 0.999));
-  if (!showWalls && !heart) return null;
-  return (
-    <div className="walls-panel">
-      {heart && (
-        <div className={`wall-row heart-row${heart.hit ? ' hit' : ''}${heart.pct < 35 ? ' low' : ''}`} role="meter" aria-label="Camp Heart" aria-valuenow={heart.pct}>
-          <span className="heart-ico">❤️</span>
-          <span className="wall-bar">
-            <span className="wall-bar-fill" style={{ transform: `scaleX(${heart.pct / 100})` }} />
-          </span>
-          <b>{heart.pct}</b>
-        </div>
-      )}
-      {heart?.fix.slice(0, 4).map((f) => (
-        <div key={f.id} className={`wall-row fix-row${f.down ? ' down' : ''}${f.hit ? ' hit' : ''}`}>
-          <span className="heart-ico">{f.down ? '🔨' : f.burn ? '🔥' : '🏚️'}</span>
-          <span className="wall-name">{f.name}</span>
-          <span className="wall-bar">
-            <span className="wall-bar-fill" style={{ transform: `scaleX(${f.pct / 100})` }} />
-          </span>
-        </div>
-      ))}
-      {showWalls && walls.map((w) => {
-        const low = !w.down && w.frac < 0.35;
-        return (
-          <div key={w.id} className={`wall-row${w.down ? ' down' : ''}${w.hit ? ' hit' : ''}${low ? ' low' : ''}`}>
-            <img src={iconUrl('wall', 28)} alt="" />
-            <span className="wall-name">{w.name}</span>
-            {w.down ? (
-              <b className="wall-down">DOWN</b>
-            ) : (
-              <span className="wall-bar">
-                <span className="wall-bar-fill" style={{ transform: `scaleX(${w.frac})` }} />
-              </span>
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -345,6 +302,10 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
 
   const openCarry = useCallback(() => game.carryHud.show(true), [game]);
 
+  const card = splash ? null : s.intro ? <IntroCard i={s.intro} key={s.intro.name} /> : s.result ? <ResultCard r={s.result} key={s.result.wave} /> : null;
+  // the right column is there (see RaidColumn)
+  const column = !splash && (!!s.heart || !!s.preview || (s.walls.length > 0 && (s.waveActive || s.walls.some((w) => w.down || w.frac < 0.999))));
+
   return (
     <div className="hud">
       <div className="topbar">
@@ -375,8 +336,8 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
         )}
         {s.region && !splash && <RegionLine r={s.region} />}
       </div>
-      {!splash && !s.overrun && <WallsPanel walls={s.walls} wave={s.waveActive} heart={s.heart} />}
-      {s.hint && !splash && <div className={`hint ${s.region ? 'low' : ''}`}>{s.hint}</div>}
+      {!splash && !s.overrun && <RaidColumn s={s} />}
+      {s.hint && !splash && !s.overrun && <div className={`hint ${s.region ? 'low' : ''}`}>{s.hint}</div>}
       {s.frenzyT > 0 ? (
         <>
           <div className="frenzy-glow" />
@@ -411,19 +372,13 @@ export function Hud({ game, store }: { game: Game; store: HudStore }) {
             Wave {s.overrun.wave} comes again, <b>{s.overrun.mercy}% weaker</b>
             {s.overrun.wait && ', when you move'}
           </p>
+          {s.overrun.tip && <p className="rc-tip">{s.overrun.tip}</p>}
         </div>
       )}
-      {s.intro && !splash && !s.overrun && (
-        <div className="intro-card" role="status" key={s.intro.name}>
-          <span className="intro-ico">{s.intro.icon}</span>
-          <span className="intro-txt">
-            <b>NEW: {s.intro.name}</b>
-            {s.intro.tip}
-          </span>
-        </div>
-      )}
-      {s.toasts.length > 0 && !s.overrun && (
-        <div className={`toasts${s.intro ? ' below' : ''}`}>
+      {/* one place for cards and toasts: nothing covers anything else */}
+      {(s.toasts.length > 0 || card) && !s.overrun && (
+        <div className={`mid-col${column ? ' beside' : ''}${s.waveActive || card ? ' raid' : ''}`}>
+          {card}
           {s.toasts.map((t) => (
             <div className="toast" key={`${t.id}x${t.n}`}>
               {t.text}

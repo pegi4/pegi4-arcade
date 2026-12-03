@@ -8,7 +8,8 @@ import { Humanoid, type HumanoidStyle } from '../entities/humanoid';
 import { RaiderRig } from '../fx/raiders';
 import { BUILDINGS, ZONES, ZONE_BY_ID, ammoPad, findPath, type ZoneId } from '../world/layout';
 import { buildTower } from '../world/meshes';
-import type { Site } from './danger';
+import type { HudResult, Site } from './danger';
+import { defenceAdvice } from './defence';
 import type { Wall } from './walls';
 import type { Worker } from './workers';
 import type { Game } from '../Game';
@@ -404,6 +405,7 @@ export class Combat {
     this.burstT = 0;
     this.horde = plan.horde;
     this.plan = null;
+    g.hud.set({ result: null });
     const from = list(plan.sides);
     this.g.sfx.horn();
     // one dragon per 10th wave, ever (a reload mid-wave can't summon another hoard)
@@ -450,6 +452,16 @@ export class Combat {
     g.sfx.reveal();
     g.addTimer(7, () => {
       if (g.hud.state.intro === card) g.hud.set({ intro: null });
+    });
+  }
+
+  /** The card after a wave. */
+  private report(card: HudResult): void {
+    const g = this.g;
+    for (const w of g.walls.list) if (w.down) card.broken.push(g.wallLabel(w.def.id));
+    g.hud.set({ result: card, intro: null });
+    g.addTimer(6.5, () => {
+      if (g.hud.state.result === card) g.hud.set({ result: null });
     });
   }
 
@@ -1266,10 +1278,11 @@ export class Combat {
       // the Elder comes alone: the next wave waits
     } else if (!this.waveActive) {
       s.waveTimer -= dt;
-      if (s.waveTimer <= 10 && !this.warned) {
+      if (s.waveTimer <= RAID.preview && !this.warned && !s.danger.wait) {
         this.warned = true;
-        const next = this.planNext();
-        g.toast(next.horde ? '🌙 Night falls early: the dead are coming!' : `Raid in 10 s from ${list(next.sides)}`);
+        g.sfx.drums();
+        g.feel.haptic('alarm');
+        if (this.planNext().horde) g.toast('🌙 Night falls early: the dead are coming!');
       }
       if (s.waveTimer <= 5 && s.waveTimer > 0) g.sfx.tick();
       if (s.waveTimer <= 0) this.startWave();
@@ -1310,20 +1323,20 @@ export class Combat {
         if (bonus > 0) this.chest(bonus);
         // chest and dust are in the save together with the finished wave
         if (king || dust) g.persist();
-        if (dust) g.toast(`✨ +${dust} dust`);
         if (king) {
           g.relics.announce(king.tier, king.n);
         } else if (this.waveKings === 0 && s.wave % BOSS.every === 0 && s.chestWave < s.wave) g.toast('👑 The Goblin King got away with his chest!');
         this.cleanStreak = clean ? this.cleanStreak + 1 : 0;
         g.record('cleanWaves', this.cleanStreak);
+        this.report({ wave: s.wave, rank: !clean ? 0 : def.rank === 2 ? 2 : 1, heart: Math.ceil(def.low * 100), chest: bonus, mul: def.mul, dust, gold: Math.round(this.waveStolen), items: this.waveLootLost, broken: g.danger.brokenNames(), note: !clean && !won && this.waveEscaped === 0 ? 'Too few of them fell for a clean wave' : null, tip: defenceAdvice(g)?.text ?? null });
         if (!clean) {
-          const lost = [this.waveLootLost ? `${this.waveLootLost} items` : '', this.waveStolen ? `${Math.round(this.waveStolen)} gold` : ''].filter(Boolean).join(' and ');
-          g.toast(lost ? `Wave ${s.wave} over: goblins escaped with ${lost}` : !won ? `Wave ${s.wave} over: too few of them fell for a clean one` : bonus > 0 ? `Wave ${s.wave} over: chest +${fmt(bonus)} gold at the campfire` : `Wave ${s.wave} over`);
           g.sfx.deny();
         } else {
-          g.toast(def.rank === 2 ? `🛡️ PERFECT DEFENCE! Wave ${s.wave}: chest +${fmt(bonus)} gold` : `Wave ${s.wave} cleared! Bonus chest +${fmt(bonus)} gold at the campfire`);
-          if (def.rank === 2) g.overlayText(this.tmp.set(BUILDINGS.campfire.x, 0, BUILDINGS.campfire.z), 'PERFECT DEFENCE!', 'big', 3.6);
-          g.sfx.unlock2();
+          if (def.rank === 2) {
+            g.overlayText(this.tmp.set(BUILDINGS.campfire.x, 0, BUILDINGS.campfire.z), 'PERFECT DEFENCE!', 'big', 3.6);
+            g.sfx.fanfare();
+            g.feel.haptic('reveal');
+          } else g.sfx.unlock2();
           g.react(3, 'wave');
         }
       }

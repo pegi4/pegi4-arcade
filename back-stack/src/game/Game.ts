@@ -43,6 +43,7 @@ import { Joystick } from './input';
 import { ItemRenderer } from './fx/items';
 import { Particles } from './fx/particles';
 import { Fireworks } from './fx/fireworks';
+import { Alerts } from './fx/alerts';
 import { Overlay } from './fx/overlay';
 import { World } from './world/World';
 import { Nodes, isMineral, nodeItem, nodeLabel, type ResNode } from './systems/nodes';
@@ -61,6 +62,7 @@ import { Night } from './fx/night';
 import { Dragon } from './systems/dragon';
 import { REGEN, wallHp } from './danger';
 import { INTRO, SPECIALS, type Fresh, type Unit } from './raids';
+import { defenceHint, firstDefence } from './systems/defence';
 import { FACTORIES, FACTORY_BY_ID, Factories, factoryColliders, type FactoryId } from './systems/factories';
 import { BUILDINGS, JEWELER_COLLIDERS, MASON_COLLIDERS, STATIC_COLLIDERS, STATUE_COLLIDERS, SPIRE_CLEAR, UNLOCKS, UNLOCK_BY_ID, ZONES, ZONE_BY_ID, inRect, type UnlockDef, type ZoneId } from './world/layout';
 import { Online } from '../online/online';
@@ -155,6 +157,7 @@ export class Game {
   pickups = new Pickups();
   particles: Particles;
   overlay: Overlay;
+  private alerts: Alerts;
   world: World;
   nodes: Nodes;
   player: Player;
@@ -292,6 +295,7 @@ export class Game {
     this.particles = new Particles(this.scene);
     this.fireworks = new Fireworks(this.scene, this.sfx);
     this.overlay = new Overlay(container);
+    this.alerts = new Alerts(this.overlay.root);
     this.world = new World(this.scene);
     this.nodes = new Nodes(this.scene);
     for (const c of SPIRE_CLEAR) this.nodes.blockArea(...c);
@@ -685,6 +689,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.fireworks.setViewport(h * this.renderer.getPixelRatio(), this.camera.fov);
     this.overlay.resize(w, h);
+    this.alerts.resize(w, h);
   };
 
   persist = () => {
@@ -1237,6 +1242,7 @@ export class Game {
     p.lastHurt = this.time;
     p.rig.flash();
     this.sfx.hurt();
+    this.feel.haptic('hurt');
     this.shake(0.22);
     const dx = p.pos.x - from.x;
     const dz = p.pos.z - from.z;
@@ -1246,6 +1252,7 @@ export class Game {
     if (p.hp <= 0 && this.relics.revive()) return;
     if (p.hp <= 0) {
       p.hp = 0;
+      this.feel.haptic('boss');
       p.dead = this.danger.raidOn ? REGEN.down : 2.2;
       // drop half of the stack (a siege and the Elder take nothing)
       const drop = this.siege.active || this.finale ? 0 : Math.ceil(p.carrier.count / 2);
@@ -2446,6 +2453,8 @@ export class Game {
       pad.progress = w.hp / wallMax;
       pad.setLabel(w.down ? 'Rebuild' : 'Repair', [{ icon: 'wall', text: `${Math.ceil(w.hp)}/${wallMax}`, done: w.hp >= wallMax }], undefined, ['plank', 'log', 'brick']);
     }
+    const first = firstDefence(this);
+    for (const u of UNLOCKS) if (u.kind === 'tower' || u.kind === 'wall') this.padById.get(u.id)!.beckon = u === first;
     this.ascension.relabel();
     for (const [slot, pad] of this.ammoPads) {
       const st = s.towers[slot];
@@ -2742,6 +2751,7 @@ export class Game {
       this.overlay.bar(this.tmp.set(t.x, t.kind === 'arrow' ? 5.4 : 2.8, t.z), st.ammo / this.ammoCap(st.kind), cam, 'ammo');
     }
     this.overlay.update(dt, cam);
+    this.alerts.update(dt, this);
   }
 
   /** Tutorial objective + ground arrow pointing at it. */
@@ -2753,17 +2763,20 @@ export class Game {
     if (s.danger.wait) return { x: this.player.pos.x, z: this.player.pos.z, hint: 'The next wave waits for you: move when you are ready' };
     const alarm = this.danger.heartHint();
     if (alarm) return alarm;
+    const fire = this.danger.fireHint();
+    if (fire) return fire;
     const tg = this.combat.enemies.find((e) => e.kind === 'treasure' && e.state !== 'dying');
     if (tg) return { x: tg.pos.x, z: tg.pos.z, hint: '💰 Catch the Treasure Goblin!' };
-    if (c.free > 0) {
+    if (c.free > 0 && !this.danger.raidOn) {
       for (const n of this.nodes.list) {
         if (n.golden && n.state === 'alive' && Math.hypot(n.x - this.player.pos.x, n.z - this.player.pos.z) < 30) return { x: n.x, z: n.z, hint: `✨ ${nodeLabel(n.kind).verb} the golden ${nodeLabel(n.kind).name}!` };
       }
     }
+    const first = defenceHint(this);
     // standing on a build pad you can't pay into: say exactly what's missing
     for (const u of UNLOCKS) {
       const pad = this.padById.get(u.id);
-      if (!pad?.visible || !pad.occupied || s.unlocks[u.id]?.done) continue;
+      if (pad?.beckon || !pad?.visible || !pad.occupied || s.unlocks[u.id]?.done) continue;
       const rem = this.unlockRemaining(u);
       const canPay = ((rem.gold ?? 0) > 0 && s.gold >= 1) || CARRY_TYPES.some((k) => (rem[k] ?? 0) > 0 && c.countOf(k) > 0);
       if (canPay) break;
@@ -2772,6 +2785,7 @@ export class Game {
       const tip = (rem.plank ?? 0) > 0 && c.countOf('log') > 0 ? ' (logs → planks at the Sawmill)' : (rem.brick ?? 0) > 0 && c.countOf('stone') > 0 ? ' (stones → bricks at the Stonemason)' : '';
       return { x: u.x, z: u.z, hint: `${u.label} needs ${parts}${tip}` };
     }
+    if (first) return first;
     const stones = c.countOf('stone');
     if (stones > 0) {
       // the always-hungry stonemason only takes over the hint for a real load or when close by
@@ -2947,6 +2961,7 @@ export class Game {
       siege: this.siege.hud(),
       heart: this.danger.hud(),
       preview: this.combat.preview(),
+      weaker: Math.round((1 - this.danger.mercy) * 100),
       ko: this.player.dead > 0 ? Math.ceil(this.player.dead) : 0,
       waiting: s.danger.wait,
       spire: this.spire.hud(),

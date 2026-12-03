@@ -47,6 +47,8 @@ export class Pad {
   size: number;
   visible = true;
   occupied = false;
+  /** It should be built now: pulses gold. */
+  beckon = false;
   /** Seconds the player has been standing on it. */
   stay = 0;
   /** Transfer cadence accumulator. */
@@ -69,6 +71,7 @@ export class Pad {
   /** Brief scale punch when something lands on the pad. */
   punch = 0;
   private hideT = -1;
+  private gold = false;
   color: number;
 
   constructor(kind: PadKind, id: string, x: number, z: number, size: number, color: number, withProgress = false) {
@@ -246,10 +249,14 @@ export class Pad {
     if (this.popT < 1) this.popT = Math.min(1, this.popT + dt / 0.5);
     const occ = this.occupied ? 1 : 0;
     this.punch = Math.max(0, this.punch - dt * 5);
-    const pulse = 1 + Math.sin(time * 4 + this.x) * 0.03 + occ * 0.06 + this.punch * 0.12;
+    const pulse = 1 + Math.sin(time * 4 + this.x) * 0.03 + occ * 0.06 + this.punch * 0.12 + (this.beckon ? 0.05 + Math.sin(time * 6) * 0.05 : 0);
     this.group.scale.setScalar(easeOutBack(this.popT) * pulse);
     this.ringMat.opacity = 0.75 + Math.sin(time * 5 + this.z) * 0.2 + occ * 0.1;
     this.fillMat.opacity = 0.32 + occ * 0.15;
+    if (this.beckon !== this.gold) {
+      this.gold = this.beckon;
+      this.ringMat.color.set(this.gold ? 0xffd23f : this.color);
+    }
     if (this.prog) {
       this.shownProgress += (this.progress - this.shownProgress) * damp(12, dt);
       this.prog.scale.z = Math.max(0.0001, clamp(this.shownProgress, 0, 1));

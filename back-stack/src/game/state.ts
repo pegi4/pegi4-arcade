@@ -2,7 +2,7 @@
 import { type CarryType, type PerkId, type UpgradeId, CARRY_TYPES, CHESTS, PERKS, TOWER, WAVES, type TowerKind, type WorkerKind, UPGRADE_MAX } from './config';
 import type { HudKingdom } from './systems/hub';
 import type { HudReveal } from './systems/relics';
-import type { HudHeart, HudOverrun } from './systems/danger';
+import type { HudHeart, HudOverrun, HudResult } from './systems/danger';
 import type { HudSiege, HudSiegeEnd } from './systems/siege';
 import { PITY_EPIC, PITY_LEGENDARY, cleanRelics, cleanWorn, trimWorn } from './relics';
 import { CALL, SCALE_FROM, type SiegeMeta, cleanSiege, defaultSiege } from './war';
@@ -591,6 +591,10 @@ export interface HudState {
   intro: IntroDef | null;
   /** The next raid, shortly before it comes. */
   preview: RaidPlan | null;
+  /** How much weaker the raid to come is after lost tries, percent. */
+  weaker: number;
+  /** How the last raid ended, for a few seconds. */
+  result: HudResult | null;
   /** Seconds until you are back on your feet (0 = standing). */
   ko: number;
   /** The next wave waits for a move. */
@@ -702,6 +706,8 @@ export class HudStore {
     overrun: null,
     intro: null,
     preview: null,
+    weaker: 0,
+    result: null,
     ko: 0,
     waiting: false,
     siege: null,

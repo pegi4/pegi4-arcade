@@ -6,6 +6,7 @@ import { BUILDINGS } from '../world/layout';
 import { CAMP_HP, CHEST, DAZE, FIRE, OVERRUN, raidMercy } from '../danger';
 import { Wounds } from '../fx/wounds';
 import { clamp, damp } from '../util';
+import { defenceAdvice } from './defence';
 import { FACTORIES } from './factories';
 import type { Pad } from './pads';
 import type { Worker } from './workers';
@@ -51,6 +52,26 @@ export interface HudOverrun {
   /** Percent weaker next time. */
   mercy: number;
   wait: boolean;
+  /** What would help most. */
+  tip: string | null;
+}
+
+/** A raid that was held. */
+export interface HudResult {
+  wave: number;
+  /** 0 something got away, 1 clean, 2 nothing was even touched. */
+  rank: 0 | 1 | 2;
+  /** The Heart at its lowest, percent. */
+  heart: number;
+  chest: number;
+  /** What the Heart did to the chest. */
+  mul: number;
+  dust: number;
+  gold: number;
+  items: number;
+  broken: string[];
+  note: string | null;
+  tip: string | null;
 }
 
 /** Why the last defence pays more. */
@@ -59,6 +80,8 @@ export interface Defence {
   flat: number;
   /** 0 nothing special, 1 a healthy Heart, 2 untouched. */
   rank: 0 | 1 | 2;
+  /** The Heart at its lowest. */
+  low: number;
 }
 
 const PAD_SITE: Record<string, string> = { sawIn: 'sawmill', market: 'market', masonIn: 'mason', jewelIn: 'jeweler', 'smelter:in': 'smelter', 'runeforge:in': 'runeforge' };
@@ -86,6 +109,8 @@ export class Danger {
   private windfall = 0;
   private incomeT = 0;
   private warnT = 0;
+  /** The Heart at its lowest in the last raid. */
+  lastLow = 1;
   private lastInput = 0;
   /** Seconds the screen still burns after an overrun. */
   private burnT = 0;
@@ -184,6 +209,7 @@ export class Danger {
       if (this.warnT <= 0) {
         this.warnT = 14;
         g.sfx.alarm();
+        g.feel.haptic('alarm');
         g.toast(s.frac < 0.4 ? `❤️ The Camp Heart is failing: ${Math.ceil(s.frac * 100)}%!` : '❤️ They attack the Camp Heart! Defend the campfire!');
       }
       if (s.frac <= 0) this.fallen = true;
@@ -205,8 +231,9 @@ export class Danger {
     g.sfx.fell();
     g.sfx.boom();
     if ((s.x - g.player.pos.x) ** 2 + (s.z - g.player.pos.z) ** 2 < 22 * 22) g.shake(0.45);
+    g.feel.haptic('alarm');
     g.particles.burst(s.x, 1.4, s.z, { count: 34, color: [...FLAME, 0x8a5a2e, 0x4a4040], speed: 6, up: 6, size: 0.18, life: 0.9 });
-    g.toast(s.kind === 'tower' ? `🔥 The ${s.name} is broken! Repair it at its Ammo pad` : `🔥 The ${s.name} is broken! Repair it with planks, logs or bricks`);
+    g.toast(s.kind === 'tower' ? `🔥 ${s.name} broken! Repair it at its Ammo pad` : `🔥 ${s.name} broken! Bring planks, logs or bricks`);
   }
 
   /** A Torcher's fire caught. */
@@ -214,6 +241,7 @@ export class Danger {
     if (s.broken || s.burn > 0) return;
     s.burn = FIRE.secs;
     s.fireT = 0;
+    this.g.sfx.fire();
     this.g.toast(`🔥 The ${s.name} is on fire! Walk up to it to put it out`);
   }
 
@@ -329,6 +357,22 @@ export class Danger {
     return best && site ? { x: best.x, z: best.z, hint: `🔨 Repair the ${site.name}` } : null;
   }
 
+  /** Something burns. */
+  fireHint(): { x: number; z: number; hint: string } | null {
+    if (!this.raidOn) return null;
+    const p = this.g.player.pos;
+    let best: Site | null = null;
+    let bd = Infinity;
+    for (const s of this.sites) {
+      if (s.burn <= 0) continue;
+      const d = (s.x - p.x) ** 2 + (s.z - p.z) ** 2;
+      if (d >= bd) continue;
+      bd = d;
+      best = s;
+    }
+    return best ? { x: best.x, z: best.z, hint: `🔥 Put out the ${best.name}: walk up to it` } : null;
+  }
+
   /** The Heart is being hit. */
   heartHint(): { x: number; z: number; hint: string } | null {
     if (!this.raidOn || this.g.time - this.heart.lastHit > 3) return null;
@@ -377,10 +421,11 @@ export class Danger {
     const s = this.g.save.danger;
     s.losses = 0;
     s.wait = false;
+    this.lastLow = this.lowest;
     const perfect = clean && !this.broke && this.lowest >= 0.999;
     const good = this.lowest >= CHEST.goodAt;
     const mul = perfect ? CHEST.perfect : good ? CHEST.good : 1;
-    return { mul, flat: this.income * CHEST.secs, rank: perfect ? 2 : good ? 1 : 0 };
+    return { mul, flat: this.income * CHEST.secs, rank: perfect ? 2 : good ? 1 : 0, low: this.lowest };
   }
 
   /** Gold that is no income (it comes back later as pickups). */
@@ -454,8 +499,12 @@ export class Danger {
     this.burnT = 5;
     g.particles.burst(H.x, 1.8, H.z, { count: 70, color: [0xff2a4a, 0xff8aa0, 0xffffff, ...FLAME], speed: 8, up: 9, size: 0.2, life: 1.4, gravity: 8 });
     const mercy = Math.round((1 - raidMercy(d.losses)) * 100);
-    g.hud.set({ overrun: { wave: n, gold: purse + coins, items, mercy, wait: d.wait } });
-    g.addTimer(5, () => g.hud.set({ overrun: null }));
+    this.lastLow = 0;
+    const card: HudOverrun = { wave: n, gold: purse + coins, items, mercy, wait: d.wait, tip: defenceAdvice(g)?.text ?? null };
+    g.hud.set({ overrun: card, result: null, intro: null });
+    g.addTimer(6, () => {
+      if (g.hud.state.overrun === card) g.hud.set({ overrun: null });
+    });
     if (n % BOSS.every === 0) g.addTimer(1.2, () => g.toast('👑 The Goblin King will be back'));
   }
 
@@ -566,7 +615,7 @@ export class Danger {
     if (!sig) return (this.hudRow = null);
     const fix = this.sites
       .filter((s) => s.kind !== 'heart' && (s.broken || (raid && t - s.lastHit < 3)))
-      .map((s) => ({ id: s.id, name: SHORT[s.id] ?? (s.name === 'Catapult' ? 'Catap.' : 'Tower'), pct: Math.ceil((s.broken ? s.frac / CAMP_HP.back : s.frac) * 100), down: s.broken, hit: t - s.lastHit < 1.2, burn: s.burn > 0 }));
+      .map((s) => ({ id: s.id, name: SHORT[s.id] ?? s.name, pct: Math.ceil((s.broken ? s.frac / CAMP_HP.back : s.frac) * 100), down: s.broken, hit: t - s.lastHit < 1.2, burn: s.burn > 0 }));
     return (this.hudRow = { pct, hit: t - H.lastHit < 1.2, fix });
   }
 
@@ -592,4 +641,4 @@ export class Danger {
   }
 }
 
-const SHORT: Record<string, string> = { sawmill: 'Saw', market: 'Market', mason: 'Mason', jeweler: 'Jewel', smelter: 'Smelt', runeforge: 'Rune' };
+const SHORT: Record<string, string> = { sawmill: 'Saw', market: 'Market', mason: 'Mason', jeweler: 'Jewel', smelter: 'Smelt', runeforge: 'Rune', tower0: 'N Tower', tower1: 'E Tower', tower2: 'W Cata', tower3: 'S Cata' };
