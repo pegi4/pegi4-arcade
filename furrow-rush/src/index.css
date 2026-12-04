@@ -1603,3 +1603,214 @@ button {
     scale: 1.5;
   }
 }
+
+/* ---- agronomy (M2): hint chip under the goal card, weed badges, floats ---- */
+.agro-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px auto 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 12px 4px 5px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  animation: slide-down 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.agro-ico {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-size: 19px;
+  background: #e8f6d4;
+}
+.agro-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.agro-text {
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agro-bar {
+  display: block;
+  width: 120px;
+  height: 7px;
+  border-radius: 4px;
+  background: #ead9b6;
+  overflow: hidden;
+}
+.agro-fill {
+  display: block;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(#c9f59a, var(--green));
+  transition: transform 0.3s ease-out;
+}
+.agro-sub {
+  flex: none;
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 7px 3px;
+  border-radius: 9px;
+  white-space: nowrap;
+  background: #f3e5c4;
+  color: var(--ink-soft);
+}
+.agro-weed {
+  background: #f6ecfb;
+  border-color: #c79be0;
+}
+.agro-weed .agro-ico {
+  background: #e5cdf3;
+  animation: agro-wobble 1.4s ease-in-out infinite;
+}
+.agro-weed .agro-sub {
+  background: #8e4bb5;
+  color: #fff;
+}
+.agro-weed .agro-fill {
+  background: linear-gradient(#bdf0ff, #3fa9d8);
+}
+.agro-buy .agro-ico {
+  background: #fde9b9;
+}
+.agro-buy .agro-fill {
+  background: linear-gradient(#ffe07a, var(--gold));
+}
+.agro-rot {
+  background: #effbd9;
+  border-color: #9fd96b;
+}
+.agro-rot .agro-sub {
+  background: var(--green);
+  color: #fff;
+}
+.agro-tired {
+  background: #f4ede6;
+  border-color: #c9b29a;
+}
+.agro-tired .agro-sub {
+  background: #8a7560;
+  color: #fff;
+}
+.agro-fert .agro-ico {
+  background: #e3d2b8;
+}
+.agro-fert .agro-sub {
+  background: #6e4a2a;
+  color: #fff;
+}
+@keyframes agro-wobble {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-12deg) scale(1.06);
+  }
+  75% {
+    transform: rotate(12deg);
+  }
+}
+.weed-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -100%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 9px 0 5px;
+  border-radius: 13px;
+  background: #f6ecfb;
+  border: 2px solid #b47ad6;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  animation: weed-pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+.weed-badge.bad {
+  background: #8e4bb5;
+  border-color: #5e2a80;
+  color: #fff;
+  animation:
+    weed-pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1),
+    weed-throb 1.2s ease-in-out 0.4s infinite;
+}
+.weed-ico {
+  font-size: 15px;
+}
+.weed-txt {
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1;
+  padding-top: 1px;
+}
+@keyframes weed-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes weed-throb {
+  50% {
+    transform: scale(1.1);
+  }
+}
+.ft-weed {
+  color: #e6b8ff;
+  font-size: 22px;
+  -webkit-text-stroke: 6px rgba(70, 20, 95, 0.92);
+}
+.ft-fert {
+  color: #ffe2a8;
+  font-size: 22px;
+  -webkit-text-stroke: 6px rgba(85, 50, 15, 0.95);
+}
+@media (max-width: 720px) {
+  .agro-text {
+    font-size: 14px;
+  }
+  .agro-bar {
+    width: 96px;
+  }
+}
+@media (max-height: 500px) {
+  .agro-hint {
+    margin-top: 4px;
+    padding: 2px 10px 2px 4px;
+    gap: 6px;
+  }
+  .agro-ico {
+    width: 24px;
+    height: 24px;
+    font-size: 15px;
+  }
+  .agro-text {
+    font-size: 13px;
+  }
+  .agro-bar {
+    height: 5px;
+  }
+  .weed-badge {
+    height: 22px;
+  }
+}
+@media (min-width: 1200px) and (min-height: 760px) {
+  .weed-badge {
+    scale: 1.35;
+  }
+}

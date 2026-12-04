@@ -8,7 +8,7 @@ import { CROPS, type CropDef } from './config/crops';
 import { M1_UNLOCKS, type UnlockDef } from './config/levels';
 import type { TrackDef } from './config/economy';
 import { Field } from './field/Field';
-import { OPS, registerOp, type CellOp, type OpCtx } from './field/ops';
+import { OPS, TOOL_OP, registerOp, type CellOp, type OpCtx } from './field/ops';
 import type { Anchors } from './fx/anchors';
 import type { Coins } from './fx/coins';
 import type { Waves } from './fx/waves';
@@ -175,8 +175,25 @@ export interface VehicleRec {
   root: THREE.Object3D;
 }
 
+/** An M2 tractor tool hitched at the field racks (DESIGN §13.3 registerImplement). */
+export interface ImplementDef {
+  id: ToolId;
+  /** Shown when it lands on the hitch. */
+  name: string;
+  /** Cell op its working line runs. */
+  op: OpId;
+  /** Working line: metres behind the tractor's rear axle (mounted tools). */
+  back: number;
+  width(): number;
+  /** Rack rule, asked when the field's M1 cycle needs no tool: hitch this here? Called every frame: keep it O(1). */
+  wants(f: Field): boolean;
+  /** Mesh the tool swap flies between the rack and the hitch. */
+  flyGeo?: THREE.BufferGeometry;
+}
+
 export class GarageApi {
   readonly vehicles: VehicleRec[] = [];
+  readonly implements: ImplementDef[] = [];
   activeId: VehicleId = 'combine';
   /** Set by the garage system. */
   setActive: (id: VehicleId) => void = () => {};
@@ -190,6 +207,14 @@ export class GarageApi {
   }
   registerVehicle(v: VehicleRec): void {
     this.vehicles.push(v);
+  }
+  registerImplement(d: ImplementDef): void {
+    this.implements.push(d);
+    TOOL_OP[d.id] = d.op;
+  }
+  implement(id: ToolId | null): ImplementDef | undefined {
+    for (const d of this.implements) if (d.id === id) return d;
+    return undefined;
   }
 }
 

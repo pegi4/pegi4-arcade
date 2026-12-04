@@ -119,6 +119,12 @@ export function fieldsSystem(): System<FieldsSlice> {
     },
   };
 
+  /** Cells the op can still change: M2 ops count their own (CellOp.remaining). */
+  function remaining(f: Field, op: OpId): number {
+    const o = OPS.get(op);
+    return o?.remaining ? o.remaining(f) : f.remaining(op);
+  }
+
   /** A start-ripe field (the neighbour's crop) stays freshly ripe until its first cell is cut. */
   function holdsRipe(f: Field): boolean {
     return f.cycle === 0 && FIELD_ECON[f.index].startsRipe && f.counts[STAGE.SOWN] === f.cells;
@@ -344,7 +350,7 @@ export function fieldsSystem(): System<FieldsSlice> {
     if (cells) {
       emitCells(f, op, w, cells, opCtx.units, opCtx.bumpers, true, lx, lz);
       const b = batchFor(ctx.fields.workers.indexOf(w));
-      if (op !== 'harvest') workPay(f, b, cells);
+      if (op !== 'harvest') workPay(f, b, cells, o);
       b.cells += cells;
       b.units += opCtx.units;
       b.bumpers += opCtx.bumpers;
@@ -357,7 +363,7 @@ export function fieldsSystem(): System<FieldsSlice> {
   }
 
   function checkDone(f: Field, op: OpId): void {
-    if (f.remaining(op) > 0) return;
+    if (remaining(f, op) > 0) return;
     if (f.gradeOp !== op && f.swept === 0) return;
     const eff = f.swept > 0 ? Math.min(1, f.changed / f.swept) : 1;
     const g = gradeOf(eff);
@@ -404,9 +410,9 @@ export function fieldsSystem(): System<FieldsSlice> {
     ctx.fx.particles.emit('confetti', f.cx, 1.5, f.cz, 40);
     ctx.fx.particles.emit('confetti', f.cx, 1.5, f.cz, 20, 0, 0, color);
     const name = FIELD_ECON[f.index].name;
-    const note = op === 'harvest' ? (bonus > 0 ? `+$${bonus} grade bonus` : '') : GRADE_NOTE[grade];
+    const note = op === 'harvest' ? (bonus > 0 ? `+$${bonus} grade bonus` : '') : OP_DONE[op] ? GRADE_NOTE[grade] : '';
     const sub = [name, pay > 0 ? `+$${pay} earned` : '', note].filter(Boolean).join(' • ');
-    ctx.hud.banner(`${OP_DONE[op] ?? 'FIELD DONE'} 100%`, sub, 'field', grade);
+    ctx.hud.banner(`${OP_DONE[op] ?? OPS.get(op)?.doneText ?? 'FIELD DONE'} 100%`, sub, 'field', grade);
     if (pay > 0) {
       // after the PERFECT FIELD stamp has gone: both land mid-screen
       ctx.fx.overlay.text(f.cx, 3.2, f.cz, `+$${pay}`, 'tier4', grade === 'S' ? 1.3 : 0.2);
@@ -417,8 +423,8 @@ export function fieldsSystem(): System<FieldsSlice> {
   }
 
   /** Till/seed cells pay a little cash (with the combo): booked now, credited at the flush. */
-  function workPay(f: Field, b: Batch, cells: number): void {
-    const cash = cells * WORK_PAY.perCell * ctx.economy.comboMult;
+  function workPay(f: Field, b: Batch, cells: number, o: CellOp): void {
+    const cash = cells * (o.pay ?? WORK_PAY.perCell) * ctx.economy.comboMult;
     b.pay += cash;
     b.passValue += cash;
     opPay[f.index] += cash;
@@ -501,7 +507,7 @@ export function fieldsSystem(): System<FieldsSlice> {
           // the same value the tank books: price x combo x the field's grade bonus
           b.passValue += units * price * ctx.economy.comboMult * (1 + f.gradeBonus);
           b.lost += (opCtx.lost - l0) * price;
-        } else workPay(f, b, vChanged);
+        } else workPay(f, b, vChanged, op);
         emitCells(f, w.op, w, vChanged, units, bumps, false, (w.ax + w.bx) / 2, (w.az + w.bz) / 2);
         effects(w.op, w, vChanged, f);
         if (bumps > 0) {
@@ -509,7 +515,7 @@ export function fieldsSystem(): System<FieldsSlice> {
           ctx.fx.particles.emit('sparkle', (w.ax + w.bx) / 2, 1, (w.az + w.bz) / 2, 8);
         }
         checkDone(f, w.op);
-        if (!f.waveOp && f.remaining(w.op) > 0 && f.remaining(w.op) <= f.cells * (1 - FINISH.at) && (w.op !== 'harvest' || opCtx.room > 0)) startWave(f, w.op, w);
+        if (!f.waveOp && remaining(f, w.op) > 0 && remaining(f, w.op) <= f.cells * (1 - FINISH.at) && (w.op !== 'harvest' || opCtx.room > 0)) startWave(f, w.op, w);
       }
     }
     void vWorker;
@@ -548,7 +554,7 @@ export function fieldsSystem(): System<FieldsSlice> {
       const harvest = b.op === 'harvest';
       const text = harvest ? `+${Math.round(b.passUnits)}${b.passBumps > 0 ? ' ✦' : ''}` : `+$${Math.round(b.passValue)}`;
       // only a live pass shows a tally (late cells of a popped row must not revive it)
-      if (b.live && text !== b.tallyText) {
+      if (b.live && text !== b.tallyText && text !== '+$0') {
         b.tallyText = text;
         o.hold(k, b.x, 2.6, b.z, text, TIERS[Math.min(4, ctx.hud.draft.comboStep)]);
         ctx.sfx.pop();
@@ -707,7 +713,7 @@ export function fieldsSystem(): System<FieldsSlice> {
         if (reveal[f.index] < 1.2 && f.owned) reveal[f.index] = Math.min(1.2, reveal[f.index] + dt / 1.3);
         // nearly done: the remaining cells of the op being worked glow
         const op = f.gradeOp;
-        const p = op ? f.progress(op === 'cultivate' ? 'till' : op === 'sow' ? 'seed' : 'harvest') : 0;
+        const p = op === 'cultivate' || op === 'sow' || op === 'harvest' ? f.progress(op === 'cultivate' ? 'till' : op === 'sow' ? 'seed' : 'harvest') : 0;
         const want = op && p > GLOW_AT && p < 1 ? 1 : 0;
         glow[f.index] += (want - glow[f.index]) * Math.min(1, dt * 4);
         r.sync(reveal[f.index], d > 70, glow[f.index], op === 'cultivate' ? 1 : op === 'sow' ? 2 : op === 'harvest' ? 3 : 0);

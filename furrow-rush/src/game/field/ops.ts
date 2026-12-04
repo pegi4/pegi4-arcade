@@ -27,6 +27,12 @@ export interface CellOp {
   accepts(field: Field, i: number, ctx: OpCtx): boolean;
   /** Changes the cell; returns harvested units (0 for non-harvest ops). */
   apply(field: Field, i: number, ctx: OpCtx): number;
+  /** M2 ops: cells this op can still change on the field (FINISH wave, FIELD DONE). M1 ops use Field.remaining. */
+  remaining?(field: Field): number;
+  /** M2 ops: work pay per changed cell (default WORK_PAY.perCell; 0 pays nothing). */
+  pay?: number;
+  /** M2 ops: the FIELD DONE banner title ("FIELD SPRAYED"). */
+  doneText?: string;
 }
 
 export const OPS = new Map<string, CellOp>();

@@ -24,6 +24,14 @@ export interface CropDef {
   accentTo: number;
   /** Tuft height in metres at full growth. */
   height: number;
+  /** M2 crops: extra GLSL for the crop vertex shader (declarations, and a chunk run after the growth code on `transformed`). */
+  shader?: CropShader;
+}
+
+export interface CropShader {
+  head: string;
+  body: string;
+  uniforms: Record<string, { value: unknown }>;
 }
 
 export const CROPS: Record<string, CropDef> = {

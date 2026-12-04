@@ -166,6 +166,9 @@ export class FieldRender {
   private gU: Uniforms;
   private cU: Uniforms;
   private cropId = '';
+  private cropMat: THREE.MeshLambertMaterial;
+  /** Crop whose shader extension (CropDef.shader) the crop material is compiled with, or ''. */
+  private shaderId = '';
 
   constructor(scene: THREE.Scene, field: Field) {
     this.field = field;
@@ -235,16 +238,19 @@ export class FieldRender {
       uFSize: { value: new THREE.Vector2(f.w, f.h) },
     };
     const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    this.cropMat = cm;
     cm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.cU);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + CROP_VERT_HEAD).replace('#include <begin_vertex>', CROP_VERT);
+      const ext = this.shaderId ? CROPS[this.shaderId]?.shader : undefined;
+      if (ext) Object.assign(sh.uniforms, ext.uniforms);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + CROP_VERT_HEAD + (ext?.head ?? '')).replace('#include <begin_vertex>', CROP_VERT + (ext?.body ?? ''));
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vCropCol;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vCropCol;')
         // blades are cards: light both faces like the front, never from below
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
     };
-    cm.customProgramCacheKey = () => 'crop';
+    cm.customProgramCacheKey = () => 'crop' + this.shaderId;
     this.crop = new THREE.InstancedMesh(cropGeo('wheat'), cm, f.cells);
     this.aSow = new THREE.InstancedBufferAttribute(new Float32Array(f.cells).fill(NO_PLANT), 1);
     this.aSow.setUsage(THREE.DynamicDrawUsage);
@@ -277,6 +283,11 @@ export class FieldRender {
     if (id === this.cropId) return;
     this.cropId = id;
     const c = CROPS[id] ?? CROPS.wheat;
+    const sid = c.shader ? c.id : '';
+    if (sid !== this.shaderId) {
+      this.shaderId = sid;
+      this.cropMat.needsUpdate = true;
+    }
     const g = cropGeo(c.id).clone();
     g.setAttribute('aSow', this.aSow);
     g.setAttribute('aFlag', this.aFlag);

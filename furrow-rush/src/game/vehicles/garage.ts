@@ -185,7 +185,14 @@ export function garageSystem(): System<GarageSlice> {
 
   function neededTool(f: Field): ToolId | null {
     const ph = f.phase();
-    return ph === 'till' ? 'cultivator' : ph === 'seed' ? 'seeder' : null;
+    if (ph === 'till') return 'cultivator';
+    if (ph === 'seed') return 'seeder';
+    // M2 implements: the hitched one keeps working while it is still wanted
+    const list = ctx.garage.implements;
+    const cur = ctx.garage.implement(tractor().rec.tool);
+    if (cur && cur.wants(f)) return cur.id;
+    for (let i = 0; i < list.length; i++) if (list[i].wants(f)) return list[i].id;
+    return null;
   }
 
   function startSwap(to: ToolId, f: Field): void {
@@ -213,7 +220,7 @@ export function garageSystem(): System<GarageSlice> {
     ctx.fx.juice.shake(0.12);
     const k = c.rec.kin;
     ctx.fx.particles.emit('dust', k.x - Math.sin(k.heading) * 2, 0.4, k.z - Math.cos(k.heading) * 2, 6);
-    ctx.fx.overlay.text(k.x, 2.6, k.z, TOOL_NAMES[swapTo ?? ''] ?? '', 'info');
+    ctx.fx.overlay.text(k.x, 2.6, k.z, TOOL_NAMES[swapTo ?? ''] ?? ctx.garage.implement(swapTo)?.name ?? '', 'info');
     ctx.bus.emit('toolSwapped', { vehicle: 'tractor', tool: swapTo });
   }
 
@@ -234,7 +241,7 @@ export function garageSystem(): System<GarageSlice> {
     const fl = tv.flyer;
     if (fl.userData.tool !== flying) {
       fl.userData.tool = flying;
-      fl.geometry = flying === 'seeder' ? tv.seederBody.geometry : tv.cultivator.geometry;
+      fl.geometry = flying === 'seeder' ? tv.seederBody.geometry : (ctx.garage.implement(flying)?.flyGeo ?? tv.cultivator.geometry);
     }
     fl.position.set(fromX + (toX - fromX) * u, Math.sin(u * Math.PI) * 4 + 0.2, fromZ + (toZ - fromZ) * u);
     fl.rotation.set(Math.sin(u * Math.PI) * 0.4, k.heading + (1 - u) * 1.2, 0);
@@ -278,7 +285,8 @@ export function garageSystem(): System<GarageSlice> {
       return true;
     }
     const tool = c.rec.tool;
-    w.width = toolbarW;
+    const impl = ctx.garage.implement(tool);
+    w.width = impl ? impl.width() : toolbarW;
     w.op = tool ? TOOL_OP[tool] ?? null : null;
     if (!tool) return false;
     let cx: number;
@@ -291,10 +299,11 @@ export function garageSystem(): System<GarageSlice> {
       cx = trailer.x - hs * 0.4;
       cz = trailer.z - hc * 0.4;
     } else {
-      cx = k.x - sn * TRACTOR.cultivatorBack;
-      cz = k.z - cs * TRACTOR.cultivatorBack;
+      const back = impl ? impl.back : TRACTOR.cultivatorBack;
+      cx = k.x - sn * back;
+      cz = k.z - cs * back;
     }
-    const hw = toolbarW / 2;
+    const hw = w.width / 2;
     w.ax = cx - hc * hw;
     w.az = cz + hs * hw;
     w.bx = cx + hc * hw;
@@ -356,7 +365,7 @@ export function garageSystem(): System<GarageSlice> {
   /** Where the implement's working line sits along travel, relative to the pivot. */
   function implementFwd(c: Ctl): number {
     if (c.rec.id === 'combine') return COMBINE.headerFwd;
-    return c.rec.tool === 'seeder' ? -(TRACTOR.hitchBack + TRACTOR.seederLen + 0.4) : -TRACTOR.cultivatorBack;
+    return c.rec.tool === 'seeder' ? -(TRACTOR.hitchBack + TRACTOR.seederLen + 0.4) : -(ctx.garage.implement(c.rec.tool)?.back ?? TRACTOR.cultivatorBack);
   }
 
   /**
@@ -842,7 +851,12 @@ export function garageSystem(): System<GarageSlice> {
       if (!f || f.phase() !== 'seed') f = nearestSeedField(k.x, k.z);
       if (f) {
         const locked = f.counts[STAGE.SOWN] > 0 && f.crop;
-        const crops = Object.values(CROPS).filter((c) => ctx.unlocks.has('crop:' + c.id) && c.level <= ctx.unlocks.level).sort((a, b) => cropValue(b) - cropValue(a)).slice(0, 3);
+        const all = Object.values(CROPS).filter((c) => ctx.unlocks.has('crop:' + c.id) && c.level <= ctx.unlocks.level).sort((a, b) => cropValue(b) - cropValue(a));
+        // at most 3 pills, but the field's chosen crop and the free crop always stay on
+        // the strip (a broke farm can still sow once a 4th crop exists)
+        const sel = locked ? f.crop : f.selCrop;
+        const crops = all.filter((c, i) => i < 3 || c.id === sel || c.seed === 0);
+        while (crops.length > 3) crops.splice(crops.findLastIndex((c) => c.id !== sel && c.seed > 0), 1);
         // one crop is no choice: no strip until a second one unlocks
         if (crops.length >= 2) strip = crops.map((c) => ({ id: c.id, icon: c.icon, name: c.name, price: c.price, seed: c.seed, grow: c.growSecs, net: cropValue(c), selected: (locked ? f!.crop : f!.selCrop) === c.id, disabled: locked ? f!.crop !== c.id : ctx.economy.money < c.seed }));
         stripField = f.id;
