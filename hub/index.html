@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#1b1547" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="pegi4 Arcade: pick a game and play" />
-<meta property="og:description" content="Back Stack (cozy idle builder) and Swarm Surge (crowd-runner army battles). Free, no install, works on phones." />
+<meta property="og:description" content="Back Stack (cozy idle builder), Swarm Surge (crowd-runner army battles) and Furrow Rush (one-thumb farming). Free, no install, works on phones." />
 <meta property="og:url" content="https://pegi4.github.io/pegi4-arcade/" />
 <meta property="og:image" content="https://pegi4.github.io/pegi4-arcade/og.jpg" />
 <meta property="og:image:width" content="1200" />
@@ -104,6 +104,7 @@
   .play:hover { filter: brightness(1.08); }
   .play:active { transform: translateY(4px); box-shadow: none !important; }
   .bs .play { background: linear-gradient(180deg, #7fd65a, #3fae2f); box-shadow: 0 5px 0 #23751a; text-shadow: 0 2px 0 #23751a; }
+  .fr .play { background: linear-gradient(180deg, #ffb547, #f08a1c); box-shadow: 0 5px 0 #a85a08; text-shadow: 0 2px 0 #a85a08; }
   .ss .play { background: linear-gradient(180deg, #4f9bff, #2f6bff); box-shadow: 0 5px 0 #1a3fa8; text-shadow: 0 2px 0 #1a3fa8; }
   .apk {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -166,6 +167,23 @@
         </div>
       </div>
     </article>
+    <article class="card fr">
+      <a class="shot" href="furrow-rush/" aria-label="Play Furrow Rush">
+        <span class="badge">🆕 Farming</span>
+        <span class="progress" id="fr-progress"></span>
+        <img src="img/furrow-rush.webp" alt="Furrow Rush: an orange combine harvester cutting a golden wheat field" width="600" height="750" />
+        <div class="title">
+          <h2>Furrow Rush</h2>
+          <div class="tags"><span>🚜 Tractors</span><span>🌾 Harvest</span><span>💰 Grow your farm</span></div>
+        </div>
+      </a>
+      <div class="body">
+        <p>Drive tractors and combine harvesters with one thumb. Till, sow and harvest golden fields, chain perfect rows for combos, sell your grain and grow a tiny plot into a big farm.</p>
+        <div class="actions">
+          <a class="play" href="furrow-rush/">▶ Play</a>
+        </div>
+      </div>
+    </article>
   </section>
 
   <footer>
@@ -196,6 +214,9 @@
     }
     var ss = read('swarmsurge.save.v1');
     if (ss && typeof ss === 'object' && ss.level) show('ss-progress', '🏁 Level ' + ss.level + ' · 🪙 ' + fmt(ss.coins));
+    var fr = read('furrowrush.save.v1');
+    var frs = fr && fr.slices;
+    if (frs && frs.economy) show('fr-progress', '🚜 Level ' + ((frs.levels && frs.levels.level) || 1) + ' · 💰 ' + fmt(frs.economy.money));
   })();
 </script>
 </body>

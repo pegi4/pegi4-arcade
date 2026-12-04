@@ -4,11 +4,12 @@
 #   https://pegi4.github.io/pegi4-arcade/              game picker (hub/)
 #   https://pegi4.github.io/pegi4-arcade/back-stack/   Back Stack
 #   https://pegi4.github.io/pegi4-arcade/swarm-surge/  Swarm Surge
+#   https://pegi4.github.io/pegi4-arcade/furrow-rush/  Furrow Rush
 # All games share one origin, so every player's saves stay in their browser.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
-GAMES=(back-stack swarm-surge)
+GAMES=(back-stack swarm-surge furrow-rush)
 site=$(mktemp -d)
 trap 'rm -rf "$site"' EXIT
 

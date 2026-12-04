@@ -6,11 +6,12 @@ All of my games in one repo, published together at **https://pegi4.github.io/peg
 | --- | --- | --- |
 | [Back Stack](back-stack/) | https://pegi4.github.io/pegi4-arcade/back-stack/ | Cozy 3D isometric idle stacker: chop, mine, stack loot on your back, grow a kingdom, fight goblins and dragons. Also on Android ([APK](https://github.com/pegi4/pegi4-arcade/releases/tag/back-stack-apk)). |
 | [Swarm Surge](swarm-surge/) | https://pegi4.github.io/pegi4-arcade/swarm-surge/ | 3D crowd-runner: multiply your robot army through math gates, crush hordes, beat the boss. |
+| [Furrow Rush](furrow-rush/) | https://pegi4.github.io/pegi4-arcade/furrow-rush/ | One-thumb 3D farming: drive tractors and combine harvesters, till, sow and harvest fields, chain combos and grow your farm. |
 
 ## Layout
 
 - `hub/`: the game-picker landing page (plain static HTML).
-- `back-stack/`, `swarm-surge/`: each game is its own Vite + React + Three.js project (`npm install`, `npm run dev`).
+- `back-stack/`, `swarm-surge/`, `furrow-rush/`: each game is its own Vite + React + Three.js project (`npm install`, `npm run dev`).
 - `deploy/deploy-pages.sh`: builds every game, puts each under its own path next to the hub page, and force-pushes the result to the `gh-pages` branch, which GitHub Pages serves.
 
 ## Adding a game
