@@ -11,6 +11,7 @@ import { GoalCard } from './GoalCard';
 import { Hints } from './Hints';
 import { OfflineCard } from './OfflineCard';
 import { Settings } from './Settings';
+import { SiloGauge, TrailerGauge } from './SiloGauge';
 import { TankCapsule } from './TankCapsule';
 import { Toasts } from './Toasts';
 import { LevelPill, MoneyRoller } from './TopBar';
@@ -44,4 +45,6 @@ export const PANELS: Panel[] = [
   { id: 'toasts', slot: 'center', Component: Toasts },
   { id: 'settings', slot: 'modal', Component: Settings },
   { id: 'offline', slot: 'modal', Component: OfflineCard },
+  { id: 'haulGauges', slot: 'worldOverlay', Component: SiloGauge },
+  { id: 'trailer', slot: 'rightEdge', Component: TrailerGauge },
 ];

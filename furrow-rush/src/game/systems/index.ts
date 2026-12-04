@@ -5,14 +5,17 @@ import { garageSystem } from '../vehicles/garage';
 import { worldSystem } from '../world/props';
 import type { SystemFactory } from '../registry';
 import { comboSystem } from './combo';
+import { depotSystem } from './depot';
 import { economySystem } from './economy';
 import { fxSystem } from './fx';
 import { goalsSystem } from './goals';
+import { haulSystem } from './haul';
 import { levelsSystem } from './levels';
 import { offlineSystem } from './offline';
 import { padsSystem } from './pads';
 import { settingsSystem } from './settings';
 import { shopSystem } from './shop';
+import { siloSystem } from './silo';
 import { tankSystem } from './tank';
 
 export const SYSTEMS: SystemFactory[] = [
@@ -29,5 +32,6 @@ export const SYSTEMS: SystemFactory[] = [
   goalsSystem,
   offlineSystem,
   fxSystem,
+  haulSystem, siloSystem, depotSystem,
   // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

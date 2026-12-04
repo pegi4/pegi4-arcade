@@ -3,6 +3,7 @@
 // an SVG, anything else renders as text.
 import type { JSX } from 'react';
 import { PAL } from '../config/palette';
+import { EXTRA_ICONS } from './iconRegistry';
 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
@@ -44,7 +45,7 @@ const SVGS: Record<string, () => JSX.Element> = { tractor: Tractor, combine: Com
 /** Emoji or `svg:<id>` icon. */
 export function Ico({ icon, className }: { icon: string; className?: string }) {
   if (icon.startsWith('svg:')) {
-    const C = SVGS[icon.slice(4)];
+    const C = SVGS[icon.slice(4)] ?? EXTRA_ICONS[icon.slice(4)];
     if (C)
       return (
         <span className={className}>
