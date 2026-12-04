@@ -8,6 +8,8 @@ export interface OfflineReport {
   lines: { icon: string; text: string }[];
   coins: number;
   xp: number;
+  /** Called once by the Collect button: credit `coins` (M2 modules own their payout). */
+  collect?: () => void;
 }
 
 export interface Slice<S> {
