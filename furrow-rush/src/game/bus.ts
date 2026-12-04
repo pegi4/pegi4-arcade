@@ -90,6 +90,22 @@ export interface Earned {
   src: string;
 }
 
+/** Bales module: a bale dropped out of the baler. */
+export interface BaleMade {
+  field: FieldId;
+  x: number;
+  z: number;
+  /** Lifetime bales made. */
+  total: number;
+}
+/** Bales module: bales sold at the Bale Barn (one event per bale). */
+export interface BalesSold {
+  bales: number;
+  money: number;
+  /** The stack is empty: this was the last bale of the load. */
+  done: boolean;
+}
+
 export interface Events {
   cellsChanged: CellsChanged;
   fieldDone: FieldDone;
@@ -109,6 +125,8 @@ export interface Events {
   comboStep: ComboStep;
   comboBreak: ComboBreak;
   goalDone: GoalDone;
+  baleMade: BaleMade;
+  balesSold: BalesSold;
 }
 
 type Listener<K extends keyof Events> = (p: Events[K]) => void;

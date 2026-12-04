@@ -175,11 +175,52 @@ export interface VehicleRec {
   root: THREE.Object3D;
 }
 
+/**
+ * A tractor implement added by an M2 module (registerImplement). The field racks
+ * hitch it before the M1 tools whenever `wants(field)` says so; the module draws
+ * its own mesh at `GarageApi.trailer` (trailed) or behind the tractor (mounted).
+ */
+export interface ImplementDef {
+  id: ToolId;
+  name: string;
+  /** Op its working line runs (null: carries only, like a trailer). */
+  op: OpId | null;
+  /** Drawbar length when trailed (tractrix pose in GarageApi.trailer); 0 = mounted. */
+  drawbar: number;
+  /** Working line this far behind the trailed axle (or behind the tractor's rear axle when mounted). */
+  workBack: number;
+  /** Fixed working width (m); 0 uses the toolbar width. */
+  width: number;
+  /** Geometry flown on the swap parabola (vertex-coloured). */
+  flyer?: THREE.BufferGeometry;
+  /** Dock badge on the tractor chip while some owned field wants this tool. */
+  badge?: string;
+  /** The rack hitches this tool on `f` (checked before the M1 cultivator/seeder). */
+  wants(f: Field): boolean;
+  /** False keeps it hitched (a loaded trailer). */
+  canDetach?(): boolean;
+  /** 0..1 progress on `f` for the dock badge while working it. */
+  progress?(f: Field): number;
+}
+
 export class GarageApi {
   readonly vehicles: VehicleRec[] = [];
   activeId: VehicleId = 'combine';
   /** Set by the garage system. */
   setActive: (id: VehicleId) => void = () => {};
+  /** M2 tractor implements (see ImplementDef). */
+  readonly implements: ImplementDef[] = [];
+  /** Pose of the tractor's trailed tool (seeder or an M2 implement), written by the garage. */
+  readonly trailer = { x: 0, z: 0, heading: 0 };
+
+  registerImplement(d: ImplementDef): void {
+    this.implements.push(d);
+  }
+  implement(id: ToolId | null): ImplementDef | undefined {
+    if (!id) return undefined;
+    for (const d of this.implements) if (d.id === id) return d;
+    return undefined;
+  }
 
   active(): VehicleRec {
     return this.get(this.activeId) ?? this.vehicles[0];

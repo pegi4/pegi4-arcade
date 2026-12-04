@@ -81,7 +81,8 @@ export function garageSystem(): System<GarageSlice> {
   let tv: TractorView;
   let cv: CombineView;
   const ctls: Ctl[] = [];
-  const trailer: TrailerState = { x: 0, z: 0, heading: 0 };
+  /** Shared with M2 implements through ctx.garage.trailer (set in init). */
+  let trailer: TrailerState = { x: 0, z: 0, heading: 0 };
   const hit: Hit = { x: 0, z: 0, nx: 0, nz: 0, depth: 0 };
   const tmp = new THREE.Vector3();
   let swapT = -1;
@@ -183,7 +184,16 @@ export function garageSystem(): System<GarageSlice> {
     return null;
   }
 
+  /** Drawbar of a trailed tool (seeder or M2 implement), 0 when mounted or none. */
+  function drawbarOf(tool: ToolId | null): number {
+    if (tool === 'seeder') return TRACTOR.seederLen;
+    return ctx.garage.implement(tool)?.drawbar ?? 0;
+  }
+
   function neededTool(f: Field): ToolId | null {
+    // M2 implements claim a field first (the baler on straw...)
+    const ext = ctx.garage.implements;
+    for (let i = 0; i < ext.length; i++) if (ext[i].wants(f)) return ext[i].id;
     const ph = f.phase();
     return ph === 'till' ? 'cultivator' : ph === 'seed' ? 'seeder' : null;
   }
@@ -205,15 +215,16 @@ export function garageSystem(): System<GarageSlice> {
     swapT = -1;
     tv.flyer.visible = false;
     tv.showTool(swapTo);
-    if (swapTo === 'seeder') {
+    const bar = drawbarOf(swapTo);
+    if (bar > 0) {
       const k = c.rec.kin;
-      alignTrailer(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, k.heading, TRACTOR.seederLen);
+      alignTrailer(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, k.heading, bar);
     }
     ctx.sfx.clang();
     ctx.fx.juice.shake(0.12);
     const k = c.rec.kin;
     ctx.fx.particles.emit('dust', k.x - Math.sin(k.heading) * 2, 0.4, k.z - Math.cos(k.heading) * 2, 6);
-    ctx.fx.overlay.text(k.x, 2.6, k.z, TOOL_NAMES[swapTo ?? ''] ?? '', 'info');
+    ctx.fx.overlay.text(k.x, 2.6, k.z, TOOL_NAMES[swapTo ?? ''] ?? ctx.garage.implement(swapTo)?.name ?? '', 'info');
     ctx.bus.emit('toolSwapped', { vehicle: 'tractor', tool: swapTo });
   }
 
@@ -234,7 +245,7 @@ export function garageSystem(): System<GarageSlice> {
     const fl = tv.flyer;
     if (fl.userData.tool !== flying) {
       fl.userData.tool = flying;
-      fl.geometry = flying === 'seeder' ? tv.seederBody.geometry : tv.cultivator.geometry;
+      fl.geometry = flying === 'seeder' ? tv.seederBody.geometry : (ctx.garage.implement(flying)?.flyer ?? tv.cultivator.geometry);
     }
     fl.position.set(fromX + (toX - fromX) * u, Math.sin(u * Math.PI) * 4 + 0.2, fromZ + (toZ - fromZ) * u);
     fl.rotation.set(Math.sin(u * Math.PI) * 0.4, k.heading + (1 - u) * 1.2, 0);
@@ -256,6 +267,8 @@ export function garageSystem(): System<GarageSlice> {
     const f = fieldUnder(k.x, k.z) ?? (wf && wf.owned && wf.contains(k.x, k.z, ASSIST.rackReach) ? wf : null);
     if (!f) return;
     const need = neededTool(f);
+    const cur = ctx.garage.implement(c.rec.tool);
+    if (cur?.canDetach && !cur.canDetach()) return;
     if (need && need !== c.rec.tool && !c.rec.worker.down) startSwap(need, f);
   }
 
@@ -278,14 +291,25 @@ export function garageSystem(): System<GarageSlice> {
       return true;
     }
     const tool = c.rec.tool;
-    w.width = toolbarW;
-    w.op = tool ? TOOL_OP[tool] ?? null : null;
-    if (!tool) return false;
+    const ext = ctx.garage.implement(tool);
+    w.width = ext?.width || toolbarW;
+    w.op = ext ? ext.op : tool ? TOOL_OP[tool] ?? null : null;
+    if (!tool || (ext && !ext.op)) return false;
     let cx: number;
     let cz: number;
     let hs = sn;
     let hc = cs;
-    if (tool === 'seeder') {
+    if (ext) {
+      if (ext.drawbar > 0) {
+        hs = Math.sin(trailer.heading);
+        hc = Math.cos(trailer.heading);
+        cx = trailer.x - hs * ext.workBack;
+        cz = trailer.z - hc * ext.workBack;
+      } else {
+        cx = k.x - sn * ext.workBack;
+        cz = k.z - cs * ext.workBack;
+      }
+    } else if (tool === 'seeder') {
       hs = Math.sin(trailer.heading);
       hc = Math.cos(trailer.heading);
       cx = trailer.x - hs * 0.4;
@@ -294,7 +318,7 @@ export function garageSystem(): System<GarageSlice> {
       cx = k.x - sn * TRACTOR.cultivatorBack;
       cz = k.z - cs * TRACTOR.cultivatorBack;
     }
-    const hw = toolbarW / 2;
+    const hw = w.width / 2;
     w.ax = cx - hc * hw;
     w.az = cz + hs * hw;
     w.bx = cx + hc * hw;
@@ -356,6 +380,8 @@ export function garageSystem(): System<GarageSlice> {
   /** Where the implement's working line sits along travel, relative to the pivot. */
   function implementFwd(c: Ctl): number {
     if (c.rec.id === 'combine') return COMBINE.headerFwd;
+    const ext = ctx.garage.implement(c.rec.tool);
+    if (ext) return ext.drawbar > 0 ? -(TRACTOR.hitchBack + ext.drawbar + ext.workBack) : -ext.workBack;
     return c.rec.tool === 'seeder' ? -(TRACTOR.hitchBack + TRACTOR.seederLen + 0.4) : -TRACTOR.cultivatorBack;
   }
 
@@ -794,6 +820,8 @@ export function garageSystem(): System<GarageSlice> {
       if (f.ripeCount > 0) anyRipe = true;
       if (f.overCount > 0 && f.ripeCount > 0) spoil = Math.max(spoil, f.spoilLoss());
       const ph = f.phase();
+      const ext = ctx.garage.implements;
+      for (let i = 0; i < ext.length && !tractorWork; i++) if (ext[i].badge && ext[i].wants(f)) tractorWork = ext[i].badge!;
       if (!tractorWork && (ph === 'till' || ph === 'seed')) tractorWork = ph === 'till' ? 'TILL!' : 'SEED!';
     }
     for (const c of ctls) {
@@ -806,11 +834,16 @@ export function garageSystem(): System<GarageSlice> {
       // a % only for work this machine does, while it is at that field
       const ph = wf ? wf.phase() : null;
       const op = ph === 'till' ? 'cultivate' : ph === 'seed' ? 'sow' : ph === 'harvest' ? 'harvest' : null;
-      const working = !!wf && !!op && r.ops.includes(op) && (r.worker.down || wf.contains(k.x, k.z, 6));
+      const ext = r.id === 'tractor' ? ctx.garage.implement(r.tool) : undefined;
+      const extPct = !!wf && !!ext?.progress && (r.worker.down || wf.contains(k.x, k.z, 6)) && ext.wants(wf);
+      const working = !extPct && !!wf && !!op && r.ops.includes(op) && (r.worker.down || wf.contains(k.x, k.z, 6));
       const tank = ctx.storage.tankOf(r.id);
       if (tank && tank.units >= tank.cap - 0.01) {
         badge = 'FULL';
         kind = 'full';
+      } else if (extPct && wf && ext?.progress) {
+        badge = `${Math.floor(ext.progress(wf) * 100)}%`;
+        kind = 'pct';
       } else if (working && wf && ph) {
         badge = `${Math.floor(wf.progress(ph) * 100)}%`;
         kind = 'pct';
@@ -904,7 +937,8 @@ export function garageSystem(): System<GarageSlice> {
             x: clampNum(v.x, -MAP.half, MAP.half, false, sp.x),
             z: clampNum(v.z, -MAP.half, MAP.half, false, sp.z),
             heading: clampNum(v.heading, -Math.PI, Math.PI, false, sp.heading),
-            tool: id === 'tractor' ? oneOf<string>(v.tool, ['cultivator', 'seeder'], 'cultivator') : null,
+            // M2 implement ids are kept (an unknown one is swapped off at the next rack)
+            tool: id === 'tractor' ? (typeof v.tool === 'string' && /^[a-zA-Z]{1,24}$/.test(v.tool) ? v.tool : 'cultivator') : null,
           };
         };
         return { active: oneOf<string>(o.active, ['combine', 'tractor'], 'combine'), vehicles: { combine: one('combine'), tractor: one('tractor') } };
@@ -913,6 +947,7 @@ export function garageSystem(): System<GarageSlice> {
     init(c, state) {
       ctx = c;
       st = state;
+      trailer = ctx.garage.trailer;
       wheels = new Wheels(ctx.scene);
       tv = new TractorView(ctx.scene, wheels);
       cv = new CombineView(ctx.scene, wheels);
@@ -932,7 +967,7 @@ export function garageSystem(): System<GarageSlice> {
       ctx.garage.activeId = st.active;
       tv.showTool(tr.tool);
       const tk = tr.kin;
-      alignTrailer(trailer, tk.x - Math.sin(tk.heading) * TRACTOR.hitchBack, tk.z - Math.cos(tk.heading) * TRACTOR.hitchBack, tk.heading, TRACTOR.seederLen);
+      alignTrailer(trailer, tk.x - Math.sin(tk.heading) * TRACTOR.hitchBack, tk.z - Math.cos(tk.heading) * TRACTOR.hitchBack, tk.heading, drawbarOf(tr.tool) || TRACTOR.seederLen);
       buildRacks();
       buildChevron();
       ctx.garage.setActive = (id) => {
@@ -990,7 +1025,8 @@ export function garageSystem(): System<GarageSlice> {
         collide(c);
         if (active) for (const o of ctls) if (o !== c) bumpParked(c, o, dt);
         if (c.rec.id === 'tractor') {
-          if (c.rec.tool === 'seeder' || swapTo === 'seeder') tractrix(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, TRACTOR.seederLen);
+          const bar = drawbarOf(c.rec.tool ?? swapTo);
+          if (bar > 0) tractrix(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, bar);
         }
         const has = workLine(c);
         lowering(c, dt, has);
