@@ -1,0 +1,199 @@
+// Pay pads (order 400, back-stack pattern): park on a pad (slower than
+// PAD.parkSpeed for PAD.settleSecs) and money drains into it over ~1.2 s, coins fly
+// from the counter, the pad punches on completion. Driving across never buys.
+import * as THREE from 'three';
+import { PAD } from '../config/economy';
+import { ASSIST } from '../config/vehicles';
+import { PAL } from '../config/palette';
+import type { GameCtx, PadHandle } from '../ctx';
+import { MAT } from '../render/materials';
+import type { System } from '../registry';
+import { damp, fmt } from '../util';
+import { closestOnSpan } from '../vehicles/kinematics';
+import { merge, paint, T } from '../vehicles/meshes/parts';
+
+const _m = new THREE.Matrix4();
+const _c = new THREE.Color();
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+
+export function padsSystem(): System {
+  let ctx: GameCtx;
+  let discs: THREE.InstancedMesh;
+  let ring: THREE.Mesh;
+  let ringMat: THREE.MeshBasicMaterial;
+  let active: PadHandle | null = null;
+  let paid = 0;
+  /** "Need $" shows once per visit, and never right after buying on that pad. */
+  let denied = false;
+  let quiet: PadHandle | null = null;
+  /** Short breather between chained buys on the same pad. */
+  let coolT = 0;
+  let coinT = 0;
+  let hudT = 0;
+  /** Seconds the vehicle has been parked (slow) on the current pad. */
+  let settle = 0;
+  const pos = { x: 0, z: 0 };
+
+  function build(): void {
+    const n = 32;
+    const geo = merge([
+      T(paint(new THREE.CylinderGeometry(1, 1.06, 0.12, 24), PAL.pad, 0), 0, 0.06, 0),
+      T(paint(new THREE.TorusGeometry(0.92, 0.07, 4, 24), PAL.padRing, 0), 0, 0.13, 0, Math.PI / 2, 0, 0),
+    ]);
+    discs = new THREE.InstancedMesh(geo, MAT.std, n);
+    discs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
+    discs.receiveShadow = true;
+    discs.frustumCulled = false;
+    ctx.scene.add(discs);
+    ringMat = new THREE.MeshBasicMaterial({ color: PAL.gold, transparent: true, opacity: 0.9, depthWrite: false });
+    ring = new THREE.Mesh(new THREE.RingGeometry(1.08, 1.32, 40, 1, Math.PI / 2, Math.PI * 2), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.visible = false;
+    ctx.scene.add(ring);
+  }
+
+  function updatePads(dt: number): void {
+    const v = ctx.garage.active();
+    const vp = v.kin;
+    const span = ASSIST.padSpan[v.id];
+    let near: PadHandle | null = null;
+    for (const p of ctx.pads.list) {
+      p.near = false;
+      if (!p.visible()) continue;
+      // any part of the body over the pad counts (not one hidden reference point)
+      closestOnSpan(vp, span, p.x, p.z, pos);
+      const r = (p.radius ?? PAD.radius) + 0.6;
+      if ((pos.x - p.x) ** 2 + (pos.z - p.z) ** 2 < r * r) {
+        near = p;
+        p.near = true;
+      }
+    }
+    if (active && active !== near) {
+      // left early: the drained money comes back
+      if (paid > 0) ctx.economy.s.money += paid;
+      paid = 0;
+      active.progress = 0;
+      ctx.bus.emit('padLeave', { pad: active.id });
+      active = null;
+    }
+    if (quiet && quiet !== near) quiet = null;
+    if (near && near !== active) {
+      active = near;
+      paid = 0;
+      settle = 0;
+      denied = quiet === near;
+      ctx.bus.emit('padEnter', { pad: near.id });
+    }
+    ctx.pads.held = paid;
+    coolT -= dt;
+    if (!active || coolT > 0) return;
+    const price = active.price();
+    if (price === null || active.locked()) return;
+    if (ctx.economy.money + paid < price) {
+      if (!denied && vp.speed < PAD.parkSpeed * 2) {
+        denied = true;
+        ctx.sfx.deny();
+        ctx.fx.overlay.text(active.x, 2, active.z, `Need $${fmt(price - ctx.economy.money - paid)}`, 'bad');
+      }
+      return;
+    }
+    // parked, not passing: a short settle below crawl speed before any money moves
+    settle = vp.speed < PAD.parkSpeed ? settle + dt : 0;
+    if (settle < PAD.settleSecs) return;
+    const step = Math.min(price - paid, (price / PAD.drainSecs) * dt);
+    paid += ctx.economy.spendUpTo(step);
+    active.progress = price > 0 ? paid / price : 1;
+    coinT -= dt;
+    if (coinT <= 0) {
+      coinT = 0.09;
+      ctx.fx.coins.toWorld(_p.set(active.x, 0.3, active.z), ctx.camera, 1, ctx.clock.real);
+      ctx.sfx.pop();
+    }
+    ctx.pads.held = paid;
+    if (paid >= price - 1e-6) {
+      const p = active;
+      paid = 0;
+      ctx.pads.held = 0;
+      quiet = p;
+      coolT = 0.9;
+      p.progress = 0;
+      p.punch = 1;
+      ctx.fx.particles.emit('sparkle', p.x, 0.5, p.z, 14);
+      ctx.fx.juice.haptic(40);
+      ctx.fx.waves.spawn(p.x, p.z, 6, 0.7, 0xffd23f, 1.2);
+      p.onBuy();
+      active = null;
+    }
+  }
+
+  function render(dt: number): void {
+    let i = 0;
+    for (const p of ctx.pads.list) {
+      if (!p.visible() || i >= discs.count) continue;
+      p.punch = Math.max(0, p.punch - dt * 2.5);
+      const locked = !!p.locked();
+      const price = p.price();
+      const pulse = p.near ? 1.06 + Math.sin(ctx.clock.time * 8) * 0.03 : 1;
+      const s = ((p.radius ?? PAD.radius) / 1.06) * pulse * (1 + p.punch * 0.35 * Math.sin(p.punch * 12));
+      _m.compose(_p.set(p.x, 0.02, p.z), _q.identity(), _s.set(s, 1 + p.punch, s));
+      discs.setMatrixAt(i, _m);
+      _c.setHex(locked ? PAL.padLocked : price === null ? 0xd8f0c8 : ctx.economy.money >= price ? 0xffffff : 0xffd8c8);
+      discs.setColorAt(i, _c);
+      ctx.fx.anchors.set('pad:' + p.id, p.x, 1.4, p.z);
+      i++;
+    }
+    discs.count = i;
+    discs.instanceMatrix.needsUpdate = true;
+    if (discs.instanceColor) discs.instanceColor.needsUpdate = true;
+    if (active && active.progress > 0) {
+      ring.visible = true;
+      ring.position.set(active.x, 0.16, active.z);
+      const r = (active.radius ?? PAD.radius) / 1.06;
+      ring.scale.setScalar(r);
+      ring.geometry.setDrawRange(0, 6 * Math.max(1, Math.round(active.progress * 40)));
+      ringMat.opacity += (0.95 - ringMat.opacity) * damp(10, dt);
+    } else ring.visible = false;
+  }
+
+  function publish(): void {
+    const views = ctx.hud.draft.pads;
+    views.length = 0;
+    for (const p of ctx.pads.list) {
+      if (!p.visible()) continue;
+      const price = p.price();
+      const lock = p.locked();
+      views.push({
+        id: p.id,
+        icon: p.icon,
+        title: p.title(),
+        price: lock ? `🔒 ${lock}` : price === null ? 'MAX' : `$${fmt(price)}`,
+        state: lock ? 'locked' : price === null ? 'max' : ctx.economy.money >= price ? 'ok' : 'poor',
+        progress: p.progress,
+        near: p.near,
+      });
+    }
+    ctx.hud.touch();
+  }
+
+  return {
+    id: 'pads',
+    order: 410,
+    init(c) {
+      ctx = c;
+      build();
+    },
+    update(dt) {
+      updatePads(dt);
+    },
+    late(dt) {
+      render(dt);
+      hudT += dt;
+      if (hudT >= 0.1) {
+        hudT = 0;
+        publish();
+      }
+    },
+  };
+}

@@ -1,0 +1,33 @@
+// ORDERED system registration list (DESIGN §13). M2 modules append ONE line each;
+// the run order comes from each system's `order`, not from this list.
+import { fieldsSystem } from '../field/fields';
+import { garageSystem } from '../vehicles/garage';
+import { worldSystem } from '../world/props';
+import type { SystemFactory } from '../registry';
+import { comboSystem } from './combo';
+import { economySystem } from './economy';
+import { fxSystem } from './fx';
+import { goalsSystem } from './goals';
+import { levelsSystem } from './levels';
+import { offlineSystem } from './offline';
+import { padsSystem } from './pads';
+import { settingsSystem } from './settings';
+import { shopSystem } from './shop';
+import { tankSystem } from './tank';
+
+export const SYSTEMS: SystemFactory[] = [
+  worldSystem,
+  settingsSystem,
+  garageSystem,
+  fieldsSystem,
+  tankSystem,
+  economySystem,
+  comboSystem,
+  shopSystem,
+  padsSystem,
+  levelsSystem,
+  goalsSystem,
+  offlineSystem,
+  fxSystem,
+  // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
+];

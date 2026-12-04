@@ -1,0 +1,10 @@
+{
+  "name": "Furrow Rush",
+  "short_name": "Furrow Rush",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#9fdcf5",
+  "theme_color": "#9fdcf5",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
