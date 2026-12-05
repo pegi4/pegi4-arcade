@@ -14,8 +14,8 @@ export const CAM = {
   perWidth: 0.8,
   /** Landscape phones and desktop sit this much further back. */
   wideMul: 1.3,
-  /** While working a field: focus pulled this far toward its centre. */
-  fieldBlend: 0.3,
+  /** While working a field: focus pulled this far toward its centre (small: the machine stays mid-screen). */
+  fieldBlend: 0.08,
   /** Velocity look-ahead (s) like Back Stack's 0.32, itself eased so a fast pivot never lurches. */
   lookAhead: 0.32,
   lookRate: 4,
@@ -23,9 +23,14 @@ export const CAM = {
   frameRate: 2.5,
   /** Field fit margin (m) and how far the fit may push past the chase distance. */
   fitMargin: 6,
-  fitMaxMul: 1.45,
+  fitMaxMul: 1.1,
+  /** Speed zoom: extra metres per m/s, capped (the view stays close, like Back Stack's fixed rig). */
+  speedZoom: 0.3,
+  speedZoomMax: 1.5,
+  /** A pull-back moment (Field Clear...) slides the view only this share toward its point: the machine stays on screen. */
+  pullBlend: 0.5,
   /** Opening shot: focus this far from the machine toward the goal field. */
-  introBlend: 0.42,
+  introBlend: 0.2,
 };
 
 export class CameraRig {
@@ -150,7 +155,7 @@ export class CameraRig {
     this.lookZ += (vz * CAM.lookAhead - this.lookZ) * lk;
     let fx = tx + this.lookX;
     let fz = tz + this.lookZ;
-    let wantDist = (baseDist + CAM.perWidth * workWidth) * (this.wide ? CAM.wideMul : 1) + this.portraitAdd + Math.min(5, 0.3 * speed);
+    let wantDist = (baseDist + CAM.perWidth * workWidth) * (this.wide ? CAM.wideMul : 1) + this.portraitAdd + Math.min(CAM.speedZoomMax, CAM.speedZoom * speed);
     this.frameW += ((this.frameOn ? 1 : 0) - this.frameW) * damp(CAM.frameRate, dt);
     if (this.frameW > 0.001) {
       const b = this.frameBlend * this.frameW;
@@ -190,8 +195,8 @@ export class CameraRig {
     let cz = this.focus.z;
     let d = this.dist + this.pullCur;
     if (this.pullHasAt && pk > 0) {
-      cx += (this.pullAt.x - cx) * pk;
-      cz += (this.pullAt.z - cz) * pk;
+      cx += (this.pullAt.x - cx) * pk * CAM.pullBlend;
+      cz += (this.pullAt.z - cz) * pk * CAM.pullBlend;
     }
     // peek: a quick cut to another point and back
     if (this.peekT >= 0) {

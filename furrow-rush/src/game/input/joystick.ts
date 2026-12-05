@@ -15,6 +15,17 @@ export class Joystick {
   private base: HTMLDivElement;
   private knob: HTMLDivElement;
   private keys = new Set<string>();
+  /** Eased key direction (screen angle, rad) and whether keys steered last frame. */
+  private keyAng = 0;
+  private keyOn = false;
+  /** The key direction being held (and for how long), and the settled one a tap returns to. */
+  private keyTarget = 0;
+  private keyHeld = 0;
+  private keyBase = 0;
+  /** How long the settled direction has been held (a nudge off a long cruise eases; manoeuvring does not). */
+  private keyBaseRun = 0;
+  /** Seconds the keys have pointed off the settled direction. */
+  private keyOff = 0;
   private el: HTMLElement;
   onFirstInput: (() => void) | null = null;
 
@@ -121,10 +132,16 @@ export class Joystick {
     this.keys.delete(e.key.toLowerCase());
   };
 
-  /** Combined input vector (touch takes priority over keys), written to `out`. */
-  read(): { x: number; y: number } {
+  /**
+   * Combined input vector (touch takes priority over keys), written to `out`. Keys
+   * only give 45° steps, so a new direction eases in (~0.15 s) and a tap snaps back to
+   * the settled one: a quick tap of a side key is a small correction, not a 45° swerve.
+   * Anything past 45° turns at once.
+   */
+  read(dt = 0): { x: number; y: number } {
     const o = this.out;
     if (this.active) {
+      this.keyOn = false;
       o.x = this.x;
       o.y = this.y;
       return o;
@@ -135,11 +152,54 @@ export class Joystick {
     if (this.keys.has('d') || this.keys.has('arrowright')) x += 1;
     if (this.keys.has('w') || this.keys.has('arrowup')) y -= 1;
     if (this.keys.has('s') || this.keys.has('arrowdown')) y += 1;
-    const l = Math.hypot(x, y);
-    o.x = l > 0 ? x / l : 0;
-    o.y = l > 0 ? y / l : 0;
+    if (x === 0 && y === 0) {
+      this.keyOn = false;
+      o.x = o.y = 0;
+      return o;
+    }
+    const target = Math.atan2(y, x);
+    const wrap = (v: number) => v - Math.round(v / (Math.PI * 2)) * Math.PI * 2;
+    if (!this.keyOn) {
+      this.keyAng = this.keyBase = this.keyTarget = target;
+      this.keyHeld = this.keyBaseRun = this.keyOff = 0;
+    } else {
+      if (target !== this.keyTarget) {
+        this.keyTarget = target;
+        this.keyHeld = 0;
+      }
+      this.keyHeld += dt;
+      if (target === this.keyBase) {
+        this.keyBaseRun += dt;
+        this.keyOff = 0;
+      } else {
+        this.keyOff += dt;
+        if (this.keyHeld >= Joystick.keySettle) {
+          this.keyBase = target;
+          this.keyBaseRun = this.keyHeld;
+          this.keyOff = 0;
+        }
+      }
+      const d = wrap(target - this.keyAng);
+      // a nudge: one 45° step off a direction cruised for a while, for a moment. It eases
+      // in, and snaps back when the key is let go: a quick tap is a small correction.
+      // Anything else (manoeuvring, turning round) is taken at once, like the stick.
+      const nudge = target !== this.keyBase && this.keyBaseRun >= Joystick.keyCruise && this.keyOff < Joystick.keySettle && Math.abs(wrap(target - this.keyBase)) < Math.PI / 4 + 0.01;
+      if (target === this.keyBase) this.keyAng += d * (1 - Math.exp(-dt / Joystick.keyBack));
+      else if (nudge) this.keyAng += d * (1 - Math.exp(-dt / Joystick.keyEase));
+      else this.keyAng = target;
+      this.keyAng = wrap(this.keyAng);
+    }
+    this.keyOn = true;
+    o.x = Math.cos(this.keyAng);
+    o.y = Math.sin(this.keyAng);
     return o;
   }
+
+  /** Key nudges: ease-in (s), snap back (s), how long a direction is held to be the settled one (s), and cruised before a nudge off it eases (s). */
+  static readonly keyEase = 0.12;
+  static readonly keyBack = 0.03;
+  static readonly keySettle = 0.3;
+  static readonly keyCruise = 0.6;
 
   dispose(): void {
     this.el.removeEventListener('pointerdown', this.down);

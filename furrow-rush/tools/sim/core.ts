@@ -1,6 +1,6 @@
 // Pure-logic tests: kinematics, tractrix, sweep coverage, cell ops, save round-trip,
 // sanitize fuzz and the newer-version guard (DESIGN §15).
-import { TRACTOR, COMBINE } from '../../src/game/config/vehicles.ts';
+import { ASSIST, TRACTOR, COMBINE } from '../../src/game/config/vehicles.ts';
 import { CROPS } from '../../src/game/config/crops.ts';
 import { Field } from '../../src/game/field/Field.ts';
 import { OPS, type OpCtx } from '../../src/game/field/ops.ts';
@@ -12,6 +12,7 @@ import { NO_PLANT, STAGE } from '../../src/game/state.ts';
 import { mulberry32, wrapAngle } from '../../src/game/util.ts';
 import { kinParams, newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
 import { alignTrailer, tractrix } from '../../src/game/vehicles/hitch.ts';
+import { blockedSpeed, newJam, shoveParked } from '../../src/game/vehicles/bump.ts';
 import { FIELDS } from '../../src/game/world/layout.ts';
 import { assert, type Suite } from './harness.ts';
 
@@ -113,6 +114,53 @@ export async function suite(t: Suite): Promise<void> {
       worst = Math.max(worst, Math.abs(Math.hypot(tr.x - hx, tr.z - hz) - 2.6));
     }
     assert(worst < 1e-6, `length drift ${worst}`);
+  });
+
+  await t.test('hitch: a 180° flick at full speed never folds a trailed tool past the cap (no jackknife)', () => {
+    const p = kinParams(TRACTOR.move, TRACTOR.move.roadSpeed);
+    const k = newKin(0, 0, 0);
+    const tr = { x: 0, z: 0, heading: 0 };
+    alignTrailer(tr, 0, -TRACTOR.hitchBack, 0, TRACTOR.seederLen);
+    let worst = 0;
+    let drift = 0;
+    for (let i = 0; i < 600; i++) {
+      const target = i < 120 ? 0 : i < 300 ? Math.PI : Math.PI / 2;
+      stepKin(k, p, target, 1, 1 / 60);
+      const hx = k.x - Math.sin(k.heading) * TRACTOR.hitchBack;
+      const hz = k.z - Math.cos(k.heading) * TRACTOR.hitchBack;
+      tractrix(tr, hx, hz, TRACTOR.seederLen, k.heading, ASSIST.maxFold);
+      worst = Math.max(worst, Math.abs(wrapAngle(k.heading - tr.heading)));
+      drift = Math.max(drift, Math.abs(Math.hypot(tr.x - hx, tr.z - hz) - TRACTOR.seederLen));
+    }
+    assert(worst <= ASSIST.maxFold + 1e-6, `folded ${((worst * 180) / Math.PI).toFixed(0)}°`);
+    assert(drift < 1e-6, `drawbar drift ${drift}`);
+  });
+
+  await t.test('walls: pinned head-on the speed drops to ~0, a slide along keeps its share, open ground is untouched', () => {
+    assert(blockedSpeed(9, 9, 0, 1 / 60) === 0, 'head-on into a wall kept speed');
+    const slide = blockedSpeed(9, 9, 9 * Math.SQRT1_2 / 60, 1 / 60);
+    assert(Math.abs(slide - 9 * Math.SQRT1_2) < 1e-6, `45° slide kept ${slide.toFixed(2)}`);
+    assert(blockedSpeed(9, 9, 9 / 60, 1 / 60) === 9, 'free move lost speed');
+  });
+
+  await t.test('machines: driving head-on into a parked one that is pinned slips through instead of jamming', () => {
+    const a = { kin: newKin(0, -6, 0), offs: COMBINE.colliders, r: COMBINE.colliderR };
+    const b = { kin: newKin(0, 0, Math.PI / 2), offs: TRACTOR.colliders, r: TRACTOR.colliderR };
+    const p = kinParams(COMBINE.move, COMBINE.move.roadSpeed);
+    const jam = newJam();
+    const bx = b.kin.x;
+    const bz = b.kin.z;
+    let t = 0;
+    // the parked machine cannot move at all (a wall behind it)
+    for (; t < 4 && a.kin.z < 8; t += 1 / 60) {
+      stepKin(a.kin, p, 0, 1, 1 / 60);
+      shoveParked(a, b, jam, true, 1 / 60, () => {
+        b.kin.x = bx;
+        b.kin.z = bz;
+      });
+    }
+    assert(a.kin.z >= 8, `stuck behind the parked machine for 4 s (z ${a.kin.z.toFixed(1)})`);
+    assert(t < 3, `took ${t.toFixed(1)} s to get past`);
   });
 
   await t.test('sweep leaves no gaps for dt from 1/240 to 0.1 s, straight and turning', () => {

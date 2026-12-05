@@ -153,6 +153,9 @@ export function metaSystem(): System<MetaSlice> {
     if (!queue.length || metaHud.draft.open) return;
     const big = queue[0].kind === 'trophy' || queue[0].kind === 'chest';
     if (big && !moment.free()) return;
+    // a fresh farm's first field is all about learning to drive: the cards (and the
+    // trophy-button tip that comes with the first one) wait until it is done
+    if (big && !(st.stats.fieldsWorked ?? 0) && ctx.unlocks.level < 2) return;
     const p = queue.shift()!;
     showPopup(p);
     if (big) moment.claim(popT);

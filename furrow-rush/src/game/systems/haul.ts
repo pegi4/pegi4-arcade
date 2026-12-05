@@ -8,7 +8,7 @@ import { haulAudio, type HaulAudio } from '../audio/haulSfx';
 import { CROPS } from '../config/crops';
 import { UNLOAD } from '../config/economy';
 import { HAUL_PAL, HAUL_SITES, HAUL_UNLOCK, TIPPER, TRAILER, TRUCK, tipperCost, trailerCap } from '../config/haul';
-import { ASSIST, COLLIDE, COMBINE, TRACTOR, engineMult } from '../config/vehicles';
+import { ASSIST, COLLIDE, COMBINE, MOVE, TRACTOR, engineMult } from '../config/vehicles';
 import { newWorker, type GameCtx, type Sink, type VehicleRec } from '../ctx';
 import { Beacon, Spring, zoneRingGeo } from '../fx/haulFx';
 import type { System } from '../registry';
@@ -23,6 +23,7 @@ import { merge } from '../vehicles/meshes/parts';
 import { garageGeos } from '../world/siloMesh';
 import { MAT } from '../render/materials';
 import { alignDrift, newDrift, stepDrift } from '../vehicles/trailerDrift';
+import { blockedSpeed, newJam, shoveParked, type Body, type Jam } from '../vehicles/bump';
 import { Wheels, type WheelSlot } from '../vehicles/wheels';
 import type { Hit } from '../world/colliders';
 import { MAP } from '../world/layout';
@@ -251,7 +252,7 @@ export function haulSystem(): System<HaulSlice> {
     return TRUCK.grassSpeed;
   }
 
-  /** Push out and keep the speed: the truck slides along walls (Back Stack's moveAgent). */
+  /** Push out and keep the along-wall speed: the truck slides along walls (Back Stack's moveAgent). */
   function collideWorld(dt: number, px: number, pz: number, active: boolean): void {
     const sn = fwdX();
     const cs = fwdZ();
@@ -281,9 +282,11 @@ export function haulSystem(): System<HaulSlice> {
     const lim = MAP.half - 2;
     kin.x = clamp(kin.x, -lim, lim);
     kin.z = clamp(kin.z, -lim, lim);
+    if (touching) kin.speed = blockedSpeed(kin.speed, params.topSpeed * (active ? ctx.input.throttle : 0), Math.hypot(kin.x - px, kin.z - pz), dt);
   }
 
   let touching = false;
+  let capInit = false;
   let wedgeT = 0;
   let slipT = 0;
   function bump(speed: number, x: number, z: number): void {
@@ -294,46 +297,58 @@ export function haulSystem(): System<HaulSlice> {
     ctx.fx.particles.emit('dust', x, 0.5, z, 5);
   }
 
-  /** Truck body vs the other machines: the driven one gives way; a parked truck is a wall. */
-  function collideMachines(active: boolean): void {
-    const sn = fwdX();
-    const cs = fwdZ();
+  /**
+   * Truck body vs the other machines, the same as the garage's pairings: the driven
+   * one nudges the parked one aside and slides round it; pinned, it slips through.
+   */
+  let truckBody: Body | null = null;
+  const truckJam: Jam = newJam();
+  const jams: Record<string, Jam> = {};
+  const bodies: Record<string, Body> = {};
+  function bodyOf(v: VehicleRec): Body {
+    let b = bodies[v.id];
+    if (!b || b.kin !== v.kin) {
+      const isC = v.id === 'combine';
+      b = bodies[v.id] = { kin: v.kin, offs: isC ? COMBINE.colliders : TRACTOR.colliders, r: isC ? COMBINE.colliderR : TRACTOR.colliderR };
+    }
+    return b;
+  }
+  /** Push a parked tractor/combine back out of the world's colliders after a shove. */
+  function settle(b: Body): void {
+    const k = b.kin;
+    for (const o of b.offs) {
+      const cx = k.x + Math.sin(k.heading) * o;
+      const cz = k.z + Math.cos(k.heading) * o;
+      if (!ctx.world.colliders.resolve(cx, cz, b.r, hit, false)) continue;
+      k.x += hit.x - cx;
+      k.z += hit.z - cz;
+    }
+  }
+  function collideMachines(active: boolean, dt: number): void {
+    if (!truckBody || truckBody.kin !== kin) truckBody = { kin, offs: TRUCK.colliders, r: TRUCK.colliderR };
+    const pushing = ctx.input.throttle > 0.3;
     for (const v of ctx.garage.vehicles) {
       if (v.id === ID) continue;
-      const isC = v.id === 'combine';
-      if (!isC && v.id !== 'tractor') continue;
+      if (v.id !== 'combine' && v.id !== 'tractor') continue;
       const drv = v.id === ctx.garage.activeId;
       if (!active && !drv) continue;
-      const k = v.kin;
-      if ((k.x - kin.x) ** 2 + (k.z - kin.z) ** 2 > 196) continue;
-      const offs = isC ? COMBINE.colliders : TRACTOR.colliders;
-      const r = (isC ? COMBINE.colliderR : TRACTOR.colliderR) + TRUCK.colliderR;
-      const vs = Math.sin(k.heading);
-      const vc = Math.cos(k.heading);
-      for (const oa of TRUCK.colliders) {
-        for (const ob of offs) {
-          const ax = kin.x + sn * oa;
-          const az = kin.z + cs * oa;
-          const dx = k.x + vs * ob - ax;
-          const dz = k.z + vc * ob - az;
-          const d = Math.hypot(dx, dz);
-          if (d >= r || d < 1e-4) continue;
-          const nx = dx / d;
-          const nz = dz / d;
-          const push = r - d;
-          if (active) {
-            kin.x -= nx * push;
-            kin.z -= nz * push;
-            const vn = (sn * nx + cs * nz) * kin.speed;
-            if (vn > 0) bump(vn, ax + nx * TRUCK.colliderR, az + nz * TRUCK.colliderR);
-          } else {
-            k.x += nx * push;
-            k.z += nz * push;
-            const vn = -(vs * nx + vc * nz) * k.speed;
-            if (vn > 0) bump(vn, ax + nx * TRUCK.colliderR, az + nz * TRUCK.colliderR);
-          }
-        }
+      const ob = bodyOf(v);
+      let hs: number;
+      if (active) {
+        const jam = (jams[v.id] ??= newJam());
+        hs = shoveParked(truckBody, ob, jam, pushing, dt, () => settle(ob));
+      } else {
+        // the unowned teaser truck in the garage lot never moves
+        const sx = kin.x;
+        const sz = kin.z;
+        hs = shoveParked(ob, truckBody, truckJam, pushing, dt, () => {
+          if (!st.owned) {
+            kin.x = sx;
+            kin.z = sz;
+          } else collideWorld(0, kin.x, kin.z, false);
+        });
       }
+      if (hs > 0) bump(hs, (kin.x + v.kin.x) / 2, (kin.z + v.kin.z) / 2);
     }
   }
 
@@ -640,7 +655,10 @@ export function haulSystem(): System<HaulSlice> {
         if (active) audio.airBrake();
       }
       if (st.owned) {
-        params.topSpeed = terrainSpeed() * engineMult(ctx.shop.level('engine'));
+        // leaving the road eases the cap down over ~0.5 s (no uncommanded brake)
+        const want = terrainSpeed() * engineMult(ctx.shop.level('engine'));
+        params.topSpeed = capInit ? params.topSpeed + (want - params.topSpeed) * damp(MOVE.capRate * 1.6, dt) : want;
+        capInit = true;
         const px = kin.x;
         const pz = kin.z;
         if (active) stepKin(kin, params, ctx.input.heading, ctx.input.throttle, dt);
@@ -649,11 +667,11 @@ export function haulSystem(): System<HaulSlice> {
         const hx = hitchX();
         const hz = hitchZ();
         if (!(Math.abs(hx - lastHx) + Math.abs(hz - lastHz) < 4)) alignDrift(trailer, hx, hz, kin.heading, TRAILER.drawbar);
-        else stepDrift(trailer, hx, hz, TRAILER.drawbar, TRAILER.grip, dt);
+        else stepDrift(trailer, hx, hz, TRAILER.drawbar, TRAILER.grip, dt, kin.heading, ASSIST.maxFold);
         lastHx = hx;
         lastHz = hz;
       }
-      if (st.owned || ctx.unlocks.level >= HAUL_UNLOCK.truck - HAUL_UNLOCK.teaser) collideMachines(active);
+      if (st.owned || ctx.unlocks.level >= HAUL_UNLOCK.truck - HAUL_UNLOCK.teaser) collideMachines(active, dt);
       tipping(dt, active);
       sink.x = trailer.x;
       sink.z = trailer.z;

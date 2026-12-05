@@ -29,7 +29,7 @@ export class Steer {
       this.wz = this.auto.z / l;
       this.throttle = this.auto.throttle;
     } else {
-      const s = this.joy.read();
+      const s = this.joy.read(dt);
       const mag = Math.min(1, Math.hypot(s.x, s.y));
       this.throttle = mag;
       if (mag > 0.001) {

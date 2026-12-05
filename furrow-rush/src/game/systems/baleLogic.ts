@@ -68,11 +68,16 @@ export class Sway {
   v = 0;
   /** Seconds until another spill may happen. */
   gap = 0;
+  /** The lateral acceleration the stack feels, smoothed (a quick bend is a nudge, not a shove). */
+  a = 0;
+  /** Seconds the wobble has been past the warning (the stack only tips after `SWAY.tipLead`). */
+  warnT = 0;
 
   /** Step with the rig's lateral acceleration (m/s², + = toward its right). Returns bales to spill (0 most frames). */
   step(dt: number, aLat: number, n: number): number {
     const a = tipAccel(n);
-    const target = Number.isFinite(a) ? aLat / a : (aLat / tipAccel(SWAY.minTip)) * 0.6;
+    this.a += (aLat - this.a) * (1 - Math.exp(-Math.min(dt, 0.1) / SWAY.feel));
+    const target = Number.isFinite(a) ? this.a / a : (this.a / tipAccel(SWAY.minTip)) * 0.6;
     const f = SWAY.freq / Math.sqrt(1 + n / 16);
     const om = 2 * Math.PI * f;
     // semi-implicit Euler in small steps (stable for any frame dt)
@@ -85,7 +90,9 @@ export class Sway {
       left -= h;
     }
     this.gap = Math.max(0, this.gap - dt);
-    if (n < SWAY.minTip || this.gap > 0 || Math.abs(this.w) < 1) return 0;
+    this.warnT = Math.abs(this.w) > SWAY.warn ? this.warnT + dt : 0;
+    // the WOBBLE warning always shows for a moment first: time to ease off the stick
+    if (n < SWAY.minTip || this.gap > 0 || Math.abs(this.w) < 1 || this.warnT < SWAY.tipLead) return 0;
     // a spill: the further past the edge, the more bales go
     const k = Math.min(4, 1 + Math.floor((Math.abs(this.w) - 1) * 6));
     this.w -= Math.sign(this.w) * SWAY.spillRelief;
@@ -104,6 +111,8 @@ export class Sway {
     this.w = 0;
     this.v = 0;
     this.gap = 0;
+    this.a = 0;
+    this.warnT = 0;
   }
 }
 

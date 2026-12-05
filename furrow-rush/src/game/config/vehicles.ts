@@ -28,6 +28,8 @@ export const MOVE = {
   /** A reversal this close to 180° keeps turning the way it already turns. */
   flipHold: (165 * Math.PI) / 180,
   dtMax: 0.1,
+  /** The top speed (work, road, terrain) eases to a new cap at this rate (1/s): ~0.8 s, never a yank. */
+  capRate: 3,
 } as const;
 
 export const TRACTOR = {
@@ -86,7 +88,15 @@ export const ASSIST = {
   /** Stuck this long shoving a pinned parked machine: drive through it until clear. */
   jamSecs: 0.6,
   swapSecs: 0.45,
+  /** Pause after a field is done before the rack swaps the tool (the banner, then straight on). */
+  swapDelay: 0.3,
   camSwapSecs: 0.6,
+  /** Work speed holds anywhere within this of a field that still has work for the machine (m). */
+  workNear: 6,
+  /** The implement only lifts (clunk, shake) after this long with no work ahead (s). */
+  liftHold: 0.15,
+  /** A trailed tool or trailer never folds further than this against the machine pulling it (rad). */
+  maxFold: (75 * Math.PI) / 180,
 };
 
 export const COLLIDE = {

@@ -1,7 +1,7 @@
 // Pure trailer with limited lateral grip: the M1 tractrix (hitch.ts) plus a bit
 // of sideways slide, so a fast tipper swings wide and drifts a little on turns.
 // The drawbar length is always exact (the axle is re-projected onto it).
-import type { TrailerState } from './hitch.ts';
+import { limitFold, type TrailerState } from './hitch.ts';
 
 export interface DriftTrailer extends TrailerState {
   /** Axle velocity (m/s) of the last step. */
@@ -17,7 +17,7 @@ export const newDrift = (x = 0, z = 0, heading = 0): DriftTrailer => ({ x, z, he
  * Drag the axle behind the hitch (hx, hz) at `len`. `grip` 0..1: the share of the
  * sideways slide removed per 0.1 s (1 = perfect tractrix, no drift).
  */
-export function stepDrift(t: DriftTrailer, hx: number, hz: number, len: number, grip: number, dt: number): void {
+export function stepDrift(t: DriftTrailer, hx: number, hz: number, len: number, grip: number, dt: number, tow?: number, maxFold?: number): void {
   if (!(dt > 0)) return;
   const px = t.x;
   const pz = t.z;
@@ -44,6 +44,10 @@ export function stepDrift(t: DriftTrailer, hx: number, hz: number, len: number, 
   t.x = nx;
   t.z = nz;
   t.heading = Math.atan2(hx - nx, hz - nz);
+  if (tow !== undefined && maxFold !== undefined && limitFold(t, hx, hz, len, tow, maxFold)) {
+    nx = t.x;
+    nz = t.z;
+  }
   t.vx = (nx - px) / dt;
   t.vz = (nz - pz) / dt;
   // slide = velocity across the trailer axis

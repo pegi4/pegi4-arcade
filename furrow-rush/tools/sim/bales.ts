@@ -3,7 +3,7 @@
 // saves without a bales slice) and a straw economics sanity check.
 import { BALE_TRAILER, BALER, BALES, BARN_SALE, SWAY, baleValue, stackCap, tipAccel, trailerCost } from '../../src/game/config/bales.ts';
 import { CROPS } from '../../src/game/config/crops.ts';
-import { TRACTOR, WIDTHS } from '../../src/game/config/vehicles.ts';
+import { ASSIST, TRACTOR, WIDTHS } from '../../src/game/config/vehicles.ts';
 import { Field } from '../../src/game/field/Field.ts';
 import { OPS, registerOp, type OpCtx } from '../../src/game/field/ops.ts';
 import { sweepQuad } from '../../src/game/field/sweep.ts';
@@ -50,7 +50,7 @@ function sweepField(f: Field, W: number, visit: (i: number) => void): void {
 type Input = (t: number) => [number, number];
 
 /** The real tractor steering + the bale trailer's tractrix + the stack spring. Returns bales spilled. */
-function drive(n: number, input: Input, secs: number, engine = 1): { spills: number; maxW: number } {
+function drive(n: number, input: Input, secs: number, engine = 1): { spills: number; maxW: number; lead: number } {
   const p = kinParams(TRACTOR.move, TRACTOR.move.roadSpeed * engine);
   const k = newKin(0, 0, 0);
   const tr = { x: 0, z: 0, heading: 0 };
@@ -59,20 +59,28 @@ function drive(n: number, input: Input, secs: number, engine = 1): { spills: num
   const m = new RigMotion();
   let spills = 0;
   let maxW = 0;
+  /** Shortest time the WOBBLE warning showed before a spill. */
+  let lead = Infinity;
+  let warnAt = -1;
   const dt = 1 / 60;
   for (let t = 0; t < secs; t += dt) {
     const [h, th] = input(t);
     stepKin(k, p, h, th, dt);
-    tractrix(tr, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, BALE_TRAILER.drawbar);
+    tractrix(tr, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, BALE_TRAILER.drawbar, k.heading, ASSIST.maxFold);
     m.step(dt, tr.x, tr.z, tr.heading);
     // the game resets the spring on a tool swap; skip the hitch settling
     const s = t > 0.5 ? sw.step(dt, m.aLat, n) : 0;
+    if (Math.abs(sw.w) <= SWAY.warn) warnAt = -1;
+    else if (warnAt < 0) warnAt = t;
+    if (s > 0) lead = Math.min(lead, t - warnAt);
     spills += s;
     n -= s;
     maxW = Math.max(maxW, Math.abs(sw.w));
   }
-  return { spills, maxW };
+  return { spills, maxW, lead };
 }
+/** Full speed, then a 45° bend in the road taken flat out. */
+const bend45 = (th: number): Input => (t) => [t < 4 ? 0 : Math.PI / 4, th];
 /** Full speed for 4 s, then the stick snaps 90° (a road junction taken flat out). */
 const sharp90 = (th: number): Input => (t) => [t < 4 ? 0 : Math.PI / 2, th];
 /** The thumb sweeps 90° over `secs`. */
@@ -163,6 +171,13 @@ export async function suite(t: Suite): Promise<void> {
     assert(flick.spills >= 1, `24 bales: a flat-out 180° flick spilled nothing (w ${flick.maxW.toFixed(2)})`);
     const top = drive(64, sharp90(1), 9);
     assert(top.spills >= 3 && top.spills <= 12, `64 bales: flat-out 90° spilled ${top.spills} (want a few, never the whole stack)`);
+    // ordinary driving: a 45° bend at full stick and full engine never spills a mid stack
+    for (const n of [12, 16, 24, 32]) {
+      const r = drive(n, bend45(1), 9, 1.1);
+      assert(r.spills === 0, `${n} bales: a flat-out 45° bend (9.9 m/s) spilled ${r.spills} (w ${r.maxW.toFixed(2)})`);
+    }
+    // and every spill comes after the WOBBLE warning has shown for a moment
+    for (const r of [tall, flick, top]) assert(r.lead >= SWAY.tipLead - 0.02, `a spill came ${r.lead.toFixed(2)} s after the warning (want >= ${SWAY.tipLead})`);
     // taller is touchier
     assert(tipAccel(64) < tipAccel(32) && tipAccel(32) < tipAccel(16), 'tip acceleration does not fall with height');
   });

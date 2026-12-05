@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { CROPS, cropValue } from '../config/crops';
 import { PAL } from '../config/palette';
-import { ASSIST, COLLIDE, COMBINE, TRACTOR, WIDTHS, engineMult, type MoveParams } from '../config/vehicles';
+import { ASSIST, COLLIDE, COMBINE, MOVE, TRACTOR, WIDTHS, engineMult, type MoveParams } from '../config/vehicles';
 import { newWorker, type GameCtx, type VehicleRec } from '../ctx';
 import { TOOL_OP } from '../field/ops';
 import type { Field } from '../field/Field';
@@ -13,10 +13,11 @@ import type { System } from '../registry';
 import { clampNum, isObj, oneOf } from '../save/sanitize';
 import { STAGE, type FieldId, type ToolId, type VehicleId } from '../state';
 import type { CropCard, DockChip } from '../ui/hudStore';
-import { clamp, damp, fmt } from '../util';
+import { clamp, damp, fmt, wrapAngle } from '../util';
 import { MAT } from '../render/materials';
 import { merge, pbox } from './meshes/parts';
 import { alignTrailer, tractrix, type TrailerState } from './hitch';
+import { blockedSpeed, shoveParked, type Body } from './bump';
 import { kinParams, newKin, stepKin, type KinParams } from './kinematics';
 import { CombineView, TractorView } from './Vehicle';
 import { Wheels } from './wheels';
@@ -39,7 +40,6 @@ interface Ctl {
   move: MoveParams;
   params: KinParams;
   lift: number;
-  wasDown: boolean;
   /** Turn-dust cooldown. */
   dustT: number;
   /** Touching a static collider last frame (thonk only on the first contact). */
@@ -50,6 +50,13 @@ interface Ctl {
   /** As the parked machine: seconds the driver has been stuck shoving it, and whether it now lets the driver through. */
   jamT: number;
   ghost: boolean;
+  /** Collision body (shared with the truck's machine contacts). */
+  body: Body;
+  /** Implement shown down (clunk, lift animation): lifts only after `ASSIST.liftHold` with no work ahead. */
+  shownDown: boolean;
+  upT: number;
+  /** Eased top speed (the cap never jumps between work and road speed). */
+  cap: number;
   wheelPrev: Float32Array;
   hasWheelPrev: boolean;
   puffT: number;
@@ -74,6 +81,8 @@ export function garageSystem(): System<GarageSlice> {
   let swapTo: ToolId | null = null;
   let swapRack = { x: 0, z: 0 };
   let swapDelay = 0;
+  /** Turn rate of the trailed tool (its working line), rad/s. */
+  let trailerYaw = 0;
   let hudT = 0;
   let thonkT = 0;
   let headerW = 4;
@@ -82,7 +91,9 @@ export function garageSystem(): System<GarageSlice> {
   const combine = () => ctls[1];
 
   function makeCtl(rec: VehicleRec, move: MoveParams): Ctl {
-    return { rec, move, params: kinParams(move, move.roadSpeed), lift: 1, wasDown: false, jamT: 0, ghost: false, wheelPrev: new Float32Array(8), hasWheelPrev: false, puffT: 0, lastThrottle: 0, dustT: 0, touching: false, wedgeT: 0, slipT: 0 };
+    const isC = rec.id === 'combine';
+    const body: Body = { kin: rec.kin, offs: isC ? COMBINE.colliders : TRACTOR.colliders, r: isC ? COMBINE.colliderR : TRACTOR.colliderR };
+    return { rec, move, params: kinParams(move, move.roadSpeed), lift: 1, jamT: 0, ghost: false, body, shownDown: false, upT: 0, cap: -1, wheelPrev: new Float32Array(8), hasWheelPrev: false, puffT: 0, lastThrottle: 0, dustT: 0, touching: false, wedgeT: 0, slipT: 0 };
   }
 
   function buildRacks(): void {
@@ -144,6 +155,17 @@ export function garageSystem(): System<GarageSlice> {
     c.rec.tool = null;
     tv.showTool(null);
     tv.flyer.visible = true;
+    // the new trailed tool is tracked (and works) from the moment it flies in
+    const bar = drawbarOf(to);
+    if (bar > 0) {
+      const k = c.rec.kin;
+      alignTrailer(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, k.heading, bar);
+    }
+  }
+
+  /** The tool flying onto the hitch already works (the second half of the swap). */
+  function landing(): boolean {
+    return swapT >= 0 && (!swapFrom || swapT >= ASSIST.swapSecs * 0.5);
   }
 
   function finishSwap(): void {
@@ -152,11 +174,6 @@ export function garageSystem(): System<GarageSlice> {
     swapT = -1;
     tv.flyer.visible = false;
     tv.showTool(swapTo);
-    const bar = drawbarOf(swapTo);
-    if (bar > 0) {
-      const k = c.rec.kin;
-      alignTrailer(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, k.heading, bar);
-    }
     ctx.sfx.clang();
     ctx.fx.juice.shake(0.12);
     const k = c.rec.kin;
@@ -227,7 +244,7 @@ export function garageSystem(): System<GarageSlice> {
       w.bz = cz - sn * hw;
       return true;
     }
-    const tool = c.rec.tool;
+    const tool = c.rec.tool ?? (landing() ? swapTo : null);
     const ext = ctx.garage.implement(tool);
     w.width = ext?.width || toolbarW;
     w.op = ext ? ext.op : tool ? TOOL_OP[tool] ?? null : null;
@@ -263,16 +280,30 @@ export function garageSystem(): System<GarageSlice> {
     return true;
   }
 
+  /** On or near (ASSIST.workNear) an owned field that still has work for this machine. */
+  function nearWork(c: Ctl): boolean {
+    const k = c.rec.kin;
+    if (c.rec.worker.down) return true;
+    for (const f of ctx.fields.list) {
+      if (!f.owned || !f.contains(k.x, k.z, ASSIST.workNear)) continue;
+      if (c.rec.id === 'combine' ? f.ripeCount > 0 && c.rec.worker.room > 0.5 : neededTool(f) !== null) return true;
+    }
+    return false;
+  }
+
   /**
    * Back Stack driving: the heading chases the stick direction, the speed eases to
-   * top speed x |stick|. No row magnet, no scripted turns, no lockouts.
+   * top speed x |stick|. No row magnet, no scripted turns, no lockouts. The top speed
+   * is the work speed all over (and around) a field being worked, so dropping or
+   * lifting the implement never brakes or surges; a new cap eases in over ~0.8 s.
    */
   function steer(c: Ctl, dt: number): void {
     const k = c.rec.kin;
     const inp = ctx.input;
     const eng = engineMult(ctx.shop.level('engine'));
-    const w = c.rec.worker;
-    c.params.topSpeed = (w.down ? c.move.workSpeed : c.move.roadSpeed) * eng * ctx.garage.speedMult(c.rec);
+    const want = (nearWork(c) ? c.move.workSpeed : c.move.roadSpeed) * eng * ctx.garage.speedMult(c.rec);
+    c.cap = c.cap < 0 ? want : c.cap + (want - c.cap) * damp(MOVE.capRate, dt);
+    c.params.topSpeed = c.cap;
     stepKin(k, c.params, inp.heading, inp.throttle, dt);
   }
 
@@ -318,6 +349,9 @@ export function garageSystem(): System<GarageSlice> {
     const lim = MAP.half - 2;
     k.x = clamp(k.x, -lim, lim);
     k.z = clamp(k.z, -lim, lim);
+    // pressed into a wall or a corner: only the part of the move that really happened
+    // is kept as speed (no engine roaring flat out against a fence, no launch on release)
+    if (c.touching) k.speed = blockedSpeed(k.speed, c.params.topSpeed * (c.rec.id === ctx.garage.activeId ? ctx.input.throttle : 0), Math.hypot(k.x - px, k.z - pz), dt);
   }
 
   /**
@@ -325,94 +359,15 @@ export function garageSystem(): System<GarageSlice> {
    * pushes the driver round it (it slides past, never jams).
    */
   function bumpParked(a: Ctl, b: Ctl, dt: number): void {
-    const ka = a.rec.kin;
-    const kb = b.rec.kin;
-    // cheap reject: bodies are under ~6 m long
-    if ((ka.x - kb.x) ** 2 + (ka.z - kb.z) ** 2 > 100) {
-      b.jamT = 0;
-      b.ghost = false;
-      return;
+    const hitSpeed = shoveParked(a.body, b.body, b, ctx.input.throttle > 0.3, dt, () => collide(b, 0, b.rec.kin.x, b.rec.kin.z));
+    if (hitSpeed > COLLIDE.hardHit && thonkT <= 0) {
+      const ka = a.rec.kin;
+      const kb = b.rec.kin;
+      thonkT = 0.4;
+      ctx.sfx.thonk();
+      ctx.fx.juice.shake(COLLIDE.trauma);
+      ctx.fx.particles.emit('dust', (ka.x + kb.x) / 2, 0.5, (ka.z + kb.z) / 2, 5);
     }
-    // pinned against a wall or rack: after a moment the driver slips past instead of jamming
-    if (b.ghost) {
-      if (!bodiesOverlap(a, b)) b.ghost = false;
-      return;
-    }
-    const offA = a.rec.id === 'combine' ? COMBINE.colliders : TRACTOR.colliders;
-    const offB = b.rec.id === 'combine' ? COMBINE.colliders : TRACTOR.colliders;
-    const ra = a.rec.id === 'combine' ? COMBINE.colliderR : TRACTOR.colliderR;
-    const rb = b.rec.id === 'combine' ? COMBINE.colliderR : TRACTOR.colliderR;
-    const sa = Math.sin(ka.heading);
-    const ca = Math.cos(ka.heading);
-    const sb = Math.sin(kb.heading);
-    const cb = Math.cos(kb.heading);
-    const share = COLLIDE.shove;
-    let hitSpeed = 0;
-    /** Overlap left after the shove: the parked machine is pinned (by a wall, a rack). */
-    let pinned = false;
-    for (let pass = 0; pass < 2; pass++) {
-      for (const oa of offA) {
-        for (const ob of offB) {
-          const ax = ka.x + sa * oa;
-          const az = ka.z + ca * oa;
-          const dx = kb.x + sb * ob - ax;
-          const dz = kb.z + cb * ob - az;
-          const d = Math.hypot(dx, dz);
-          const min = ra + rb;
-          if (d >= min || d < 1e-4) continue;
-          const nx = dx / d;
-          const nz = dz / d;
-          const push = min - d;
-          if (pass === 1 && push > 0.02) pinned = true;
-          // first pass shoves the parked machine aside (biased sideways off the driver's
-          // path, so it is nudged out of the way instead of bulldozed ahead); what it
-          // cannot take (walls) stops the driver
-          const sb2 = pass === 0 ? share : 0;
-          const lat = (kb.x - ka.x) * ca - (kb.z - ka.z) * sa >= 0 ? 1 : -1;
-          let px = nx + ca * lat * 0.8;
-          let pz = nz - sa * lat * 0.8;
-          const pl = Math.hypot(px, pz) || 1;
-          px /= pl;
-          pz /= pl;
-          kb.x += px * push * sb2;
-          kb.z += pz * push * sb2;
-          ka.x -= nx * push * (1 - sb2);
-          ka.z -= nz * push * (1 - sb2);
-          const vn = (sa * nx + ca * nz) * ka.speed;
-          if (vn > hitSpeed) hitSpeed = vn;
-        }
-      }
-      if (pass === 0) collide(b, 0, kb.x, kb.z);
-    }
-    b.jamT = pinned && ctx.input.throttle > 0.3 ? b.jamT + dt : Math.max(0, b.jamT - dt);
-    if (b.jamT > ASSIST.jamSecs) {
-      b.ghost = true;
-      b.jamT = 0;
-    }
-    if (hitSpeed > 0) {
-      if (hitSpeed > COLLIDE.hardHit && thonkT <= 0) {
-        thonkT = 0.4;
-        ctx.sfx.thonk();
-        ctx.fx.juice.shake(COLLIDE.trauma);
-        ctx.fx.particles.emit('dust', (ka.x + kb.x) / 2, 0.5, (ka.z + kb.z) / 2, 5);
-      }
-    }
-  }
-
-  function bodiesOverlap(a: Ctl, b: Ctl): boolean {
-    const ka = a.rec.kin;
-    const kb = b.rec.kin;
-    const offA = a.rec.id === 'combine' ? COMBINE.colliders : TRACTOR.colliders;
-    const offB = b.rec.id === 'combine' ? COMBINE.colliders : TRACTOR.colliders;
-    const min = (a.rec.id === 'combine' ? COMBINE.colliderR : TRACTOR.colliderR) + (b.rec.id === 'combine' ? COMBINE.colliderR : TRACTOR.colliderR);
-    for (const oa of offA) {
-      for (const ob of offB) {
-        const dx = kb.x + Math.sin(kb.heading) * ob - ka.x - Math.sin(ka.heading) * oa;
-        const dz = kb.z + Math.cos(kb.heading) * ob - ka.z - Math.cos(ka.heading) * oa;
-        if (dx * dx + dz * dz < min * min) return true;
-      }
-    }
-    return false;
   }
 
   /** The implement lowers wherever its line is over work, at any angle and in any direction. */
@@ -420,7 +375,7 @@ export function garageSystem(): System<GarageSlice> {
     const w = c.rec.worker;
     const k = c.rec.kin;
     let down = false;
-    if (has && w.op && k.speed > ASSIST.lowerSpeed && !(c.rec.id === 'tractor' && swapT >= 0)) {
+    if (has && w.op && k.speed > ASSIST.lowerSpeed && !(c.rec.id === 'tractor' && swapT >= 0 && !landing())) {
       const room = w.op === 'harvest' ? w.room : 1e9;
       const lock = w.op === 'harvest' ? w.lock : null;
       let f = ctx.fields.probe(w.op, w.ax, w.az, w.bx, w.bz, room, lock);
@@ -434,15 +389,21 @@ export function garageSystem(): System<GarageSlice> {
       down = f !== null;
       if (f && w.op === 'sow') w.crop = f.selCrop;
     }
-    if (down !== c.wasDown) {
-      ctx.sfx.clunk(!down);
-      c.wasDown = down;
-      if (down) ctx.fx.juice.shake(0.05);
-    }
     w.down = down;
-    // hard turns on the field are free (their overlap does not count against the grade)
-    w.gradeW = clamp(1 - (Math.abs(k.yawRate) - ASSIST.gradeTurnFrom) / ASSIST.gradeTurnSpan, 0, 1);
-    c.lift += ((down ? 0 : 1) - c.lift) * damp(10, dt);
+    // the implement is seen (and heard) to lift only after a moment with no work ahead:
+    // no clunk-clunk where a row end flickers the work line off and on again
+    c.upT = down ? 0 : c.upT + dt;
+    const shown = down || (c.shownDown && c.upT < ASSIST.liftHold);
+    if (shown !== c.shownDown) {
+      ctx.sfx.clunk(!shown);
+      c.shownDown = shown;
+      if (shown) ctx.fx.juice.shake(0.05);
+    }
+    // hard turns on the field are free (their overlap does not count against the grade);
+    // a trailed tool's line turns with the trailer, which swings after the tractor
+    const yaw = c.rec.id === 'tractor' && drawbarOf(c.rec.tool ?? swapTo) > 0 ? Math.max(Math.abs(k.yawRate), Math.abs(trailerYaw)) : Math.abs(k.yawRate);
+    w.gradeW = clamp(1 - (yaw - ASSIST.gradeTurnFrom) / ASSIST.gradeTurnSpan, 0, 1);
+    c.lift += ((shown ? 0 : 1) - c.lift) * damp(10, dt);
   }
 
   /** Dust kicked up by a sharp turn (sells the grip of a fast pivot). */
@@ -694,7 +655,7 @@ export function garageSystem(): System<GarageSlice> {
         if (v) ctx.fx.waves.spawn(v.kin.x, v.kin.z, 7, 0.8, 0xffd23f, 1.5);
       });
       ctx.bus.on('fieldDone', (e) => {
-        if (e.op !== 'harvest') swapDelay = 1.0;
+        if (e.op !== 'harvest') swapDelay = ASSIST.swapDelay;
       });
       applyUpgrades(false);
       const a = ctx.garage.active();
@@ -717,7 +678,9 @@ export function garageSystem(): System<GarageSlice> {
         if (active) for (const o of ctls) if (o !== c) bumpParked(c, o, dt);
         if (c.rec.id === 'tractor') {
           const bar = drawbarOf(c.rec.tool ?? swapTo);
-          if (bar > 0) tractrix(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, bar);
+          const th = trailer.heading;
+          if (bar > 0) tractrix(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, bar, k.heading, ASSIST.maxFold);
+          trailerYaw = dt > 0 ? wrapAngle(trailer.heading - th) / dt : 0;
         }
         const has = workLine(c);
         lowering(c, dt, has);

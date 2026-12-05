@@ -73,6 +73,10 @@ export const SWAY = {
   zeta: 0.32,
   /** Wobble above this shows the warning (creak, red gauge). */
   warn: 0.72,
+  /** The stack feels the rig's lateral acceleration smoothed over this long (s). */
+  feel: 0.3,
+  /** A spill needs the warning to have shown for at least this long (s). */
+  tipLead: 0.4,
   /** After a spill: wobble eased back by this much, and no new spill for this long. */
   spillRelief: 0.4,
   spillGap: 0.5,
