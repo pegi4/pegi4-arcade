@@ -8,14 +8,17 @@ import { chaserSystem } from './chaser';
 import { agronomySystem } from './agronomy';
 import { comboSystem } from './combo';
 import { crewSystem } from './crew';
+import { depotSystem } from './depot';
 import { economySystem } from './economy';
 import { fxSystem } from './fx';
 import { goalsSystem } from './goals';
+import { haulSystem } from './haul';
 import { levelsSystem } from './levels';
 import { offlineSystem } from './offline';
 import { padsSystem } from './pads';
 import { settingsSystem } from './settings';
 import { shopSystem } from './shop';
+import { siloSystem } from './silo';
 import { tankSystem } from './tank';
 import { balesSystem } from './bales';
 
@@ -37,5 +40,6 @@ export const SYSTEMS: SystemFactory[] = [
   chaserSystem,
   balesSystem,
   agronomySystem,
+  haulSystem, siloSystem, depotSystem,
   // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

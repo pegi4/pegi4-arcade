@@ -14,6 +14,7 @@ import { Hints } from './Hints';
 import { CrewPill, CrewSheet, CrewTags } from './CrewSheet';
 import { OfflineEarnings } from './OfflineEarnings';
 import { Settings } from './Settings';
+import { SiloGauge, TrailerGauge } from './SiloGauge';
 import { TankCapsule } from './TankCapsule';
 import { Toasts } from './Toasts';
 import { LevelPill, MoneyRoller } from './TopBar';
@@ -55,4 +56,6 @@ export const PANELS: Panel[] = [
   { id: 'bales', slot: 'rightEdge', Component: BaleGauge },
   { id: 'baleSkip', slot: 'aboveDock', Component: BaleSkip },
   { id: 'baleTags', slot: 'worldOverlay', Component: BaleTags },
+  { id: 'haulGauges', slot: 'worldOverlay', Component: SiloGauge },
+  { id: 'trailer', slot: 'rightEdge', Component: TrailerGauge },
 ];

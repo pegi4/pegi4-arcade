@@ -1,0 +1,155 @@
+/* Haul module HUD (trailer capsule, silo + train gauges, truck chip pop). */
+
+/* trailer capsule: the tank capsule in lavender */
+.haul-trailer {
+  border-color: #b3a5e0;
+  position: relative;
+}
+.haul-trailer .tank-tube {
+  background: #ddd5f2;
+}
+.haul-trailer.haul-in .tank-tube {
+  animation: haul-glow 0.5s ease-in-out infinite alternate;
+}
+.haul-trailer.haul-tip .tank-ico {
+  animation: haul-tip 0.4s ease-in-out infinite alternate;
+}
+.haul-val {
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1;
+  color: #6b3d00;
+  padding: 2px 6px 0;
+  border-radius: 8px;
+  background: linear-gradient(#ffe48a, #ffc93c);
+}
+@keyframes haul-glow {
+  to {
+    box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.12), 0 0 0 3px rgba(255, 201, 60, 0.7), 0 0 14px 3px rgba(255, 201, 60, 0.6);
+  }
+}
+@keyframes haul-tip {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-24deg) translateY(-2px);
+  }
+}
+
+/* world gauges over the silo and the depot */
+.haul-gauge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -100%;
+  min-width: 118px;
+  padding: 4px 9px 4px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  line-height: 1.05;
+  white-space: nowrap;
+  will-change: transform;
+  transition: scale 0.15s;
+}
+.haul-gauge.near {
+  scale: 1.15;
+  border-color: var(--gold);
+}
+.haul-gauge-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.haul-gauge-ico {
+  font-size: 16px;
+}
+.haul-gauge-title {
+  font-weight: 800;
+  font-size: 13px;
+  flex: 1;
+}
+.haul-gauge-num {
+  font-weight: 800;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.haul-gauge-num small {
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+.haul-bar {
+  margin: 3px 0 2px;
+  height: 9px;
+  border-radius: 5px;
+  background: #ead9b6;
+  overflow: hidden;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.12);
+}
+.haul-bar-fill {
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(#ffe27a, var(--gold) 60%, var(--gold-deep));
+  transition: transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.haul-gauge-state {
+  font-weight: 800;
+  font-size: 11px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+.silo-sell .haul-gauge-state {
+  color: var(--green-deep);
+  animation: haul-blink 0.8s ease-in-out infinite alternate;
+}
+.silo-hold .haul-gauge-state {
+  color: var(--amber);
+}
+.silo-full .haul-bar-fill {
+  background: linear-gradient(#ff8c84, var(--red) 60%, var(--red-deep));
+}
+.silo-full .haul-gauge-state {
+  color: var(--red);
+}
+.train-leaving .haul-gauge-title,
+.train-arriving .haul-gauge-title {
+  color: var(--green-deep);
+}
+.train-away {
+  opacity: 0.85;
+}
+@keyframes haul-blink {
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* the truck's dock chip pops in the first time it appears */
+.dock .chip-btn:nth-child(3) {
+  animation: haul-chip-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.dock .chip-btn.pulse:nth-child(3) {
+  animation: chip-pulse 0.9s ease-in-out infinite;
+}
+@keyframes haul-chip-in {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+
+@media (min-width: 1200px) and (min-height: 760px) {
+  .haul-gauge {
+    scale: 1.35;
+  }
+  .haul-gauge.near {
+    scale: 1.5;
+  }
+}
+@media (max-height: 500px) {
+  .haul-val {
+    display: none;
+  }
+}
