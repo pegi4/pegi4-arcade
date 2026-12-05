@@ -8,7 +8,7 @@ import { CROPS, type CropDef } from './config/crops';
 import { M1_UNLOCKS, type UnlockDef } from './config/levels';
 import type { TrackDef } from './config/economy';
 import { Field } from './field/Field';
-import { OPS, registerOp, type CellOp, type OpCtx } from './field/ops';
+import { OPS, TOOL_OP, registerOp, type CellOp, type OpCtx } from './field/ops';
 import type { Anchors } from './fx/anchors';
 import type { Coins } from './fx/coins';
 import type { Waves } from './fx/waves';
@@ -179,7 +179,7 @@ export interface VehicleRec {
 
 /**
  * A tractor implement added by an M2 module (registerImplement). The field racks
- * hitch it before the M1 tools whenever `wants(field)` says so; the module draws
+ * hitch it whenever `wants(field)` says so (the seeder still wins on a seed-phase field); the module draws
  * its own mesh at `GarageApi.trailer` (trailed) or behind the tractor (mounted).
  */
 export interface ImplementDef {
@@ -217,6 +217,7 @@ export class GarageApi {
 
   registerImplement(d: ImplementDef): void {
     this.implements.push(d);
+    if (d.op) TOOL_OP[d.id] = d.op;
   }
   implement(id: ToolId | null): ImplementDef | undefined {
     if (!id) return undefined;

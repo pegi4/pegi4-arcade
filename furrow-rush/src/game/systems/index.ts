@@ -5,6 +5,7 @@ import { garageSystem } from '../vehicles/garage';
 import { worldSystem } from '../world/props';
 import type { SystemFactory } from '../registry';
 import { chaserSystem } from './chaser';
+import { agronomySystem } from './agronomy';
 import { comboSystem } from './combo';
 import { crewSystem } from './crew';
 import { economySystem } from './economy';
@@ -35,5 +36,6 @@ export const SYSTEMS: SystemFactory[] = [
   crewSystem,
   chaserSystem,
   balesSystem,
+  agronomySystem,
   // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

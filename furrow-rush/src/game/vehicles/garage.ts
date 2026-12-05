@@ -191,11 +191,16 @@ export function garageSystem(): System<GarageSlice> {
   }
 
   function neededTool(f: Field): ToolId | null {
-    // M2 implements claim a field first (the baler on straw...)
-    const ext = ctx.garage.implements;
-    for (let i = 0; i < ext.length; i++) if (ext[i].wants(f)) return ext[i].id;
     const ph = f.phase();
-    return ph === 'till' ? 'cultivator' : ph === 'seed' ? 'seeder' : null;
+    // sowing always wins (a weedy part-sown field still gets its seeder first)
+    if (ph === 'seed') return 'seeder';
+    // M2 implements: the hitched one keeps working while it is still wanted, then
+    // any that claims the field (the baler on straw before the cultivator, the sprayer...)
+    const list = ctx.garage.implements;
+    const cur = ctx.garage.implement(tractor().rec.tool);
+    if (cur && cur.wants(f)) return cur.id;
+    for (let i = 0; i < list.length; i++) if (list[i].wants(f)) return list[i].id;
+    return ph === 'till' ? 'cultivator' : null;
   }
 
   function startSwap(to: ToolId, f: Field): void {
@@ -875,7 +880,12 @@ export function garageSystem(): System<GarageSlice> {
       if (!f || f.phase() !== 'seed') f = nearestSeedField(k.x, k.z);
       if (f) {
         const locked = f.counts[STAGE.SOWN] > 0 && f.crop;
-        const crops = Object.values(CROPS).filter((c) => ctx.unlocks.has('crop:' + c.id) && c.level <= ctx.unlocks.level).sort((a, b) => cropValue(b) - cropValue(a)).slice(0, 3);
+        const all = Object.values(CROPS).filter((c) => ctx.unlocks.has('crop:' + c.id) && c.level <= ctx.unlocks.level).sort((a, b) => cropValue(b) - cropValue(a));
+        // at most 3 pills, but the field's chosen crop and the free crop always stay on
+        // the strip (a broke farm can still sow once a 4th crop exists)
+        const sel = locked ? f.crop : f.selCrop;
+        const crops = all.filter((c, i) => i < 3 || c.id === sel || c.seed === 0);
+        while (crops.length > 3) crops.splice(crops.findLastIndex((c) => c.id !== sel && c.seed > 0), 1);
         // one crop is no choice: no strip until a second one unlocks
         if (crops.length >= 2) strip = crops.map((c) => ({ id: c.id, icon: c.icon, name: c.name, price: c.price, seed: c.seed, grow: c.growSecs, net: cropValue(c), selected: (locked ? f!.crop : f!.selCrop) === c.id, disabled: locked ? f!.crop !== c.id : ctx.economy.money < c.seed }));
         stripField = f.id;

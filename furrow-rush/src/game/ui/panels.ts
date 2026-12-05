@@ -2,6 +2,7 @@
 import type { ComponentType } from 'react';
 import type { GameCtx } from '../ctx';
 import type { HudState } from './hudStore';
+import { AgroHint, WeedBadges } from './AgronomyHud';
 import { Banner, Stamp } from './Banner';
 import { BaleGauge, BaleSkip, BaleTags } from './BaleGauge';
 import { ComboMeter } from './ComboMeter';
@@ -33,8 +34,10 @@ export interface Panel {
 export const PANELS: Panel[] = [
   { id: 'rings', slot: 'worldOverlay', Component: FieldRings },
   { id: 'padLabels', slot: 'worldOverlay', Component: PadLabels },
+  { id: 'weedBadges', slot: 'worldOverlay', Component: WeedBadges },
   { id: 'money', slot: 'topLeft', Component: MoneyRoller },
   { id: 'goal', slot: 'topCenter', Component: GoalCard },
+  { id: 'agroHint', slot: 'topCenter', Component: AgroHint },
   { id: 'level', slot: 'topRight', Component: LevelPill },
   { id: 'tank', slot: 'rightEdge', Component: TankCapsule },
   { id: 'combo', slot: 'rightEdge', Component: ComboMeter },

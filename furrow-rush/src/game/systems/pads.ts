@@ -131,7 +131,7 @@ export function padsSystem(): System {
   function render(dt: number): void {
     let i = 0;
     for (const p of ctx.pads.list) {
-      if (!p.visible() || i >= discs.count) continue;
+      if (!p.visible() || i >= discs.instanceMatrix.count) continue;
       p.punch = Math.max(0, p.punch - dt * 2.5);
       const locked = !!p.locked();
       const price = p.price();
