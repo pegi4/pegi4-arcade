@@ -2,6 +2,9 @@
 // (DESIGN §4.4). Pure and allocation-free when resolving.
 import { COLLIDE } from '../config/vehicles.ts';
 
+/** Circles up to this radius are thin props a jammed machine may squeeze past. */
+const SMALL = 1;
+
 export interface Hit {
   x: number;
   z: number;
@@ -66,8 +69,11 @@ export class Colliders {
     this.built = true;
   }
 
-  /** Push a circle out of everything it overlaps. Returns true on contact; `out` holds the result. */
-  resolve(x: number, z: number, r: number, out: Hit): boolean {
+  /**
+   * Push a circle out of everything it overlaps. Returns true on contact; `out` holds the result.
+   * `skipSmall`: ignore thin props (posts, trees: circles up to SMALL m), for a jammed machine.
+   */
+  resolve(x: number, z: number, r: number, out: Hit, skipSmall = false): boolean {
     if (!this.built) this.build();
     out.x = x;
     out.z = z;
@@ -85,6 +91,7 @@ export class Colliders {
           const k = l[j];
           if (this.stamp[k] === this.tick) continue;
           this.stamp[k] = this.tick;
+          if (skipSmall && this.kind[k] === 0 && this.data[k * 5 + 2] <= SMALL) continue;
           if (this.push(k, r, out)) hit = true;
         }
       }

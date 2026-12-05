@@ -126,7 +126,9 @@ export async function suite(t: Suite): Promise<void> {
     }
   });
 
-  await t.test('drift: 0.85 grip swings a little wider than the tractrix on a fast turn, then settles', () => {
+  await t.test('drift: 0.85 grip swings a little wider than the tractrix on a fast sweeping turn, then settles', () => {
+    /** A long highway sweep at 14 m/s (1.5 rad/s), not a pivot. */
+    const SWEEP = 1.5;
     for (const fps of [30, 60, 144]) {
       const dt = 1 / fps;
       const tr = newDrift();
@@ -140,7 +142,7 @@ export async function suite(t: Suite): Promise<void> {
       let maxDiff = 0;
       for (let i = 0; i < fps * 5; i++) {
         const turning = i > fps && i < fps * 3;
-        h += (turning ? TRUCK.move.maxYaw : 0) * dt;
+        h += (turning ? SWEEP : 0) * dt;
         x += Math.sin(h) * 14 * dt;
         z += Math.cos(h) * 14 * dt;
         stepDrift(tr, x, z, TRAILER.drawbar, TRAILER.grip, dt);

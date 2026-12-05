@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { EngineVoice } from './audio/engine';
 import { Sfx } from './audio/sfx';
 import { PAL } from './config/palette';
+import { TRUCK } from './config/haul';
+import { COMBINE, TRACTOR } from './config/vehicles';
 import { createCtx, type GameCtx } from './ctx';
 import { installBench } from './debug/bench';
 import { installHook } from './debug/hook';
@@ -346,8 +348,8 @@ export class Game {
     const k = v.kin;
     const sn = Math.sin(k.heading);
     const cs = Math.cos(k.heading);
-    // the combine's pivot is its front axle: frame the body instead
-    const back = v.id === 'combine' ? 1.6 : -0.5;
+    // follow the turn pivot (body centre): a fast pivot spins the machine in place on screen
+    const back = -(v.id === 'combine' ? COMBINE.move.pivot : v.id === 'tractor' ? TRACTOR.move.pivot : v.id === 'truck' ? TRUCK.move.pivot : 0);
     // keep the owned field the vehicle works in on screen
     const w = v.worker;
     const f = w.field && w.field.owned && w.field.contains(k.x, k.z, 8) ? w.field : v.fieldId ? ctx.fields.byId[v.fieldId] : null;

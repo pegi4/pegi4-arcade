@@ -1,4 +1,8 @@
 // Pure steering/speed integrator (DESIGN §2.2). No three.js.
+// Back Stack feel: the stick is a world direction; the heading chases it fast
+// (exponential approach, capped by a high angular speed) at any speed, even from
+// standstill, and the speed eases toward topSpeed x |stick|. No turn radius, no
+// minimum speed to turn, nothing ever takes the wheel away.
 import { MOVE } from '../config/vehicles.ts';
 import { clamp, wrapAngle } from '../util.ts';
 
@@ -15,8 +19,12 @@ export interface KinState {
 
 export interface KinParams {
   topSpeed: number;
-  turnRadius: number;
+  /** Heading approach rate (1/s): the remaining error shrinks by e^-turn per second. */
+  turn: number;
+  /** Max angular speed (rad/s). */
   maxYaw: number;
+  /** Turn pivot, metres along the heading from the vehicle origin (the body centre). */
+  pivot: number;
 }
 
 export const newKin = (x = 0, z = 0, heading = 0): KinState => ({ x, z, heading, speed: 0, yawRate: 0, accel: 0 });
@@ -30,35 +38,49 @@ export function closestOnSpan(s: KinState, span: readonly [number, number], px: 
   out.z = s.z + fz * t;
 }
 
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
 /** Absolute heading steering: turn toward `target` with `throttle` 0..1. Never reverses. */
 export function stepKin(s: KinState, p: KinParams, target: number, throttle: number, dt: number): void {
   dt = Math.min(dt, MOVE.dtMax);
-  const diff = throttle > 0 ? wrapAngle(target - s.heading) : 0;
+  if (!(dt > 0)) return;
+  const steering = throttle > MOVE.steerFrom;
+  let diff = steering ? wrapAngle(target - s.heading) : 0;
+  // a near-exact reversal keeps turning the way it already turns (no dithering at 180°)
+  if (Math.abs(diff) > MOVE.flipHold && Math.abs(s.yawRate) > 0.5 && Math.sign(diff) !== Math.sign(s.yawRate)) diff += Math.sign(s.yawRate) * Math.PI * 2;
   const ad = Math.abs(diff);
-  // crawling machines turn tight (radius -> 1.5 m) so they can stop on a pad, not orbit it
-  const tight = clamp((s.speed - MOVE.tightBelow) / (MOVE.tightBlend - MOVE.tightBelow), 0, 1);
-  const radius = MOVE.tightRadius + (p.turnRadius - MOVE.tightRadius) * tight;
-  const turnCap = Math.min(p.maxYaw, Math.max(MOVE.minTurn, s.speed / radius));
-  s.yawRate = clamp(diff * 4, -turnCap, turnCap);
-  let want: number;
-  if (ad > MOVE.swingAngle) {
-    // swing round in a tight arc, never a pivot on the spot
-    want = Math.min(MOVE.swingMax, p.topSpeed * throttle * MOVE.swingSpeed);
-    s.yawRate = diff > 0 ? turnCap : -turnCap;
-  } else {
-    want = p.topSpeed * throttle * (1 - 0.55 * clamp(ad / (Math.PI / 2), 0, 1));
+  // exponential approach (Back Stack's angleLerp with damp(turn)), capped at maxYaw
+  const ease = 1 - Math.exp(-p.turn * dt);
+  const dh = clamp(diff * ease, -p.maxYaw * dt, p.maxYaw * dt);
+  const ph = s.heading;
+  s.heading = wrapAngle(s.heading + dh);
+  s.yawRate = dh / dt;
+  // turn about the pivot (body centre), not the origin: no tail swing
+  if (p.pivot !== 0 && dh !== 0) {
+    const cx = s.x + Math.sin(ph) * p.pivot;
+    const cz = s.z + Math.cos(ph) * p.pivot;
+    s.x = cx - Math.sin(s.heading) * p.pivot;
+    s.z = cz - Math.cos(s.heading) * p.pivot;
   }
-  // the vehicle can only turn while rolling a little (keeps it from spinning in place)
-  if (s.speed < 0.3 && throttle > 0) s.yawRate *= 0.35 + s.speed;
-  s.heading = wrapAngle(s.heading + s.yawRate * dt);
+  // speed eases toward the stick; a hard turn only takes a little off so it stays tight
+  const want = steering ? p.topSpeed * throttle * (1 - MOVE.turnSlow * smooth(MOVE.slowFrom, MOVE.slowTo, ad)) : 0;
   const prev = s.speed;
-  if (want > s.speed) s.speed = Math.min(want, s.speed + MOVE.accel * dt);
+  if (want >= s.speed) s.speed += (want - s.speed) * (1 - Math.exp(-MOVE.accel * dt));
   else {
-    const rate = throttle < 0.05 ? MOVE.release : ad > 0.5 ? MOVE.brake : MOVE.coast;
-    s.speed = Math.max(want, s.speed - rate * dt);
+    const rate = steering ? MOVE.slow : MOVE.release;
+    // exponential plus a small linear term so it really reaches zero
+    s.speed = Math.max(want, s.speed + (want - s.speed) * (1 - Math.exp(-rate * dt)) - MOVE.stopLinear * dt);
   }
   if (s.speed < 0) s.speed = 0;
-  s.accel = dt > 0 ? (s.speed - prev) / dt : 0;
+  s.accel = (s.speed - prev) / dt;
   s.x += Math.sin(s.heading) * s.speed * dt;
   s.z += Math.cos(s.heading) * s.speed * dt;
+}
+
+/** KinParams for a machine's move config at a given top speed. */
+export function kinParams(m: { turn: number; maxYaw: number; pivot: number }, topSpeed: number): KinParams {
+  return { topSpeed, turn: m.turn, maxYaw: m.maxYaw, pivot: m.pivot };
 }

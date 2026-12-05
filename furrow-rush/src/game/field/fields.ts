@@ -500,8 +500,9 @@ export function fieldsSystem(): System<FieldsSlice> {
         f.changed = 0;
         opPay[f.index] = 0;
       }
-      f.swept += vSwept;
-      f.changed += Math.min(vChanged, vSwept);
+      // a hard turn on the field is free: its overlap does not count against the grade
+      f.swept += vSwept * w.gradeW;
+      f.changed += Math.min(vChanged, vSwept) * w.gradeW;
       if (w.field !== f) {
         if (w.field) endPass(w, k);
         w.field = f;

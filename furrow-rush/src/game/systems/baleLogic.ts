@@ -135,7 +135,7 @@ export class RigMotion {
         const v = Math.hypot(dx, dz) / dt;
         const yr = wrapAngle(heading - this.ph) / dt;
         this.yaw += (yr - this.yaw) * (1 - Math.exp(-18 * dt));
-        this.aLat = Math.max(-40, Math.min(40, -v * this.yaw));
+        this.aLat = Math.max(-SWAY.maxLat, Math.min(SWAY.maxLat, -v * this.yaw));
         this.aLong = (v - this.pv) / dt;
         this.pv = v;
       }

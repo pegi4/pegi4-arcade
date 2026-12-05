@@ -10,7 +10,7 @@ import { SAVE_KEY, SAVE_VERSION, emptySave } from '../../src/game/save/schema.ts
 import { loadSave, sanitizeSave, writeSave, type StorageLike } from '../../src/game/save/store.ts';
 import { NO_PLANT, STAGE } from '../../src/game/state.ts';
 import { mulberry32, wrapAngle } from '../../src/game/util.ts';
-import { newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
+import { kinParams, newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
 import { alignTrailer, tractrix } from '../../src/game/vehicles/hitch.ts';
 import { FIELDS } from '../../src/game/world/layout.ts';
 import { assert, type Suite } from './harness.ts';
@@ -31,7 +31,7 @@ export async function suite(t: Suite): Promise<void> {
   await t.test('kinematics: speed, yaw rate and no reverse stay inside the caps', () => {
     const rnd = mulberry32(7);
     for (const P of [TRACTOR.move, COMBINE.move]) {
-      const p = { topSpeed: P.roadSpeed, turnRadius: P.turnRadius, maxYaw: P.maxYaw };
+      const p = kinParams(P, P.roadSpeed);
       const k = newKin();
       for (let i = 0; i < 20000; i++) {
         const dt = 1 / 240 + rnd() * 0.12;
@@ -44,29 +44,59 @@ export async function suite(t: Suite): Promise<void> {
     }
   });
 
-  await t.test('kinematics: letting go stops within 0.7 s', () => {
-    const p = { topSpeed: TRACTOR.move.roadSpeed, turnRadius: TRACTOR.move.turnRadius, maxYaw: TRACTOR.move.maxYaw };
-    const k = newKin();
-    for (let i = 0; i < 240; i++) stepKin(k, p, 0, 1, 1 / 60);
-    let tStop = 0;
-    while (k.speed > 0.01 && tStop < 3) {
-      stepKin(k, p, 0, 0, 1 / 60);
-      tStop += 1 / 60;
+  await t.test('kinematics: full speed in 0.3 s, letting go stops within 0.3 s (Back Stack crisp)', () => {
+    for (const P of [TRACTOR.move, COMBINE.move]) {
+      const p = kinParams(P, P.roadSpeed);
+      const k = newKin();
+      let tUp = 0;
+      while (k.speed < p.topSpeed * 0.9 && tUp < 3) {
+        stepKin(k, p, 0, 1, 1 / 60);
+        tUp += 1 / 60;
+      }
+      assert(tUp <= 0.3, `90% speed after ${tUp.toFixed(2)} s`);
+      for (let i = 0; i < 60; i++) stepKin(k, p, 0, 1, 1 / 60);
+      let tStop = 0;
+      while (k.speed > 0.05 && tStop < 3) {
+        stepKin(k, p, 0, 0, 1 / 60);
+        tStop += 1 / 60;
+      }
+      assert(tStop <= 0.3, `stopped after ${tStop.toFixed(2)} s`);
     }
-    assert(tStop <= 0.7, `stopped after ${tStop.toFixed(2)} s`);
   });
 
-  await t.test('kinematics: a 180° flick swings round, never spins in place', () => {
-    const p = { topSpeed: COMBINE.move.workSpeed, turnRadius: COMBINE.move.turnRadius, maxYaw: COMBINE.move.maxYaw };
-    const k = newKin(0, 0, 0);
-    for (let i = 0; i < 120; i++) stepKin(k, p, 0, 1, 1 / 60);
-    let minSpeed = 1e9;
-    for (let i = 0; i < 240; i++) {
-      stepKin(k, p, Math.PI, 1, 1 / 60);
-      minSpeed = Math.min(minSpeed, k.speed);
+  await t.test('kinematics: a 180° flick comes round in a tight smooth arc in under 0.5 s, never a dead stop', () => {
+    for (const P of [TRACTOR.move, COMBINE.move]) {
+      for (const top of [P.roadSpeed, P.workSpeed]) {
+        const p = kinParams(P, top);
+        const k = newKin(0, 0, 0);
+        for (let i = 0; i < 120; i++) stepKin(k, p, 0, 1, 1 / 60);
+        const x0 = k.x;
+        let minSpeed = 1e9;
+        let width = 0;
+        let t = 0;
+        while (Math.abs(wrapAngle(k.heading - Math.PI)) > (10 * Math.PI) / 180 && t < 2) {
+          stepKin(k, p, Math.PI - 0.01, 1, 1 / 60);
+          t += 1 / 60;
+          minSpeed = Math.min(minSpeed, k.speed);
+          width = Math.max(width, Math.abs(k.x - x0));
+        }
+        assert(t <= 0.5, `${top} m/s: came round after ${t.toFixed(2)} s`);
+        assert(minSpeed > top * 0.5, `speed dropped to ${minSpeed.toFixed(2)} (dead stop)`);
+        assert(width < 3.5, `turn ${width.toFixed(1)} m wide (orbit)`);
+      }
     }
-    assert(minSpeed > 0.5, `speed dropped to ${minSpeed.toFixed(2)} (pivot)`);
-    assert(Math.abs(wrapAngle(k.heading - Math.PI)) < 0.2, 'did not come round');
+  });
+
+  await t.test('kinematics: turns from standstill, and the combine pivots about its body centre', () => {
+    const p = kinParams(COMBINE.move, COMBINE.move.workSpeed);
+    const k = newKin(0, 0, 0);
+    // a light touch (10% stick) to the side: it swings round almost on the spot
+    for (let i = 0; i < 30; i++) stepKin(k, p, Math.PI / 2, 0.1, 1 / 60);
+    assert(Math.abs(wrapAngle(k.heading - Math.PI / 2)) < 0.2, `heading ${k.heading.toFixed(2)} after 0.5 s from rest`);
+    // the body centre (pivot) barely moved: no tail swing
+    const cx = k.x + Math.sin(k.heading) * COMBINE.move.pivot;
+    const cz = k.z + Math.cos(k.heading) * COMBINE.move.pivot;
+    assert(Math.hypot(cx, cz - COMBINE.move.pivot) < 0.8, `centre drifted to (${cx.toFixed(2)}, ${cz.toFixed(2)})`);
   });
 
   await t.test('tractrix keeps the drawbar length over 10k random steps', () => {

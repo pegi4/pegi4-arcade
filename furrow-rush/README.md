@@ -1,9 +1,10 @@
 # Furrow Rush
 
-A one-thumb farming game for phone and desktop. Drag anywhere to drive: the stick sets
-an absolute heading, a row magnet keeps you straight in the field and a flick past the
-headland makes a clean U-turn. Harvest with the combine, sell at the pit, till and seed
-with the tractor, buy fields and upgrades on pay pads.
+A one-thumb farming game for phone and desktop. Drag anywhere to drive: the machine goes
+where your thumb points (Back Stack feel: it turns fast, at any speed, and nothing ever
+takes the wheel). Implements lower by themselves over work at any angle; drag the other
+way at the end of a row to come back. Harvest with the combine, sell at the pit, till and
+seed with the tractor, buy fields and upgrades on pay pads.
 
 Three.js + React HUD, no backend. Saves live in `localStorage` (`furrowrush.save.v1`,
 backup `furrowrush.save.bak`), versioned and sanitized.

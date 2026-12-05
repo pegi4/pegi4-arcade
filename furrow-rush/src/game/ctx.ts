@@ -56,11 +56,13 @@ export interface Worker {
   passSwept: number;
   passMin: number;
   passMax: number;
+  /** Grading weight of this frame's sweep (0 in a hard turn: overlap while turning is free). */
+  gradeW: number;
 }
 
 export const newWorker = (vehicle: VehicleId): Worker => ({
   vehicle, op: null, down: false, width: 4, ax: 0, az: 0, bx: 0, bz: 0, pax: 0, paz: 0, pbx: 0, pbz: 0, hasPrev: false,
-  field: null, room: 0, lock: null, crop: 'wheat', cells: 0, units: 0, bumpers: 0, passCells: 0, passSwept: 0, passMin: 1e9, passMax: -1e9,
+  field: null, room: 0, lock: null, crop: 'wheat', cells: 0, units: 0, bumpers: 0, passCells: 0, passSwept: 0, passMin: 1e9, passMax: -1e9, gradeW: 1,
 });
 
 export class FieldsApi {
@@ -71,7 +73,7 @@ export class FieldsApi {
   readonly yieldMods: Array<(f: Field, i: number) => number> = [];
   /** Fields an AI crew is running: dock nags skip them. */
   readonly claimed = new Set<FieldId>();
-  /** Tutorial: U-turn ghost arcs left to show (first 3 fields). */
+  /** Legacy save field (the old U-turn ghost arcs); unused. */
   tutorialArcs = 3;
   /** Wheel-track segments written by the garage each frame: (x0, z0, x1, z1)*. */
   readonly tracks = new Float32Array(4 * 24);
@@ -140,25 +142,6 @@ export class FieldsApi {
   }
 }
 
-/** The assisted headland U-turn the garage would run now (also drawn as the ghost arc). */
-export interface UturnPlan {
-  ok: boolean;
-  /** +1 turns toward the vehicle's right ((cos h, -sin h)), -1 toward its left. */
-  side: number;
-  /** Travel heading the turn starts from. */
-  heading: number;
-  /** Straight run (keyhole) before the half-circle, from the pivot now. */
-  run: number;
-  radius: number;
-  /** Arc centre in world space. */
-  cx: number;
-  cz: number;
-  /** Metres from the implement to the field edge (preview distance). */
-  toEdge: number;
-}
-
-export const newPlan = (): UturnPlan => ({ ok: false, side: 1, heading: 0, run: 0, radius: 2, cx: 0, cz: 0, toEdge: 99 });
-
 export interface VehicleRec {
   id: VehicleId;
   name: string;
@@ -169,10 +152,6 @@ export interface VehicleRec {
   worker: Worker;
   /** Field the vehicle body is in. */
   fieldId: FieldId | null;
-  /** Seconds left of a scripted U-turn. */
-  uturn: number;
-  /** U-turn the assist would run (side chosen by the unworked strip). */
-  plan: UturnPlan;
   /** This machine harvests (dock RIPE! badge). */
   harvests: boolean;
   /** The ops this machine can run on a field. */

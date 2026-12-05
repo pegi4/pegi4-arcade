@@ -1,10 +1,10 @@
 // Goal card (order 500): the 20-goal tutorial chain, then generated goals. Shows a
-// world arrow + target marker, a dashed road path for the first goals, the ghost
-// thumb and the ghost U-turn arc (first 3 fields).
+// world arrow + target marker, a dashed road path for the first goals and the
+// ghost thumb ("Drag anywhere to drive").
 import * as THREE from 'three';
 import { CROPS } from '../config/crops';
 import { FIELD_ECON, TRACKS, comboStep } from '../config/economy';
-import { GOAL_CHAIN, HINT_UTURN, PATH_GOALS, genReward, type GoalDef, type GoalKind } from '../config/goals';
+import { GOAL_CHAIN, PATH_GOALS, genReward, type GoalDef, type GoalKind } from '../config/goals';
 import { PAL } from '../config/palette';
 import type { GameCtx } from '../ctx';
 import { MAT } from '../render/materials';
@@ -38,7 +38,6 @@ export function goalsSystem(): System<GoalSlice> {
   let arrow: THREE.Mesh;
   let marker: THREE.Mesh;
   let dashes: THREE.InstancedMesh;
-  let arc: THREE.Mesh;
   let pathT = 0;
   let pathN = 0;
   let doneT = -1;
@@ -262,18 +261,6 @@ export function goalsSystem(): System<GoalSlice> {
     dashes.count = 0;
     dashes.frustumCulled = false;
     ctx.scene.add(dashes);
-    // ghost U-turn arc: a half ring with an arrow head
-    const arcGeo = new THREE.RingGeometry(0.85, 1.15, 24, 1, 0, Math.PI * 0.92);
-    // arrow head at the landing end (local -x), pointing along the path (+z there)
-    const head = new THREE.ConeGeometry(0.32, 0.6, 3);
-    head.rotateX(Math.PI / 2);
-    head.scale(1, 0.15, 1);
-    head.translate(-1.0, 0, 0.05);
-    const flat = merge([paint(arcGeo.rotateX(-Math.PI / 2), 0xffffff, 0), paint(head, 0xffffff, 0)]);
-    arc = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
-    arc.matrixAutoUpdate = false;
-    arc.visible = false;
-    ctx.scene.add(arc);
   }
 
   function nearestNode(x: number, z: number): number {
@@ -349,32 +336,6 @@ export function goalsSystem(): System<GoalSlice> {
     dashes.count = i;
     dashes.instanceMatrix.needsUpdate = true;
   }
-
-  /** Ghost U-turn arc (first fields): drawn exactly where the assist will turn. */
-  function showArc(): boolean {
-    arc.visible = false;
-    if (ctx.fields.tutorialArcs <= 0) return false;
-    const v = ctx.garage.active();
-    const p = v.plan;
-    if (!p.ok || v.uturn > 0 || p.toEdge > 8 || p.toEdge < -3) return false;
-    const fx = Math.sin(p.heading);
-    const fz = Math.cos(p.heading);
-    const rx = Math.cos(p.heading) * p.side;
-    const rz = -Math.sin(p.heading) * p.side;
-    // ring geometry runs local +x -> -z -> -x (arrow at -x): map it onto start -> apex -> landing
-    _bx.set(-rx, 0, -rz);
-    _bz.set(-fx, 0, -fz);
-    arc.matrix.makeBasis(_bx, _up, _bz);
-    arc.matrix.scale(_p.set(p.radius, 1, p.radius));
-    arc.matrix.setPosition(p.cx, 0.12, p.cz);
-    arc.matrixWorldNeedsUpdate = true;
-    arc.visible = true;
-    (arc.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.25 * Math.sin(ctx.clock.time * 6);
-    return true;
-  }
-  const _bx = new THREE.Vector3();
-  const _bz = new THREE.Vector3();
-  const _up = new THREE.Vector3(0, 1, 0);
 
   /** The ghost thumb drags the way the goal lies (screen space; camera yaw is fixed at 45°). */
   function thumbToward(): void {
@@ -459,7 +420,6 @@ export function goalsSystem(): System<GoalSlice> {
         if (g.k === 'harvestField' && e.op === 'harvest' && e.field === g.field) st.hit = 1;
         if (g.k === 'tillField' && e.op === 'cultivate' && e.field === g.field) st.hit = 1;
         if (g.k === 'seedField' && e.op === 'sow' && e.field === g.field) st.hit = 1;
-        if (ctx.fields.tutorialArcs > 0 && e.op !== 'harvest') ctx.fields.tutorialArcs--;
       });
       ctx.bus.on('comboStep', (e) => {
         const g = def.goal;
@@ -536,14 +496,6 @@ export function goalsSystem(): System<GoalSlice> {
         marker.visible = false;
         arrow.visible = false;
         dashes.count = 0;
-      }
-      // one-time: teach the flick while the ghost arc shows
-      const arcOn = showArc();
-      if (v.uturn > 0 && !(st.hintsSeen & HINT_UTURN)) st.hintsSeen |= HINT_UTURN;
-      const hint = arcOn && !(st.hintsSeen & HINT_UTURN) ? 'uturn' : '';
-      if (hint !== ctx.hud.draft.hint) {
-        ctx.hud.draft.hint = hint;
-        ctx.hud.touch();
       }
     },
     save: () => st,

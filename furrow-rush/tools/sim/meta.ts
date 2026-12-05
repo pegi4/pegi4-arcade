@@ -303,7 +303,7 @@ function stub(fields: Record<string, unknown> = {}): any {
 
 async function integration(): Promise<void> {
   hook();
-  const [{ createCtx, newWorker, newPlan }, { Registry }, { HudStore }, { emptySave }, { almanacSystem }, { metaSystem }, { economySystem }, { levelsSystem }, { shopSystem }, { metaHud }, { buildTractor }, { buildCombine, headerGeo }, { newKin }, { moment }] = await Promise.all([
+  const [{ createCtx, newWorker }, { Registry }, { HudStore }, { emptySave }, { almanacSystem }, { metaSystem }, { economySystem }, { levelsSystem }, { shopSystem }, { metaHud }, { buildTractor }, { buildCombine, headerGeo }, { newKin }, { moment }] = await Promise.all([
     imp('ctx.ts'),
     imp('registry.ts'),
     imp('ui/hudStore.ts'),
@@ -350,7 +350,7 @@ async function integration(): Promise<void> {
       });
       const rigs = { tractor: buildTractor(), combine: buildCombine() };
       for (const id of ['combine', 'tractor'] as const) {
-        ctx.garage.registerVehicle({ id, name: id, icon: '', kin: newKin(id === 'combine' ? -3 : -16, 8), camDist: 20, tool: null, worker: newWorker(id), fieldId: null, uturn: 0, plan: newPlan(), harvests: id === 'combine', ops: [], root: rigs[id].root });
+        ctx.garage.registerVehicle({ id, name: id, icon: '', kin: newKin(id === 'combine' ? -3 : -16, 8), camDist: 20, tool: null, worker: newWorker(id), fieldId: null, harvests: id === 'combine', ops: [], root: rigs[id].root });
       }
       ctx.fields.byId.F1.owned = true;
       ctx.fields.byId.F1.crop = 'wheat';

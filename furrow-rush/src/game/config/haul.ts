@@ -32,7 +32,7 @@ export const HAUL_UNLOCK = { truck: 7, silo: 7, depot: 13, teaser: 2 };
 export const TRUCK = {
   price: 15000,
   /** Road speed 14 m/s (DESIGN §4.3); `workSpeed` is unused (no implement). */
-  move: { roadSpeed: 14, workSpeed: 6.5, turnRadius: 6, maxYaw: 1.5 } as MoveParams,
+  move: { roadSpeed: 14, workSpeed: 6.5, turn: 11, maxYaw: 7.5, pivot: 1.8 } as MoveParams,
   /** Off the dirt roads (grass) and inside a field: the truck is a road machine. */
   grassSpeed: 10,
   fieldSpeed: 6.5,
@@ -70,7 +70,7 @@ export const TRAILER = {
   /** Max bed angle (rad). */
   tipAngle: 0.75,
   /** The truck must crawl slower than this (+0.3) to tip, like the combine's auger. */
-  crawl: 1.5,
+  crawl: 2.7,
   /** Parked trucks receive grain only below this speed. */
   receiveSpeed: 0.6,
 };

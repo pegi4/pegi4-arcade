@@ -15,7 +15,12 @@ export const CAM = {
   /** Landscape phones and desktop sit this much further back. */
   wideMul: 1.3,
   /** While working a field: focus pulled this far toward its centre. */
-  fieldBlend: 0.4,
+  fieldBlend: 0.3,
+  /** Velocity look-ahead (s) like Back Stack's 0.32, itself eased so a fast pivot never lurches. */
+  lookAhead: 0.32,
+  lookRate: 4,
+  /** Field framing fades in/out at this rate (no snap when entering or leaving a field). */
+  frameRate: 2.5,
   /** Field fit margin (m) and how far the fit may push past the chase distance. */
   fitMargin: 6,
   fitMaxMul: 1.45,
@@ -28,6 +33,9 @@ export class CameraRig {
   readonly focus = new THREE.Vector3();
   readonly look = new THREE.Vector3();
   private want = new THREE.Vector3();
+  /** The lerped follow point and distance (a swap glides onto them). */
+  private follow = new THREE.Vector3();
+  private followDist = 22;
   dist = 22;
   private portraitAdd = 0;
   private wide = false;
@@ -50,6 +58,10 @@ export class CameraRig {
   private frameZ = 0;
   private frameR = 0;
   private frameBlend: number = CAM.fieldBlend;
+  /** Eased framing weight 0..1 and eased look-ahead offset. */
+  private frameW = 0;
+  private lookX = 0;
+  private lookZ = 0;
   private time = 0;
   private juice: Juice;
 
@@ -78,11 +90,13 @@ export class CameraRig {
   /** Jump straight to a point (load). */
   snap(x: number, z: number, dist: number): void {
     this.focus.set(x, 0, z);
-    this.dist = dist;
+    this.follow.set(x, 0, z);
+    this.dist = this.followDist = dist;
     this.swapT = 1;
+    this.lookX = this.lookZ = 0;
   }
 
-  /** Fly to the next vehicle over 0.6 s. */
+  /** Glide to the next vehicle over 0.6 s (smootherstep, yaw never changes). */
   swap(): void {
     this.swapFrom.copy(this.focus);
     this.swapDistFrom = this.dist;
@@ -111,6 +125,8 @@ export class CameraRig {
   /** The field the active vehicle works in (or none): the camera keeps it in view. */
   frameField(on: boolean, cx = 0, cz = 0, radius = 0, blend: number = CAM.fieldBlend): void {
     this.frameOn = on;
+    if (!on) return;
+    // off: keep the last field and let the weight fade out
     this.frameBlend = blend;
     this.frameX = cx;
     this.frameZ = cz;
@@ -128,24 +144,36 @@ export class CameraRig {
 
   update(dt: number, tx: number, tz: number, vx: number, vz: number, baseDist: number, speed: number, workWidth = 4): void {
     this.time += dt;
-    let fx = tx + vx * 0.45;
-    let fz = tz + vz * 0.45;
+    // Back Stack follow: a small velocity look-ahead (eased itself), then a lerped focus
+    const lk = damp(CAM.lookRate, dt);
+    this.lookX += (vx * CAM.lookAhead - this.lookX) * lk;
+    this.lookZ += (vz * CAM.lookAhead - this.lookZ) * lk;
+    let fx = tx + this.lookX;
+    let fz = tz + this.lookZ;
     let wantDist = (baseDist + CAM.perWidth * workWidth) * (this.wide ? CAM.wideMul : 1) + this.portraitAdd + Math.min(5, 0.3 * speed);
-    if (this.frameOn) {
-      fx += (this.frameX - fx) * this.frameBlend;
-      fz += (this.frameZ - fz) * this.frameBlend;
+    this.frameW += ((this.frameOn ? 1 : 0) - this.frameW) * damp(CAM.frameRate, dt);
+    if (this.frameW > 0.001) {
+      const b = this.frameBlend * this.frameW;
+      fx += (this.frameX - fx) * b;
+      fz += (this.frameZ - fz) * b;
       const fit = this.fitDist(this.frameR + CAM.fitMargin);
-      wantDist = clamp(fit, wantDist, wantDist * CAM.fitMaxMul);
+      wantDist += (clamp(fit, wantDist, wantDist * CAM.fitMaxMul) - wantDist) * this.frameW;
     }
     this.want.set(fx, 0, fz);
+    // the follow (Back Stack: lerped focus and distance) always runs...
+    this.follow.lerp(this.want, damp(5.5, dt));
+    this.followDist += (wantDist - this.followDist) * damp(2.5, dt);
     if (this.swapT < 1) {
+      // ...and a swap glides from where the camera was onto it (smootherstep: no
+      // velocity or acceleration step at either end, so no lurch when it hands over)
       this.swapT = Math.min(1, this.swapT + dt / this.swapDur);
-      const e = easeInOut(this.swapT);
-      this.focus.lerpVectors(this.swapFrom, this.want, e);
-      this.dist = this.swapDistFrom + (wantDist - this.swapDistFrom) * e;
+      const u = this.swapT;
+      const e = u * u * u * (u * (u * 6 - 15) + 10);
+      this.focus.lerpVectors(this.swapFrom, this.follow, e);
+      this.dist = this.swapDistFrom + (this.followDist - this.swapDistFrom) * e;
     } else {
-      this.focus.lerp(this.want, damp(5.5, dt));
-      this.dist += (wantDist - this.dist) * damp(2.5, dt);
+      this.focus.copy(this.follow);
+      this.dist = this.followDist;
     }
     // pull-back moment: rise 0.6 s, hold, ease back 0.8 s
     let pk = 0;

@@ -9,8 +9,8 @@ export const COMBO = {
   gap: 0.7,
   /**
    * Headland grace: once the implement lifts within `graceReach` m of the field just
-   * worked, the player has this long to get it back down (an assisted U-turn pauses
-   * and then restarts the clock).
+   * worked, the player has this long to get it back down (turning round at the end
+   * of a row).
    */
   grace: 2.5,
   graceReach: 6,
@@ -40,9 +40,10 @@ export const BUMPER = { chance: 0.03, mult: 5, tripleBonus: 25 };
 
 export const PERFECT_ROW = { maxOverlap: 0.15, cover: 0.9, units: 10, cash: 10, minCells: 8 };
 
+/** Free driving is graded leniently: overlap from hard turns does not count at all (ASSIST.gradeTurn*). */
 export const GRADES = [
-  { grade: 'S' as const, min: 0.88, bonus: 0.2 },
-  { grade: 'A' as const, min: 0.75, bonus: 0.1 },
+  { grade: 'S' as const, min: 0.82, bonus: 0.2 },
+  { grade: 'A' as const, min: 0.65, bonus: 0.1 },
   { grade: 'B' as const, min: 0, bonus: 0 },
 ];
 export const gradeOf = (eff: number) => GRADES.find((g) => eff >= g.min)!;
@@ -52,7 +53,8 @@ export const FINISH = { at: 0.95, secs: 0.8 };
 /** Grain tank capacity per level: 220 x 1.6^L. */
 export const tankCap = (level: number) => Math.round(220 * Math.pow(1.6, level));
 
-export const UNLOAD = { radius: 3.5, crawl: 1.5, secs: 2.25, augerSecs: 0.4 };
+/** The auger pours while the combine rolls past a sink below `crawl` (+0.3) m/s. */
+export const UNLOAD = { radius: 3.5, crawl: 2.7, secs: 2.25, augerSecs: 0.4 };
 
 export const FLUSH_SECS = 0.3;
 
@@ -104,5 +106,8 @@ export const TRACKS: TrackDef[] = [
   { id: 'engine', name: 'Engine', icon: '⚙️', max: 10, cost: fixed([300, 480, 768, 1230, 2600, 5000, 9000, 14000, 20000, 28000]), effect: (l) => `ENGINE +${pct(l - 1)}% → +${pct(l)}% SPEED!` },
 ];
 
-/** Pay pads drain over this long, once the vehicle is parked (below `parkSpeed` for `settleSecs`). */
-export const PAD = { drainSecs: 1.2, radius: 2.6, parkSpeed: 1.2, settleSecs: 0.3 };
+/**
+ * Pay pads drain over this long while the vehicle is on the pad below `parkSpeed`
+ * (about half a tractor's road speed: rolling slowly over it buys, flying past does not).
+ */
+export const PAD = { drainSecs: 1.2, radius: 2.6, parkSpeed: 4.2, settleSecs: 0.08 };

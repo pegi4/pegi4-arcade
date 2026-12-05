@@ -54,5 +54,3 @@ export const PATH_GOALS = 5;
 /** Generated goals after the chain: reward scales with farm level. */
 export const genReward = (level: number) => Math.round(150 * Math.pow(1.45, level));
 
-/** Tutorial hint bits in the goals slice's `hintsSeen`. */
-export const HINT_UTURN = 1;

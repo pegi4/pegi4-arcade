@@ -125,7 +125,7 @@ export interface HudState {
   /** Unit screen direction the ghost thumb drags (toward the goal). */
   thumbDx: number;
   thumbDy: number;
-  /** One-time tutorial hint ('uturn': swipe back at the edge). */
+  /** One-time tutorial hint key (none in use: driving needs no lesson). */
   hint: string;
   offline: OfflineReport[] | null;
   elsewhere: boolean;

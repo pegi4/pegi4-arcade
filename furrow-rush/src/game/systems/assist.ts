@@ -82,7 +82,7 @@ export function assistSystem(): System {
   function seederPath(): void {
     const t = ctx.garage.get('tractor');
     let n = 0;
-    if (t && ctx.garage.activeId === 'tractor' && t.tool === 'seeder' && t.fieldId && t.kin.speed > 0.6 && t.uturn <= 0) {
+    if (t && ctx.garage.activeId === 'tractor' && t.tool === 'seeder' && t.fieldId && t.kin.speed > 0.6) {
       const k = t.kin;
       const half = t.worker.width / 2;
       const tr = ctx.garage.trailer;

@@ -1,7 +1,6 @@
-// Work Combo (order 400): consecutive cells with no gap over 0.7 s. Assisted
-// U-turns and tool swaps never break it. At the headland the clock restarts when
-// the implement lifts and allows COMBO.grace s to get it back down; a U-turn
-// restarts it again when it ends. Steps at 25/60/120/250. The step multiplies
+// Work Combo (order 400): consecutive cells with no gap over 0.7 s. Turning at
+// the end of a row and tool swaps never break it: at the headland the clock
+// restarts when the implement lifts and allows COMBO.grace s to get it back down. Steps at 25/60/120/250. The step multiplies
 // harvest value and the small cash every till/seed cell pays.
 import { COMBO, comboMult, comboStep } from '../config/economy';
 import type { GameCtx } from '../ctx';
@@ -59,8 +58,8 @@ export function comboSystem(): System {
       const changed = down !== wasDown;
       wasDown = down;
       if (count === 0) return;
-      // the assisted U-turn and tool swaps hold the clock at zero: it restarts when they end
-      if (v.uturn > 0 || (v.id === 'tractor' && v.tool === null)) {
+      // tool swaps hold the clock at zero: it restarts when they end
+      if (v.id === 'tractor' && v.tool === null) {
         gap = 0;
         ctx.hud.draft.comboDrain = 1;
         return;

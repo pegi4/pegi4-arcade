@@ -11,7 +11,7 @@ import { balerWants, createBaleOp, defBales, newChamber, RigMotion, sanitizeBale
 import { FLAG, STAGE, type CropId } from '../../src/game/state.ts';
 import { mulberry32 } from '../../src/game/util.ts';
 import { alignTrailer, tractrix } from '../../src/game/vehicles/hitch.ts';
-import { newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
+import { kinParams, newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
 import { FIELDS, MAP } from '../../src/game/world/layout.ts';
 import { assert, type Suite } from './harness.ts';
 
@@ -51,7 +51,7 @@ type Input = (t: number) => [number, number];
 
 /** The real tractor steering + the bale trailer's tractrix + the stack spring. Returns bales spilled. */
 function drive(n: number, input: Input, secs: number, engine = 1): { spills: number; maxW: number } {
-  const p = { topSpeed: TRACTOR.move.roadSpeed * engine, turnRadius: TRACTOR.move.turnRadius, maxYaw: TRACTOR.move.maxYaw };
+  const p = kinParams(TRACTOR.move, TRACTOR.move.roadSpeed * engine);
   const k = newKin(0, 0, 0);
   const tr = { x: 0, z: 0, heading: 0 };
   alignTrailer(tr, 0, -TRACTOR.hitchBack, 0, BALE_TRAILER.drawbar);

@@ -1,22 +1,23 @@
-// Garage system (order 200): owned vehicles, steering + assists (row magnet,
-// headland U-turn), collisions, tool racks with auto-hitch, implement lowering,
-// the vehicle dock and the crop strip.
+// Garage system (order 200): owned vehicles, Back Stack-style steering (the
+// machine goes where the thumb points; nothing ever takes the wheel), sliding
+// collisions, tool racks with auto-hitch, implement lowering at any angle, the
+// vehicle dock and the crop strip.
 import * as THREE from 'three';
 import { CROPS, cropValue } from '../config/crops';
 import { PAL } from '../config/palette';
 import { ASSIST, COLLIDE, COMBINE, TRACTOR, WIDTHS, engineMult, type MoveParams } from '../config/vehicles';
-import { newPlan, newWorker, type GameCtx, type UturnPlan, type VehicleRec } from '../ctx';
+import { newWorker, type GameCtx, type VehicleRec } from '../ctx';
 import { TOOL_OP } from '../field/ops';
 import type { Field } from '../field/Field';
 import type { System } from '../registry';
 import { clampNum, isObj, oneOf } from '../save/sanitize';
-import { STAGE, type CropId, type FieldId, type ToolId, type VehicleId } from '../state';
+import { STAGE, type FieldId, type ToolId, type VehicleId } from '../state';
 import type { CropCard, DockChip } from '../ui/hudStore';
-import { clamp, damp, fmt, wrapAngle } from '../util';
+import { clamp, damp, fmt } from '../util';
 import { MAT } from '../render/materials';
 import { merge, pbox } from './meshes/parts';
 import { alignTrailer, tractrix, type TrailerState } from './hitch';
-import { closestOnSpan, newKin, stepKin, type KinParams } from './kinematics';
+import { kinParams, newKin, stepKin, type KinParams } from './kinematics';
 import { CombineView, TractorView } from './Vehicle';
 import { Wheels } from './wheels';
 import { FIELDS, MAP, SPAWN } from '../world/layout';
@@ -39,30 +40,13 @@ interface Ctl {
   params: KinParams;
   lift: number;
   wasDown: boolean;
-  downAgo: number;
-  magnet: boolean;
-  magnetH: number;
-  slid: number;
-  uturnT: number;
-  uturnDur: number;
-  uturnCx: number;
-  uturnCz: number;
-  uturnR: number;
-  uturnH0: number;
-  uturnSide: number;
-  /** Keyhole: straight run (m) and its duration before the half-circle. */
-  uturnRun: number;
-  uturnRunT: number;
-  uturnX0: number;
-  uturnZ0: number;
-  /** Seconds since the last U-turn ended (cooldown). */
-  uturnCool: number;
-  /** Metres driven with the implement down since the last U-turn. */
-  stripWork: number;
-  /** In a field with work under the line, but crossing the rows too steeply to lower. */
-  lineUp: boolean;
-  /** Row heading closest to the travel direction while `lineUp`. */
-  lineUpH: number;
+  /** Turn-dust cooldown. */
+  dustT: number;
+  /** Touching a static collider last frame (thonk only on the first contact). */
+  touching: boolean;
+  /** Seconds pinned between props with the stick held, and the squeeze-past time left. */
+  wedgeT: number;
+  slipT: number;
   /** As the parked machine: seconds the driver has been stuck shoving it, and whether it now lets the driver through. */
   jamT: number;
   ghost: boolean;
@@ -94,17 +78,11 @@ export function garageSystem(): System<GarageSlice> {
   let thonkT = 0;
   let headerW = 4;
   let toolbarW = 4;
-  /** "Line up" chevrons: drawn along the rows ahead of a machine crossing them at an angle. */
-  let chevron: THREE.Mesh;
-  let chevronMat: THREE.MeshBasicMaterial;
-  let chevronA = 0;
-  let lineUpTextT = 0;
-
   const tractor = () => ctls[0];
   const combine = () => ctls[1];
 
   function makeCtl(rec: VehicleRec, move: MoveParams): Ctl {
-    return { rec, move, params: { topSpeed: move.roadSpeed, turnRadius: move.turnRadius, maxYaw: move.maxYaw }, lift: 1, wasDown: false, downAgo: 9, magnet: false, magnetH: 0, slid: 0, uturnT: 0, uturnDur: ASSIST.uturnSecs, uturnCx: 0, uturnCz: 0, uturnR: 2, uturnH0: 0, uturnSide: 1, uturnRun: 0, uturnRunT: 0, uturnX0: 0, uturnZ0: 0, uturnCool: 9, stripWork: 0, lineUp: false, lineUpH: 0, jamT: 0, ghost: false, wheelPrev: new Float32Array(8), hasWheelPrev: false, puffT: 0, lastThrottle: 0 };
+    return { rec, move, params: kinParams(move, move.roadSpeed), lift: 1, wasDown: false, jamT: 0, ghost: false, wheelPrev: new Float32Array(8), hasWheelPrev: false, puffT: 0, lastThrottle: 0, dustT: 0, touching: false, wedgeT: 0, slipT: 0 };
   }
 
   function buildRacks(): void {
@@ -131,52 +109,6 @@ export function garageSystem(): System<GarageSlice> {
     m.castShadow = true;
     m.matrixAutoUpdate = false;
     ctx.scene.add(m);
-  }
-
-  function buildChevron(): void {
-    // three flat ">" marks pointing along local +z
-    const parts: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 3; i++) {
-      const sh = new THREE.Shape();
-      const z = i * 1.3;
-      sh.moveTo(-1.1, z - 0.5);
-      sh.lineTo(0, z + 0.45);
-      sh.lineTo(1.1, z - 0.5);
-      sh.lineTo(1.1, z - 0.05);
-      sh.lineTo(0, z + 0.9);
-      sh.lineTo(-1.1, z - 0.05);
-      sh.closePath();
-      const g = new THREE.ShapeGeometry(sh);
-      // shape is in x/y: lay it flat with +y -> +z
-      g.rotateX(Math.PI / 2);
-      parts.push(g);
-    }
-    // drawn over the crop (no depth test) so a tall field never hides it
-    chevronMat = new THREE.MeshBasicMaterial({ color: PAL.gold, transparent: true, opacity: 0, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
-    chevron = new THREE.Mesh(merge(parts), chevronMat);
-    chevron.scale.setScalar(1.3);
-    chevron.visible = false;
-    chevron.renderOrder = 5;
-    ctx.scene.add(chevron);
-  }
-
-  function updateChevron(dt: number): void {
-    const c = ctls.find((x) => x.rec.id === ctx.garage.activeId);
-    const k = c?.rec.kin;
-    const want = !!c && !!k && c.lineUp && k.speed > ASSIST.lowerSpeed && c.rec.uturn <= 0;
-    chevronA += ((want ? 1 : 0) - chevronA) * damp(want ? 10 : 6, dt);
-    lineUpTextT -= dt;
-    chevron.visible = chevronA > 0.02;
-    if (!c || !k || !chevron.visible) return;
-    const h = c.lineUpH;
-    const ahead = c.rec.id === 'combine' ? 4.5 : 3.5;
-    chevron.position.set(k.x + Math.sin(k.heading) * ahead, 0.14, k.z + Math.cos(k.heading) * ahead);
-    chevron.rotation.y = h;
-    chevronMat.opacity = chevronA * (0.75 + 0.2 * Math.sin(ctx.clock.time * 9));
-    if (want && lineUpTextT <= 0) {
-      lineUpTextT = 6;
-      ctx.fx.overlay.text(k.x, 3, k.z, 'Line up with the rows', 'info', 0.1);
-    }
   }
 
   function fieldUnder(x: number, z: number): Field | null {
@@ -331,311 +263,57 @@ export function garageSystem(): System<GarageSlice> {
     return true;
   }
 
-  function rowAxisHeading(f: Field, target: number): number {
-    // rows along x: headings +-PI/2; along z: 0 / PI
-    const a = f.axis === 'x' ? Math.PI / 2 : 0;
-    const d1 = Math.abs(wrapAngle(target - a));
-    const d2 = Math.abs(wrapAngle(target - a - Math.PI));
-    return d1 <= d2 ? a : wrapAngle(a + Math.PI);
-  }
-
-  /** Lateral offset that lines the implement edge up with the worked/unworked boundary. */
-  function boundaryOffset(c: Ctl, f: Field): number {
-    const w = c.rec.worker;
-    const op = w.op ? ctx.fields.ops().get(w.op) : null;
-    if (!op) return 0;
-    const k = c.rec.kin;
-    const ax = Math.sin(k.heading);
-    const az = Math.cos(k.heading);
-    // right vector of the line (a -> b)
-    const len = Math.hypot(w.bx - w.ax, w.bz - w.az) || 1;
-    const rx = (w.bx - w.ax) / len;
-    const rz = (w.bz - w.az) / len;
-    const look = c.rec.id === 'combine' ? 1.5 : 3.5;
-    let best = 0;
-    let bestAbs = 9;
-    for (const side of [-1, 1]) {
-      // edge point a little ahead of the line
-      const ex = (side < 0 ? w.ax : w.bx) + ax * look;
-      const ez = (side < 0 ? w.az : w.bz) + az * look;
-      // scan from inside (-0.8) to outside (+0.8) for the first worked cell
-      let prevOk: boolean | null = null;
-      for (let s = -0.9; s <= 0.9; s += 0.25) {
-        const px = ex + rx * side * s;
-        const pz = ez + rz * side * s;
-        const i = f.cellAt(px, pz);
-        const ok = i >= 0 && op.accepts(f, i, PROBE);
-        if (prevOk !== null && ok !== prevOk) {
-          const off = (s - 0.125) * side;
-          // only slide when the implement overlaps worked cells or leaves a gap
-          if (Math.abs(s) < bestAbs) {
-            bestAbs = Math.abs(s);
-            best = off;
-          }
-          break;
-        }
-        prevOk = ok;
-      }
-    }
-    return bestAbs <= ASSIST.slideMax ? best : 0;
-  }
-
-  const PROBE = { room: 1e9, crop: 'wheat' as CropId, units: 0, bumpers: 0, lost: 0, seedCost: 0, yieldMod: () => 1 };
-
-  /** Where the implement's working line sits along travel, relative to the pivot. */
-  function implementFwd(c: Ctl): number {
-    if (c.rec.id === 'combine') return COMBINE.headerFwd;
-    const ext = ctx.garage.implement(c.rec.tool);
-    if (ext) return ext.drawbar > 0 ? -(TRACTOR.hitchBack + ext.drawbar + ext.workBack) : -ext.workBack;
-    return c.rec.tool === 'seeder' ? -(TRACTOR.hitchBack + TRACTOR.seederLen + 0.4) : -TRACTOR.cultivatorBack;
-  }
-
   /**
-   * Plan the assisted U-turn: turn toward the neighbouring strip the op can still
-   * work (the flick only breaks ties), and for implements ahead of the pivot run
-   * straight first (keyhole) so the line re-enters exactly at the field edge.
+   * Back Stack driving: the heading chases the stick direction, the speed eases to
+   * top speed x |stick|. No row magnet, no scripted turns, no lockouts.
    */
-  function planUturn(c: Ctl, f: Field, flick: number): UturnPlan {
-    const p = c.rec.plan;
-    p.ok = false;
-    const w = c.rec.worker;
-    const op = w.op ? ctx.fields.ops().get(w.op) : null;
-    if (!op) return p;
-    const k = c.rec.kin;
-    const axis = rowAxisHeading(f, k.heading);
-    // a U-turn only makes sense along the rows: crossing them diagonally, steer normally
-    if (!c.magnet && Math.abs(wrapAngle(k.heading - axis)) > ASSIST.uturnAxis) return p;
-    const h0 = c.magnet ? c.magnetH : axis;
-    const fx = Math.sin(h0);
-    const fz = Math.cos(h0);
-    const rx = Math.cos(h0);
-    const rz = -Math.sin(h0);
-    const W = w.width;
-    const mx = (w.ax + w.bx) / 2;
-    const mz = (w.az + w.bz) / 2;
-    // unworked cells on the neighbouring strips, just behind the working line; when
-    // both next strips are done (overlapping passes), look one or two strips further
-    // and swing wide enough to land on the nearest strip that still has work
-    let nR = 0;
-    let nL = 0;
-    let lanes = 1;
-    for (; lanes <= ASSIST.uturnMaxLanes; lanes++) {
-      for (let d = 1; d <= 11; d += 2) {
-        for (let q = lanes - 0.25; q <= lanes + 0.26; q += 0.25) {
-          const iR = f.cellAt(mx + rx * W * q - fx * d, mz + rz * W * q - fz * d);
-          if (iR >= 0 && op.accepts(f, iR, PROBE)) nR++;
-          const iL = f.cellAt(mx - rx * W * q - fx * d, mz - rz * W * q - fz * d);
-          if (iL >= 0 && op.accepts(f, iL, PROBE)) nL++;
-        }
-      }
-      if (nR + nL > 0) break;
-    }
-    if (lanes > ASSIST.uturnMaxLanes) lanes = 1;
-    let side: number;
-    if (nR > 0 && nL === 0) side = 1;
-    else if (nL > 0 && nR === 0) side = -1;
-    else if (flick !== 0) side = flick > 0 ? 1 : -1;
-    else side = nR >= nL ? 1 : -1;
-    // far edge of the next strip (or of this one), measured along travel from the pivot
-    const lat = (mx - k.x) * rx + (mz - k.z) * rz;
-    const ifwd = implementFwd(c);
-    let edge = -1e9;
-    for (let pass = 0; pass < 2 && edge < -1e8; pass++) {
-      const off = lat + (pass === 0 ? side * W * lanes : 0);
-      const bx = k.x + rx * off;
-      const bz = k.z + rz * off;
-      for (let a = 16; a >= -16; a -= 0.25) {
-        if (f.cellAt(bx + fx * a, bz + fz * a) >= 0) {
-          edge = a + 0.125;
-          break;
-        }
-      }
-    }
-    if (edge < -1e8) edge = ifwd;
-    const R = Math.max(ASSIST.uturnMinR, (W * lanes) / 2);
-    // the line must leave the field (tools behind) and come back in at the edge (header ahead)
-    const run = Math.max(0, edge + ASSIST.reenter + Math.abs(ifwd));
-    p.ok = true;
-    p.side = side;
-    p.heading = h0;
-    p.run = run;
-    p.radius = R;
-    p.cx = k.x + fx * run + rx * side * R;
-    p.cz = k.z + fz * run + rz * side * R;
-    p.toEdge = edge - ifwd;
-    return p;
-  }
-
-  /** The working line is at the field edge (just before it, or a little past it). */
-  function atHeadland(c: Ctl, p: UturnPlan): boolean {
-    return p.toEdge <= ASSIST.earlyFlick + 0.5 && p.toEdge >= -ASSIST.uturnLate && p.run <= Math.abs(implementFwd(c)) + ASSIST.uturnMaxRun;
-  }
-
-  function startUturn(c: Ctl, p: UturnPlan): void {
-    const k = c.rec.kin;
-    c.uturnT = 0;
-    c.uturnR = p.radius;
-    c.uturnDur = ASSIST.uturnSecs * Math.max(1, Math.sqrt(c.uturnR / 2));
-    c.uturnH0 = p.heading;
-    c.uturnSide = p.side;
-    c.uturnRun = p.run;
-    c.uturnRunT = p.run / Math.max(2.5, Math.min(k.speed, c.move.workSpeed * engineMult(ctx.shop.level('engine'))));
-    c.uturnX0 = k.x;
-    c.uturnZ0 = k.z;
-    c.stripWork = 0;
-    c.rec.uturn = c.uturnRunT + c.uturnDur;
-    ctx.sfx.clunk(true);
-  }
-
-  function stepUturn(c: Ctl, dt: number): void {
-    const k = c.rec.kin;
-    c.uturnT += dt;
-    const s = c.uturnSide;
-    const fx = Math.sin(c.uturnH0);
-    const fz = Math.cos(c.uturnH0);
-    const rx = Math.cos(c.uturnH0) * s;
-    const rz = -Math.sin(c.uturnH0) * s;
-    let nx: number;
-    let nz: number;
-    let nh: number;
-    let t = 0;
-    if (c.uturnT < c.uturnRunT) {
-      // keyhole: straight on until the implement can come back in at the edge
-      const d = (c.uturnRun * c.uturnT) / c.uturnRunT;
-      nx = c.uturnX0 + fx * d;
-      nz = c.uturnZ0 + fz * d;
-      nh = c.uturnH0;
-    } else {
-      t = Math.min(1, (c.uturnT - c.uturnRunT) / c.uturnDur);
-      const th = t * Math.PI;
-      const ax = c.uturnX0 + fx * c.uturnRun;
-      const az = c.uturnZ0 + fz * c.uturnRun;
-      // centre on the turn side; heading rotates toward it so the nose leads the path
-      nx = ax + rx * c.uturnR * (1 - Math.cos(th)) + fx * c.uturnR * Math.sin(th);
-      nz = az + rz * c.uturnR * (1 - Math.cos(th)) + fz * c.uturnR * Math.sin(th);
-      nh = wrapAngle(c.uturnH0 + s * th);
-    }
-    const v = Math.hypot(nx - k.x, nz - k.z) / Math.max(dt, 1e-4);
-    k.x = nx;
-    k.z = nz;
-    k.yawRate = wrapAngle(nh - k.heading) / Math.max(dt, 1e-4);
-    k.heading = nh;
-    k.speed = Math.min(12, v);
-    k.accel = 0;
-    c.rec.uturn = Math.max(0, c.uturnRunT + c.uturnDur - c.uturnT);
-    if (t >= 1) {
-      c.rec.uturn = 0;
-      k.speed = c.move.workSpeed * 0.6;
-      k.yawRate = 0;
-      c.magnet = true;
-      c.magnetH = wrapAngle(c.uturnH0 + Math.PI);
-      c.slid = 0;
-      c.uturnCool = 0;
-      ctx.sfx.clunk(false);
-    }
-  }
-
-  /** Low-speed soft pull onto a pay pad so the vehicle stops on it instead of orbiting. */
-  function padPull(c: Ctl, dt: number): void {
-    const k = c.rec.kin;
-    // only while coasting to a stop: a held stick always wins
-    if (k.speed > ASSIST.pullSpeed || ctx.input.throttle > 0.1 || c.rec.fieldId) return;
-    const span = ASSIST.padSpan[c.rec.id];
-    for (const p of ctx.pads.list) {
-      // the part of the body nearest the pad slides onto its centre
-      closestOnSpan(k, span, p.x, p.z, _near);
-      const dx = p.x - _near.x;
-      const dz = p.z - _near.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > ASSIST.pullReach * ASSIST.pullReach || d2 < 0.01 || !p.visible() || p.price() === null) continue;
-      const a = Math.min(1, ASSIST.pullRate * dt);
-      k.x += dx * a;
-      k.z += dz * a;
-      return;
-    }
-  }
-  const _near = { x: 0, z: 0 };
-
   function steer(c: Ctl, dt: number): void {
     const k = c.rec.kin;
     const inp = ctx.input;
     const eng = engineMult(ctx.shop.level('engine'));
     const w = c.rec.worker;
     c.params.topSpeed = (w.down ? c.move.workSpeed : c.move.roadSpeed) * eng * ctx.garage.speedMult(c.rec);
-    let target = inp.heading;
-    const throttle = inp.throttle;
-    const f = fieldUnder(k.x, k.z) ?? (w.field && w.field.contains(k.x, k.z, 6) ? w.field : null);
-    // the plan also drives the ghost arc; it is only meaningful near a headland
-    const plan = c.rec.plan;
-    plan.ok = false;
-    // armed: a real strip behind (not a few cells of an entry) and not straight out of the last turn
-    const armed = c.uturnCool >= ASSIST.uturnCooldown && c.stripWork >= ASSIST.uturnMinWork;
-    if (f && w.op && armed && (w.down || c.downAgo < ASSIST.flickWindow)) planUturn(c, f, 0);
-    // headland U-turn: the line just left (or is about to leave) the field and the stick flicks back
-    if (plan.ok && throttle > 0.4 && c.rec.uturn <= 0 && ((!w.down && c.downAgo < ASSIST.flickWindow) || plan.toEdge < ASSIST.earlyFlick)) {
-      const d = wrapAngle(target - k.heading);
-      if (Math.abs(d) > ASSIST.uturnAngle) {
-        const p = planUturn(c, f!, d > 0 ? 1 : -1);
-        // only at the edge itself: never a long scripted crawl across the field
-        if (p.ok && atHeadland(c, p)) {
-          startUturn(c, p);
-          return;
-        }
-      }
-    }
-    // row magnet
-    if (f && throttle > 0.2) {
-      const axis = rowAxisHeading(f, target);
-      const off = Math.abs(wrapAngle(target - axis));
-      if (!c.magnet && off <= ASSIST.magnetIn && (w.down || c.downAgo < 0.6)) {
-        c.magnet = true;
-        c.magnetH = target;
-        c.slid = 0;
-      }
-      if (c.magnet && off > ASSIST.magnetOut) c.magnet = false;
-      if (c.magnet) {
-        c.magnetH = wrapAngle(c.magnetH + wrapAngle(axis - c.magnetH) * damp(ASSIST.magnetRate, dt));
-        target = c.magnetH;
-        if (w.down && c.slid < ASSIST.slideMax) {
-          const off2 = boundaryOffset(c, f);
-          if (Math.abs(off2) > 0.05) {
-            const step = Math.sign(off2) * Math.min(Math.abs(off2), ASSIST.slideSpeed * dt, ASSIST.slideMax - c.slid);
-            const len = Math.hypot(w.bx - w.ax, w.bz - w.az) || 1;
-            k.x += ((w.bx - w.ax) / len) * step;
-            k.z += ((w.bz - w.az) / len) * step;
-            c.slid += Math.abs(step);
-          }
-        }
-      }
-    } else if (throttle <= 0.2) c.magnet = false;
-    stepKin(k, c.params, target, throttle, dt);
-    padPull(c, dt);
+    stepKin(k, c.params, inp.heading, inp.throttle, dt);
   }
 
-  function collide(c: Ctl): void {
+  /**
+   * Static colliders: push the body out along the normal and keep the speed, so the
+   * machine slides along walls and round corners (Back Stack's moveAgent) instead of
+   * stopping dead. Only a hard, head-on hit takes some speed off (with a thonk).
+   */
+  function collide(c: Ctl, dt: number, px: number, pz: number): void {
     const k = c.rec.kin;
     const offs = c.rec.id === 'combine' ? COMBINE.colliders : TRACTOR.colliders;
     const r = c.rec.id === 'combine' ? COMBINE.colliderR : TRACTOR.colliderR;
     const sn = Math.sin(k.heading);
     const cs = Math.cos(k.heading);
+    const was = c.touching;
+    c.touching = false;
+    const slip = c.slipT > 0;
     for (const o of offs) {
       const cx = k.x + sn * o;
       const cz = k.z + cs * o;
-      if (!ctx.world.colliders.resolve(cx, cz, r, hit)) continue;
+      if (!ctx.world.colliders.resolve(cx, cz, r, hit, slip)) continue;
+      c.touching = true;
       k.x += hit.x - cx;
       k.z += hit.z - cz;
-      const vn = sn * k.speed * hit.nx + cs * k.speed * hit.nz;
-      if (vn < 0) {
-        const vx = sn * k.speed - hit.nx * vn * (1 + COLLIDE.bounce);
-        const vz = cs * k.speed - hit.nz * vn * (1 + COLLIDE.bounce);
-        k.speed = Math.max(0, vx * sn + vz * cs);
-        if (-vn > 2 && thonkT <= 0) {
-          thonkT = 0.4;
-          ctx.sfx.thonk();
-          ctx.fx.juice.shake(COLLIDE.trauma);
-          ctx.fx.particles.emit('dust', cx + hit.nx * -r, 0.5, cz + hit.nz * -r, 5);
-        }
+      const vn = -(sn * hit.nx + cs * hit.nz) * k.speed;
+      if (!was && vn > COLLIDE.hardHit && thonkT <= 0) {
+        thonkT = 0.4;
+        k.speed *= COLLIDE.hitKeep;
+        ctx.sfx.thonk();
+        ctx.fx.juice.shake(COLLIDE.trauma);
+        ctx.fx.particles.emit('dust', cx + hit.nx * -r, 0.5, cz + hit.nz * -r, 5);
       }
+    }
+    // wedged between thin props (posts, trees) with the stick held: squeeze past them
+    const moved = Math.hypot(k.x - px, k.z - pz);
+    const wedged = c.touching && ctx.input.throttle > 0.3 && moved < k.speed * dt * 0.15;
+    c.wedgeT = wedged ? c.wedgeT + dt : 0;
+    c.slipT = Math.max(0, c.slipT - dt);
+    if (c.wedgeT > COLLIDE.wedgeSecs) {
+      c.wedgeT = 0;
+      c.slipT = COLLIDE.slipSecs;
     }
     const lim = MAP.half - 2;
     k.x = clamp(k.x, -lim, lim);
@@ -643,8 +321,8 @@ export function garageSystem(): System<GarageSlice> {
   }
 
   /**
-   * The driven machine bumps a parked one: the parked one is shoved aside (all of
-   * the overlap during a scripted U-turn), the rest stops the driver.
+   * The driven machine bumps a parked one: the parked one is nudged aside, the rest
+   * pushes the driver round it (it slides past, never jams).
    */
   function bumpParked(a: Ctl, b: Ctl, dt: number): void {
     const ka = a.rec.kin;
@@ -668,7 +346,7 @@ export function garageSystem(): System<GarageSlice> {
     const ca = Math.cos(ka.heading);
     const sb = Math.sin(kb.heading);
     const cb = Math.cos(kb.heading);
-    const share = a.rec.uturn > 0 ? 1 : COLLIDE.shove;
+    const share = COLLIDE.shove;
     let hitSpeed = 0;
     /** Overlap left after the shove: the parked machine is pinned (by a wall, a rack). */
     let pinned = false;
@@ -704,7 +382,7 @@ export function garageSystem(): System<GarageSlice> {
           if (vn > hitSpeed) hitSpeed = vn;
         }
       }
-      if (pass === 0) collide(b);
+      if (pass === 0) collide(b, 0, kb.x, kb.z);
     }
     b.jamT = pinned && ctx.input.throttle > 0.3 ? b.jamT + dt : Math.max(0, b.jamT - dt);
     if (b.jamT > ASSIST.jamSecs) {
@@ -712,9 +390,7 @@ export function garageSystem(): System<GarageSlice> {
       b.jamT = 0;
     }
     if (hitSpeed > 0) {
-      // shoving a machine is slow work
-      ka.speed = Math.min(ka.speed, COLLIDE.shoveSpeed);
-      if (hitSpeed > 2 && thonkT <= 0) {
+      if (hitSpeed > COLLIDE.hardHit && thonkT <= 0) {
         thonkT = 0.4;
         ctx.sfx.thonk();
         ctx.fx.juice.shake(COLLIDE.trauma);
@@ -739,14 +415,12 @@ export function garageSystem(): System<GarageSlice> {
     return false;
   }
 
+  /** The implement lowers wherever its line is over work, at any angle and in any direction. */
   function lowering(c: Ctl, dt: number, has: boolean): void {
     const w = c.rec.worker;
     const k = c.rec.kin;
     let down = false;
-    c.lineUp = false;
-    // the implement keeps working through the keyhole's straight run
-    const turning = c.rec.uturn > 0 && c.uturnT >= c.uturnRunT;
-    if (has && w.op && !turning && k.speed > ASSIST.lowerSpeed && !(c.rec.id === 'tractor' && swapT >= 0)) {
+    if (has && w.op && k.speed > ASSIST.lowerSpeed && !(c.rec.id === 'tractor' && swapT >= 0)) {
       const room = w.op === 'harvest' ? w.room : 1e9;
       const lock = w.op === 'harvest' ? w.lock : null;
       let f = ctx.fields.probe(w.op, w.ax, w.az, w.bx, w.bz, room, lock);
@@ -757,15 +431,6 @@ export function garageSystem(): System<GarageSlice> {
         const lz = Math.cos(k.heading) * ASSIST.lookAhead;
         f = ctx.fields.probe(w.op, w.ax + lx, w.az + lz, w.bx + lx, w.bz + lz, room, lock);
       }
-      // crossing the rows at an angle would paint blobs: lower only once lined up
-      if (f && !c.magnet) {
-        const axis = rowAxisHeading(f, k.heading);
-        if (Math.abs(wrapAngle(k.heading - axis)) > (c.wasDown ? ASSIST.stayAngle : ASSIST.lowerAngle)) {
-          c.lineUp = true;
-          c.lineUpH = axis;
-          f = null;
-        }
-      }
       down = f !== null;
       if (f && w.op === 'sow') w.crop = f.selCrop;
     }
@@ -775,11 +440,25 @@ export function garageSystem(): System<GarageSlice> {
       if (down) ctx.fx.juice.shake(0.05);
     }
     w.down = down;
-    c.downAgo = down ? 0 : c.downAgo + dt;
-    if (down) c.stripWork += k.speed * dt;
-    else if (c.downAgo > 3) c.stripWork = 0;
-    c.uturnCool += dt;
+    // hard turns on the field are free (their overlap does not count against the grade)
+    w.gradeW = clamp(1 - (Math.abs(k.yawRate) - ASSIST.gradeTurnFrom) / ASSIST.gradeTurnSpan, 0, 1);
     c.lift += ((down ? 0 : 1) - c.lift) * damp(10, dt);
+  }
+
+  /** Dust kicked up by a sharp turn (sells the grip of a fast pivot). */
+  function turnDust(c: Ctl, dt: number): void {
+    const k = c.rec.kin;
+    c.dustT -= dt;
+    if (c.dustT > 0 || Math.abs(k.yawRate) < 3 || k.speed < 1.5) return;
+    c.dustT = 0.06;
+    const sn = Math.sin(k.heading);
+    const cs = Math.cos(k.heading);
+    const side = k.yawRate > 0 ? -1 : 1;
+    const half = c.rec.id === 'combine' ? 1.4 : 1.0;
+    const back = c.rec.id === 'combine' ? -3.2 : -0.2;
+    const x = k.x + sn * back + cs * half * side;
+    const z = k.z + cs * back - sn * half * side;
+    ctx.fx.particles.emit('dust', x, 0.25, z, 1, cs * side * 2, -sn * side * 2);
   }
 
   function tracks(c: Ctl): void {
@@ -964,7 +643,7 @@ export function garageSystem(): System<GarageSlice> {
       cv = new CombineView(ctx.scene, wheels);
       const mk = (id: VehicleId, name: string, icon: string, camDist: number, harvests: boolean, root: THREE.Object3D): VehicleRec => {
         const s = st.vehicles[id];
-        return { id, name, icon, kin: newKin(s.x, s.z, s.heading), camDist, tool: s.tool, worker: newWorker(id), fieldId: null, uturn: 0, plan: newPlan(), harvests, ops: [], root };
+        return { id, name, icon, kin: newKin(s.x, s.z, s.heading), camDist, tool: s.tool, worker: newWorker(id), fieldId: null, harvests, ops: [], root };
       };
       const tr = mk('tractor', 'Tractor', 'svg:tractor', TRACTOR.camDist, false, tv.rig.root);
       tr.ops = ['cultivate', 'sow'];
@@ -980,7 +659,6 @@ export function garageSystem(): System<GarageSlice> {
       const tk = tr.kin;
       alignTrailer(trailer, tk.x - Math.sin(tk.heading) * TRACTOR.hitchBack, tk.z - Math.cos(tk.heading) * TRACTOR.hitchBack, tk.heading, drawbarOf(tr.tool) || TRACTOR.seederLen);
       buildRacks();
-      buildChevron();
       ctx.garage.setActive = (id) => {
         if (id === ctx.garage.activeId || !ctx.garage.get(id)) return;
         ctx.garage.activeId = id;
@@ -1031,10 +709,11 @@ export function garageSystem(): System<GarageSlice> {
         const tank = ctx.storage.tankOf(c.rec.id);
         c.rec.worker.room = tank ? tank.cap - tank.units : 1e9;
         c.rec.worker.lock = tank && tank.units > 0.01 ? tank.crop : null;
-        if (c.rec.uturn > 0) stepUturn(c, dt);
-        else if (active) steer(c, dt);
+        const px = k.x;
+        const pz = k.z;
+        if (active) steer(c, dt);
         else stepKin(k, c.params, k.heading, 0, dt);
-        collide(c);
+        collide(c, dt, px, pz);
         if (active) for (const o of ctls) if (o !== c) bumpParked(c, o, dt);
         if (c.rec.id === 'tractor') {
           const bar = drawbarOf(c.rec.tool ?? swapTo);
@@ -1042,6 +721,7 @@ export function garageSystem(): System<GarageSlice> {
         }
         const has = workLine(c);
         lowering(c, dt, has);
+        turnDust(c, dt);
         tracks(c);
         const f = fieldUnder(k.x, k.z);
         const fid = f ? f.id : null;
@@ -1065,7 +745,6 @@ export function garageSystem(): System<GarageSlice> {
       cv.rig.root.updateMatrixWorld();
       wheels.update();
       for (const c of ctls) exhaust(c, dt);
-      updateChevron(dt);
       // combine chaff while cutting; HARVEST GOD gold wheel trails
       if (cb.rec.worker.down && Math.random() < 0.5) {
         const p = cv.chaffWorld(tmp);

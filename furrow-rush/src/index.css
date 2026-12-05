@@ -1399,30 +1399,6 @@ button {
   font-size: 24px;
   bottom: 78px;
 }
-/* one-time U-turn hint: drag up, then flick back down */
-.ghost-flick .ghost-hand {
-  animation: ghost-flick 1.6s ease-in-out infinite;
-}
-.ghost-flick .ghost-text {
-  bottom: 84px;
-  font-size: 22px;
-}
-@keyframes ghost-flick {
-  0%,
-  10% {
-    transform: translate(0, 20px);
-  }
-  55% {
-    transform: translate(0, -46px);
-  }
-  70% {
-    transform: translate(0, -46px) scale(1.1);
-  }
-  85%,
-  100% {
-    transform: translate(0, 34px);
-  }
-}
 @keyframes ghost-ring {
   50% {
     transform: scale(1.12);

@@ -1,6 +1,6 @@
-// Pay pads (order 400, back-stack pattern): park on a pad (slower than
-// PAD.parkSpeed for PAD.settleSecs) and money drains into it over ~1.2 s, coins fly
-// from the counter, the pad punches on completion. Driving across never buys.
+// Pay pads (order 400, back-stack pattern): stand on or roll slowly over a pad
+// (below PAD.parkSpeed) and money drains into it over ~1.2 s, coins fly from the
+// counter, the pad punches on completion. Flying past at full speed never buys.
 import * as THREE from 'three';
 import { PAD } from '../config/economy';
 import { ASSIST } from '../config/vehicles';
@@ -106,14 +106,14 @@ export function padsSystem(): System {
     const price = active.price();
     if (price === null || active.locked()) return;
     if (ctx.economy.money + paid < price) {
-      if (!denied && vp.speed < PAD.parkSpeed * 2) {
+      if (!denied && vp.speed < PAD.parkSpeed * 1.5) {
         denied = true;
         ctx.sfx.deny();
         ctx.fx.overlay.text(active.x, 2, active.z, `Need $${fmt(price - ctx.economy.money - paid)}`, 'bad');
       }
       return;
     }
-    // parked, not passing: a short settle below crawl speed before any money moves
+    // on the pad and not flying past: money moves (a blink of settle filters one-frame grazes)
     settle = vp.speed < PAD.parkSpeed ? settle + dt : 0;
     if (settle < PAD.settleSecs) return;
     const step = Math.min(price - paid, (price / PAD.drainSecs) * dt);

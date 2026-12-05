@@ -25,6 +25,11 @@ class Spring {
   }
 }
 
+/** Body roll for a turn: leans out of it with the lateral acceleration (speed x yaw rate). */
+export function lean(k: KinState): number {
+  return clamp(-k.yawRate * Math.max(1.5, k.speed) * 0.004, -0.09, 0.09);
+}
+
 export interface ViewInput {
   kin: KinState;
   lift: number;
@@ -57,8 +62,11 @@ export class TractorView {
   private unfold = 1;
   private unfoldFrom = 1;
   private spinR = 0;
+  private spinRr = 0;
   private spinF = 0;
+  private spinFr = 0;
   private spinS = 0;
+  private steer = 0;
 
   constructor(scene: THREE.Scene, wheels: Wheels) {
     this.rig = buildTractor();
@@ -119,17 +127,26 @@ export class TractorView {
     root.rotation.y = k.heading;
     const n = s.onField ? (hash3(Math.floor(k.x * 2), Math.floor(k.z * 2), 7) - 0.5) * 0.03 : 0;
     const p = this.pitch.step(clamp(-k.accel * 0.012, -0.08, 0.08), TRACTOR.spring.k, TRACTOR.spring.c, dt);
-    const rl = this.roll.step(n + clamp(-k.yawRate * k.speed * 0.006, -0.05, 0.05), TRACTOR.spring.k, TRACTOR.spring.c, dt);
+    // leans out of the turn (centrifugal), more the faster it carves
+    const rl = this.roll.step(n + lean(k), TRACTOR.spring.k, TRACTOR.spring.c, dt);
     const idle = s.active ? 0 : Math.sin(s.time * 31) * 0.004;
     const b = this.bounce.step(n * 0.6 + idle, TRACTOR.spring.k * 1.5, TRACTOR.spring.c, dt);
     this.rig.body.rotation.set(p, 0, rl);
     this.rig.body.position.y = b + Math.sin(s.time * 25) * 0.006 * (0.3 + k.speed / 9);
     const dist = k.speed * dt;
-    this.spinR += dist / TRACTOR.rearWheelR;
-    this.spinF += dist / TRACTOR.frontWheelR;
-    this.wheels[0].spin = this.wheels[1].spin = this.spinR;
-    this.wheels[2].spin = this.wheels[3].spin = this.spinF;
-    this.wheels[2].steer = this.wheels[3].steer = clamp(k.yawRate * 0.35, -0.5, 0.5);
+    // each side rolls its own distance: a pivot on the spot turns the wheels against each other
+    const turn = k.yawRate * dt * (TRACTOR.track / 2);
+    this.spinR += (dist + turn) / TRACTOR.rearWheelR;
+    this.spinRr += (dist - turn) / TRACTOR.rearWheelR;
+    this.spinF += (dist + turn) / TRACTOR.frontWheelR;
+    this.spinFr += (dist - turn) / TRACTOR.frontWheelR;
+    this.wheels[0].spin = this.spinR;
+    this.wheels[1].spin = this.spinRr;
+    this.wheels[2].spin = this.spinF;
+    this.wheels[3].spin = this.spinFr;
+    // front wheels point into the turn (eased, so a snap of the stick reads as a steer)
+    this.steer += (clamp(k.yawRate * 0.12, -0.55, 0.55) - this.steer) * (1 - Math.exp(-18 * dt));
+    this.wheels[2].steer = this.wheels[3].steer = this.steer;
     // unfold the wings after an upgrade
     if (this.unfold < 1) this.unfold = Math.min(1, this.unfold + dt / 0.6);
     const sx = this.unfoldFrom + (1 - this.unfoldFrom) * easeOutBack(Math.max(0, this.unfold));
@@ -163,7 +180,10 @@ export class CombineView {
   private unfold = 1;
   private unfoldFrom = 1;
   private spinF = 0;
+  private spinFr = 0;
   private spinR = 0;
+  private spinRr = 0;
+  private steer = 0;
   private reelA = 0;
   readonly heapMat: THREE.MeshLambertMaterial;
 
@@ -212,15 +232,22 @@ export class CombineView {
     root.rotation.y = k.heading;
     const p = this.pitch.step(clamp(-k.accel * 0.008, -0.05, 0.05), 40, 7, dt);
     const n = s.onField ? (hash3(Math.floor(k.x * 1.5), Math.floor(k.z * 1.5), 9) - 0.5) * 0.016 : 0;
-    const rl = this.roll.step(n + clamp(-k.yawRate * k.speed * 0.008, -0.05, 0.05), 40, 7, dt);
+    const rl = this.roll.step(n + lean(k) * 0.8, 40, 7, dt);
     this.rig.body.rotation.set(p, 0, rl);
     this.rig.body.position.y = Math.sin(s.time * 19) * 0.008 * (0.3 + k.speed / 6) + (s.active ? 0 : Math.sin(s.time * 27) * 0.004);
     const dist = k.speed * dt;
-    this.spinF += dist / COMBINE.frontWheelR;
-    this.spinR += dist / COMBINE.rearWheelR;
-    this.wheels[0].spin = this.wheels[1].spin = this.spinF;
-    this.wheels[2].spin = this.wheels[3].spin = this.spinR;
-    this.wheels[2].steer = this.wheels[3].steer = clamp(-k.yawRate * 0.5, -0.6, 0.6);
+    const turn = k.yawRate * dt * (COMBINE.track / 2);
+    this.spinF += (dist + turn) / COMBINE.frontWheelR;
+    this.spinFr += (dist - turn) / COMBINE.frontWheelR;
+    this.spinR += (dist + turn) / COMBINE.rearWheelR;
+    this.spinRr += (dist - turn) / COMBINE.rearWheelR;
+    this.wheels[0].spin = this.spinF;
+    this.wheels[1].spin = this.spinFr;
+    this.wheels[2].spin = this.spinR;
+    this.wheels[3].spin = this.spinRr;
+    // rear-wheel steering (look only: the combine turns about its centre)
+    this.steer += (clamp(-k.yawRate * 0.12, -0.6, 0.6) - this.steer) * (1 - Math.exp(-18 * dt));
+    this.wheels[2].steer = this.wheels[3].steer = this.steer;
     if (this.unfold < 1) this.unfold = Math.min(1, this.unfold + dt / 0.6);
     this.rig.header.scale.x = this.unfoldFrom + (1 - this.unfoldFrom) * easeOutBack(Math.max(0, this.unfold));
     this.rig.header.position.y = s.lift * 0.55;

@@ -466,7 +466,7 @@ export function chaserSystem(): System<ChaserSlice> {
     spinT += dist / 0.55;
     tWheels[0].spin = tWheels[1].spin = spinR;
     tWheels[2].spin = tWheels[3].spin = spinF;
-    tWheels[2].steer = tWheels[3].steer = clamp(k.yawRate * 0.35, -0.5, 0.5);
+    tWheels[2].steer = tWheels[3].steer = clamp(k.yawRate * 0.12, -0.5, 0.5);
     for (const w of rWheels) w.spin = spinT;
     tractor.updateMatrixWorld();
     trailer.updateMatrixWorld();

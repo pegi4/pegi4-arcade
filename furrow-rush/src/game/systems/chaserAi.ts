@@ -6,7 +6,7 @@ import { BUNK, CHASER } from '../config/crew.ts';
 import { TRACTOR } from '../config/vehicles.ts';
 import { clamp, wrapAngle } from '../util.ts';
 import { alignTrailer, tractrix, type TrailerState } from '../vehicles/hitch.ts';
-import { newKin, stepKin, type KinParams, type KinState } from '../vehicles/kinematics.ts';
+import { kinParams, newKin, stepKin, type KinParams, type KinState } from '../vehicles/kinematics.ts';
 import { EDGES, FIELDS, NODES, PIT, PIT_LANE, PLOTS, type FieldLayout } from '../world/layout.ts';
 
 export type ChaserState = 'park' | 'go' | 'follow' | 'sell' | 'dump' | 'home';
@@ -183,7 +183,7 @@ export function dockSpot(comb: KinState, side: number, lat: number, out: DockSpo
   out.heading = comb.heading;
 }
 
-const params: KinParams = { topSpeed: 9, turnRadius: TRACTOR.move.turnRadius, maxYaw: TRACTOR.move.maxYaw };
+const params: KinParams = kinParams(TRACTOR.move, 9);
 
 /** Drag the trailer behind the tractor's hitch. */
 export function syncTrailer(c: Chaser): void {

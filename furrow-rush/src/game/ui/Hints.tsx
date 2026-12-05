@@ -7,24 +7,15 @@ const FINE = typeof window !== 'undefined' && typeof window.matchMedia === 'func
 /** How far (px) the ghost hand drags. */
 const DRAG = 46;
 
-/** Ghost thumb: "drag anywhere" toward the goal for the first moments, then a one-time U-turn flick. */
+/** Ghost thumb: "drag anywhere" toward the goal for the first moments. That is the whole tutorial. */
 export function Hints({ s }: PanelProps) {
-  if (s.hint === 'uturn') {
-    return (
-      <div className="ghost-thumb ghost-flick">
-        <div className="ghost-ring" />
-        <div className="ghost-hand">👆</div>
-        <div className="ghost-text">At the edge, swipe back ↩</div>
-      </div>
-    );
-  }
   if (!s.thumb) return null;
   const style = { '--gx': `${(s.thumbDx * DRAG).toFixed(0)}px`, '--gy': `${(s.thumbDy * DRAG).toFixed(0)}px` } as CSSProperties;
   return (
     <div className={`ghost-thumb ${FINE ? 'ghost-fine' : ''}`} style={style}>
       <div className="ghost-ring" />
       <div className="ghost-hand">👆</div>
-      <div className="ghost-text">{FINE ? 'Drag or WASD / ←↑→↓' : 'Drag anywhere to drive'}</div>
+      <div className="ghost-text">{FINE ? 'Drag or WASD' : 'Drag anywhere to drive'}</div>
     </div>
   );
 }

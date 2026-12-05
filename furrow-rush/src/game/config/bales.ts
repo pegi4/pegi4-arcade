@@ -60,7 +60,9 @@ export const BALE_TRAILER = {
 /** Stack wobble: a damped spring driven by the rig's lateral acceleration. Tall stacks tip in hard turns. */
 export const SWAY = {
   /** Lateral acceleration (m/s²) that tips a full 64-bale stack statically; shorter stacks need more. */
-  tipAccel: 5.2,
+  tipAccel: 6,
+  /** The stack feels at most this lateral acceleration (a fast pivot is a jolt, not a launch). */
+  maxLat: 14,
   /** a_tip(n) = tipAccel / (n / 64) ^ tipExp. */
   tipExp: 0.7,
   /** Stacks below this never tip. */

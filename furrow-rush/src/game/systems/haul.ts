@@ -9,14 +9,14 @@ import { CROPS } from '../config/crops';
 import { UNLOAD } from '../config/economy';
 import { HAUL_PAL, HAUL_SITES, HAUL_UNLOCK, TIPPER, TRAILER, TRUCK, tipperCost, trailerCap } from '../config/haul';
 import { ASSIST, COLLIDE, COMBINE, TRACTOR, engineMult } from '../config/vehicles';
-import { newPlan, newWorker, type GameCtx, type Sink, type VehicleRec } from '../ctx';
+import { newWorker, type GameCtx, type Sink, type VehicleRec } from '../ctx';
 import { Beacon, Spring, zoneRingGeo } from '../fx/haulFx';
 import type { System } from '../registry';
 import type { CropId } from '../state';
 import type { DockChip } from '../ui/hudStore';
 import { haulHud } from '../ui/haulStore';
 import { clamp, damp, easeOutBack, fmt, hash3 } from '../util';
-import { closestOnSpan, newKin, stepKin, type KinParams, type KinState } from '../vehicles/kinematics';
+import { kinParams, newKin, stepKin, type KinParams, type KinState } from '../vehicles/kinematics';
 import { buildTrailer, type TrailerRig } from '../vehicles/meshes/trailer';
 import { buildTruck, loadScaleMax, trailerExtGeo, type TruckRig } from '../vehicles/meshes/truck';
 import { merge } from '../vehicles/meshes/parts';
@@ -37,7 +37,7 @@ export function haulSystem(): System<HaulSlice> {
   let audio: HaulAudio;
   let rec: VehicleRec | null = null;
   let kin: KinState;
-  const params: KinParams = { topSpeed: TRUCK.move.roadSpeed, turnRadius: TRUCK.move.turnRadius, maxYaw: TRUCK.move.maxYaw };
+  const params: KinParams = kinParams(TRUCK.move, TRUCK.move.roadSpeed);
   const trailer = newDrift();
   let cap = trailerCap(0);
   let rig: TruckRig;
@@ -97,7 +97,7 @@ export function haulSystem(): System<HaulSlice> {
   const fwdZ = () => Math.cos(kin.heading);
 
   function makeRec(): VehicleRec {
-    return { id: ID, name: 'Truck', icon: 'svg:truck', kin, camDist: TRUCK.camDist, tool: null, worker: newWorker(ID), fieldId: null, uturn: 0, plan: newPlan(), harvests: false, ops: [], root: rig.root };
+    return { id: ID, name: 'Truck', icon: 'svg:truck', kin, camDist: TRUCK.camDist, tool: null, worker: newWorker(ID), fieldId: null, harvests: false, ops: [], root: rig.root };
   }
 
   function build(): void {
@@ -251,46 +251,43 @@ export function haulSystem(): System<HaulSlice> {
     return TRUCK.grassSpeed;
   }
 
-  function padPull(dt: number): void {
-    if (kin.speed > ASSIST.pullSpeed || ctx.input.throttle > 0.1) return;
-    for (const p of ctx.pads.list) {
-      if (!p.visible() || p.price() === null) continue;
-      closestOnSpan(kin, TRUCK.padSpan, p.x, p.z, near);
-      const dx = p.x - near.x;
-      const dz = p.z - near.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > ASSIST.pullReach * ASSIST.pullReach || d2 < 0.01) continue;
-      const a = Math.min(1, ASSIST.pullRate * dt);
-      kin.x += dx * a;
-      kin.z += dz * a;
-      return;
-    }
-  }
-
-  function collideWorld(): void {
+  /** Push out and keep the speed: the truck slides along walls (Back Stack's moveAgent). */
+  function collideWorld(dt: number, px: number, pz: number, active: boolean): void {
     const sn = fwdX();
     const cs = fwdZ();
+    const was = touching;
+    touching = false;
     for (const o of TRUCK.colliders) {
       const cx = kin.x + sn * o;
       const cz = kin.z + cs * o;
-      if (!ctx.world.colliders.resolve(cx, cz, TRUCK.colliderR, hit)) continue;
+      if (!ctx.world.colliders.resolve(cx, cz, TRUCK.colliderR, hit, slipT > 0)) continue;
+      touching = true;
       kin.x += hit.x - cx;
       kin.z += hit.z - cz;
-      const vn = kin.speed * (sn * hit.nx + cs * hit.nz);
-      if (vn < 0) {
-        const vx = sn * kin.speed - hit.nx * vn * (1 + COLLIDE.bounce);
-        const vz = cs * kin.speed - hit.nz * vn * (1 + COLLIDE.bounce);
-        kin.speed = Math.max(0, vx * sn + vz * cs);
-        bump(-vn, cx - hit.nx * TRUCK.colliderR, cz - hit.nz * TRUCK.colliderR);
+      const vn = -kin.speed * (sn * hit.nx + cs * hit.nz);
+      if (!was && vn > COLLIDE.hardHit && thonkT <= 0) {
+        kin.speed *= COLLIDE.hitKeep;
+        bump(vn, cx - hit.nx * TRUCK.colliderR, cz - hit.nz * TRUCK.colliderR);
       }
+    }
+    // wedged between thin props with the stick held: squeeze past them
+    const wedged = active && touching && ctx.input.throttle > 0.3 && Math.hypot(kin.x - px, kin.z - pz) < kin.speed * dt * 0.15;
+    wedgeT = wedged ? wedgeT + dt : 0;
+    slipT = Math.max(0, slipT - dt);
+    if (wedgeT > COLLIDE.wedgeSecs) {
+      wedgeT = 0;
+      slipT = COLLIDE.slipSecs;
     }
     const lim = MAP.half - 2;
     kin.x = clamp(kin.x, -lim, lim);
     kin.z = clamp(kin.z, -lim, lim);
   }
 
+  let touching = false;
+  let wedgeT = 0;
+  let slipT = 0;
   function bump(speed: number, x: number, z: number): void {
-    if (speed < 2 || thonkT > 0) return;
+    if (speed < COLLIDE.hardHit || thonkT > 0) return;
     thonkT = 0.4;
     ctx.sfx.thonk();
     ctx.fx.juice.shake(COLLIDE.trauma);
@@ -328,18 +325,12 @@ export function haulSystem(): System<HaulSlice> {
             kin.x -= nx * push;
             kin.z -= nz * push;
             const vn = (sn * nx + cs * nz) * kin.speed;
-            if (vn > 0) {
-              kin.speed = Math.min(kin.speed, COLLIDE.shoveSpeed);
-              bump(vn, ax + nx * TRUCK.colliderR, az + nz * TRUCK.colliderR);
-            }
+            if (vn > 0) bump(vn, ax + nx * TRUCK.colliderR, az + nz * TRUCK.colliderR);
           } else {
             k.x += nx * push;
             k.z += nz * push;
             const vn = -(vs * nx + vc * nz) * k.speed;
-            if (vn > 0) {
-              k.speed = Math.min(k.speed, COLLIDE.shoveSpeed);
-              bump(vn, ax + nx * TRUCK.colliderR, az + nz * TRUCK.colliderR);
-            }
+            if (vn > 0) bump(vn, ax + nx * TRUCK.colliderR, az + nz * TRUCK.colliderR);
           }
         }
       }
@@ -465,7 +456,7 @@ export function haulSystem(): System<HaulSlice> {
     rig.root.rotation.y = kin.heading;
     const p = pitch.step(clamp(-kin.accel * 0.01, -0.06, 0.06), 45, 7, dt);
     const n = ctx.world.onRoad(kin.x, kin.z) ? 0 : (hash3(Math.floor(kin.x * 1.5), Math.floor(kin.z * 1.5), 13) - 0.5) * 0.02 * Math.min(1, kin.speed / 5);
-    const rl = roll.step(n + clamp(-kin.yawRate * kin.speed * 0.007, -0.06, 0.06), 45, 7, dt);
+    const rl = roll.step(n + clamp(-kin.yawRate * Math.max(1.5, kin.speed) * 0.0035, -0.08, 0.08), 45, 7, dt);
     rig.body.rotation.set(p, 0, rl);
     // diesel shiver at idle, a little bounce at speed
     rig.body.position.y = Math.sin(time * (active ? 33 : 26)) * (st.owned ? 0.006 : 0) + Math.sin(time * 17) * 0.006 * (kin.speed / 14);
@@ -474,7 +465,7 @@ export function haulSystem(): System<HaulSlice> {
     spinR += dist / TRUCK.rearWheelR;
     for (const w of wFront) {
       w.spin = spinF;
-      w.steer = clamp(kin.yawRate * 0.35, -0.5, 0.5);
+      w.steer = clamp(kin.yawRate * 0.12, -0.5, 0.5);
     }
     for (const w of wRear) w.spin = spinR;
     const tv = Math.hypot(trailer.vx, trailer.vz);
@@ -650,10 +641,11 @@ export function haulSystem(): System<HaulSlice> {
       }
       if (st.owned) {
         params.topSpeed = terrainSpeed() * engineMult(ctx.shop.level('engine'));
+        const px = kin.x;
+        const pz = kin.z;
         if (active) stepKin(kin, params, ctx.input.heading, ctx.input.throttle, dt);
         else stepKin(kin, params, kin.heading, 0, dt);
-        if (active) padPull(dt);
-        collideWorld();
+        collideWorld(dt, px, pz, active);
         const hx = hitchX();
         const hz = hitchZ();
         if (!(Math.abs(hx - lastHx) + Math.abs(hz - lastHz) < 4)) alignDrift(trailer, hx, hz, kin.heading, TRAILER.drawbar);

@@ -1,5 +1,5 @@
-// Coral toy combine. Origin = front axle (the steering pivot), facing +Z; the
-// body and rear wheels hang back so the tail swings out on turns.
+// Coral toy combine. Origin = front axle, facing +Z; the body and rear wheels hang
+// back (it turns about its body centre, COMBINE.move.pivot).
 import * as THREE from 'three';
 import { PAL } from '../../config/palette';
 import { COMBINE } from '../../config/vehicles';
