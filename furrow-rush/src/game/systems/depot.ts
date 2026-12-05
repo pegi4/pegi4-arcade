@@ -131,6 +131,7 @@ export function depotSystem(): System<DepotSlice> {
   /** A full train: the freight bonus, then it leaves. */
   function trainFull(bonus: number): void {
     ctx.economy.earn(bonus, 'bonus');
+    ctx.bus.emit('feat', { kind: 'train', n: 1 });
     // a train already on the move just pays; the one at the platform rolls out
     if (phase === 'here') {
       departFill = 1;

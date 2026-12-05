@@ -469,6 +469,7 @@ export function metaSystem(): System<MetaSlice> {
         }
       });
       ctx.bus.on('fieldDone', (e) => {
+        if (e.op === 'spray') addStat(st, 'sprayed', 1);
         addStat(st, 'fieldsWorked', 1);
         progress('fields', 1);
         const S = e.grade === 'S';
@@ -496,6 +497,8 @@ export function metaSystem(): System<MetaSlice> {
       // upgrades rebuild the header and tank walls in factory colours: paint them now
       ctx.bus.on('upgraded', () => syncPaint());
       ctx.bus.on('sold', (e) => {
+        // farmhand sales pay the farm, not the player's dailies and trophies
+        if (e.src === 'crew') return;
         loadMoney += e.money;
         progress('earn', e.money);
         if (!e.done) return;
@@ -505,6 +508,28 @@ export function metaSystem(): System<MetaSlice> {
         progress('sell', 1);
       });
       ctx.bus.on('tankFull', () => addStat(st, 'tankFulls', 1));
+      // crews harvest without cellsChanged: they still count toward the grain trophies
+      ctx.bus.on('harvested', (e) => addStat(st, 'harvest', e.units));
+      // M2 modules
+      ctx.bus.on('baleMade', (e) => {
+        maxStat(st, 'bales', e.total);
+        progress('bales', 1);
+      });
+      ctx.bus.on('balesSold', (e) => addStat(st, 'balesSold', e.bales));
+      ctx.bus.on('orderDone', (e) => {
+        addStat(st, 'orders', 1);
+        maxStat(st, 'orderStreak', e.streak);
+        progress('order', 1);
+      });
+      ctx.bus.on('bought', (e) => {
+        if (e.kind === 'hand') addStat(st, 'hands', 1);
+        else if (e.kind === 'truck') addStat(st, 'truck', 1);
+      });
+      ctx.bus.on('feat', (e) => {
+        if (e.kind === 'stormSaved') addStat(st, 'stormsSaved', e.n);
+        else if (e.kind === 'crows') addStat(st, 'crows', e.n);
+        else if (e.kind === 'train') addStat(st, 'trains', e.n);
+      });
       ctx.bus.on('perfectRow', () => {
         addStat(st, 'perfectRows', 1);
         progress('perfect', 1);

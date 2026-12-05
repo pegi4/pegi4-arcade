@@ -54,7 +54,7 @@ function junk(rnd: () => number, depth = 0): unknown {
 
 export async function suite(t: Suite): Promise<void> {
   await t.test('achievements: ~30 with unique ids, known stats and reachable paint', () => {
-    assert(ACHIEVEMENTS.length >= 28 && ACHIEVEMENTS.length <= 40, `${ACHIEVEMENTS.length} achievements`);
+    assert(ACHIEVEMENTS.length >= 28 && ACHIEVEMENTS.length <= 52, `${ACHIEVEMENTS.length} achievements`);
     const ids = new Set(ACHIEVEMENTS.map((a) => a.id));
     assert(ids.size === ACHIEVEMENTS.length, 'duplicate achievement id');
     for (const a of ACHIEVEMENTS) {
@@ -431,6 +431,8 @@ async function integration(): Promise<void> {
           case 'sGrade': done(ctx, 'sow', 'S'); break;
           case 'combo': ctx.bus.emit('comboStep', { step: stepN, mult: 1, label: '', count: 0 }); ctx.bus.emit('comboBreak', { count: 0 }); break;
           case 'perfect': ctx.bus.emit('perfectRow', { field: 'F1', op: 'harvest' }); break;
+          case 'bales': ctx.bus.emit('baleMade', { field: 'F1', x: 0, z: 0, total: i + 1 }); break;
+          case 'order': ctx.bus.emit('orderDone', { kind: 'quick', crop: 'wheat', units: 100, pay: 100, streak: i + 1 }); break;
         }
       }
     };

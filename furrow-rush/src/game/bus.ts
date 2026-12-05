@@ -45,6 +45,8 @@ export interface Sold {
   z: number;
   /** The tank emptied: this was the end of the load. */
   done: boolean;
+  /** Who sold it when not the player ('crew' for farmhand sales: no daily/trophy credit). */
+  src?: string;
 }
 export interface LevelUp {
   level: number;
@@ -126,6 +128,15 @@ export interface BalesSold {
   done: boolean;
 }
 
+/**
+ * M2 module milestones for trophies and dailies (one generic event so modules stay
+ * decoupled): 'stormSaved', 'crows' (scared off), 'train' (a full freight train left).
+ */
+export interface Feat {
+  kind: string;
+  n: number;
+}
+
 export interface Events {
   cellsChanged: CellsChanged;
   fieldDone: FieldDone;
@@ -148,6 +159,7 @@ export interface Events {
   baleMade: BaleMade;
   balesSold: BalesSold;
   orderDone: OrderDone;
+  feat: Feat;
   perfectRow: PerfectRow;
   mastery: Mastery;
 }

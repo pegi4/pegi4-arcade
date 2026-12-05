@@ -71,14 +71,18 @@ export function tankSystem(): System<TankSlice> {
       // anywhere along the body (header tip to tail) counts as "at" the sink
       const fx = Math.sin(k.heading);
       const fz = Math.cos(k.heading);
+      // the nearest sink in reach wins (pit, silo, contract truck, haul trailer, chaser...)
       let sink = null;
-      for (const s of ctx.storage.sinks) {
-        if (!s.active() || (s.room && s.room(tank.crop) <= 0.01)) continue;
-        const along = Math.max(COMBINE.rearAxle - 1, Math.min(COMBINE.headerFwd, (s.x - k.x) * fx + (s.z - k.z) * fz));
-        const d = Math.hypot(k.x + fx * along - s.x, k.z + fz * along - s.z);
-        if (d <= s.radius + UNLOAD.radius && k.speed < UNLOAD.crawl + 0.3) {
-          sink = s;
-          break;
+      let best = Infinity;
+      if (k.speed < UNLOAD.crawl + 0.3) {
+        for (const s of ctx.storage.sinks) {
+          if (!s.active() || (s.room && s.room(tank.crop) <= 0.01)) continue;
+          const along = Math.max(COMBINE.rearAxle - 1, Math.min(COMBINE.headerFwd, (s.x - k.x) * fx + (s.z - k.z) * fz));
+          const d = Math.hypot(k.x + fx * along - s.x, k.z + fz * along - s.z);
+          if (d <= s.radius + UNLOAD.radius && d - s.radius < best) {
+            best = d - s.radius;
+            sink = s;
+          }
         }
       }
       const want = sink && tank.units > 0.01;

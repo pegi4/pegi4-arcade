@@ -228,6 +228,7 @@ export function skySystem(): System<SkySlice> {
       const bonus = Math.max(STORM.savedMin, Math.round(st.riskValue * STORM.savedShare));
       st.saved++;
       ctx.economy.earn(bonus, 'storm');
+      ctx.bus.emit('feat', { kind: 'stormSaved', n: 1 });
       skyHud.alert('🛡️', 'CROP SAVED!', `Not one stalk flattened: +$${bonus}`, 'saved', true);
       ctx.hud.stamp('CROP SAVED', 'perfect');
       ctx.sfx.fanfare();

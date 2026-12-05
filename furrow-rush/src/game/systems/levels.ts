@@ -41,8 +41,10 @@ export function levelsSystem(): System<LevelSlice> {
       if (want > u.level) {
         u.level++;
         st.level = u.level;
-        const lines = u.at(u.level).slice(0, 2);
-        ctx.hud.banner(`LEVEL ${u.level}!`, lines.join(' • ') || 'Farm level up', 'level');
+        const lines = u.at(u.level);
+        // M2 levels can unlock 4-5 things: the banner names two, the modules toast the rest
+        const more = lines.length > 2 ? ` • +${lines.length - 2} more` : '';
+        ctx.hud.banner(`LEVEL ${u.level}!`, lines.slice(0, 2).join(' • ') + more || 'Farm level up', 'level');
         ctx.sfx.fanfare();
         ctx.fx.juice.haptic([40, 30, 80]);
         ctx.fx.juice.shake(0.25);

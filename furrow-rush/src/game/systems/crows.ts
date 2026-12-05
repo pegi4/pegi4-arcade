@@ -43,6 +43,7 @@ interface Flock {
 export function crowsSystem(): System<CrowsSlice> {
   let ctx: GameCtx;
   let st: CrowsSlice;
+  const featEvt = { kind: 'crows', n: 1 };
   let fx: CrowFx;
   let snd: SkySfx;
   const state = new Uint8Array(MAX_CROWS);
@@ -160,6 +161,8 @@ export function crowsSystem(): System<CrowsSlice> {
     flock.scared++;
     st.scared++;
     ctx.economy.earn(CROWS.cash, 'crows');
+    featEvt.n = 1;
+    ctx.bus.emit('feat', featEvt);
     const o = ctx.fx.overlay;
     o.text(x[i], 1.6, z[i], `+$${CROWS.cash}`, 'cash');
     const p = ctx.fx.particles;

@@ -8,6 +8,7 @@ import { BUNK, CREW, HANDS, handRate, handSpeeds, hireCost, nightCost, offlineEa
 import { CROPS } from '../config/crops';
 import { FIELD_ECON } from '../config/economy';
 import { COMBINE, TRACTOR } from '../config/vehicles';
+import type { Harvested } from '../bus';
 import type { GameCtx } from '../ctx';
 import type { Field } from '../field/Field';
 import type { OfflineReport, System } from '../registry';
@@ -50,6 +51,7 @@ export function crewSystem(): System<CrewSlice> {
   let st: CrewSlice;
   const hands: Hand[] = [];
   const out = newOut();
+  const harvEvt: Harvested = { field: 'f1' as FieldId, crop: 'wheat', units: 0, value: 0 };
   const pose: HandPose = { visible: false, x: 0, z: 0, heading: 0, down: false };
   const lv: CrewLevels = { toolbar: 0, header: 0, engine: 0, tank: 0 };
   let sp: HandSpeeds;
@@ -232,7 +234,7 @@ export function crewSystem(): System<CrewSlice> {
     hands[i].earned += net;
     st.earned += net;
     const pit = ctx.world.pit;
-    ctx.bus.emit('sold', { money: net, units: out.soldUnits, crop, x: pit.x, z: pit.z, done: true });
+    ctx.bus.emit('sold', { money: net, units: out.soldUnits, crop, x: pit.x, z: pit.z, done: true, src: 'crew' });
     const who = HANDS[i];
     crewStore.draft.pop = { id: crewStore.nextId(), text: `${who.avatar} +$${fmt(net)}` };
     // on screen: the money pops over the field and flies to the counter
@@ -686,7 +688,18 @@ export function crewSystem(): System<CrewSlice> {
         if (stop) continue;
         stepHand(h, f, env, dt, out);
         if (out.seedCost > 0) ctx.economy.spendUpTo(out.seedCost);
-        if (out.units > 0) ctx.economy.s.harvested += out.units;
+        if (out.units > 0) {
+          ctx.economy.s.harvested += out.units;
+          // the Almanac and trophies count crew harvests (no cellsChanged: no combo)
+          const crop = f.crop ?? f.lastCrop;
+          if (crop) {
+            harvEvt.field = f.id;
+            harvEvt.crop = crop;
+            harvEvt.units = out.units;
+            harvEvt.value = out.units * ctx.economy.price(crop);
+            ctx.bus.emit('harvested', harvEvt);
+          }
+        }
         if (out.op === 'sow' && out.cells > 0 && f.crop) pushCrop(histOf(f), f.crop);
         if (out.finished === 'harvest') {
           // the hand closed the cycle: no grade bonus carries over

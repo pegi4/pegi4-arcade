@@ -24,6 +24,17 @@ export type StatKey =
   | 'chests' // daily chests opened
   | 'bestStreak'
   | 'repaints'
+  // M2 modules (bus events: baleMade, balesSold, orderDone, bought, feat, fieldDone)
+  | 'bales'
+  | 'balesSold'
+  | 'orders'
+  | 'orderStreak'
+  | 'hands'
+  | 'truck'
+  | 'trains'
+  | 'stormsSaved'
+  | 'crows'
+  | 'sprayed'
   // gauges
   | 'lifetime'
   | 'level'
@@ -36,7 +47,8 @@ export const GAUGES: readonly StatKey[] = ['lifetime', 'level', 'fieldsOwned', '
 
 export const STAT_KEYS: readonly StatKey[] = [
   'harvest', 'fieldsCut', 'fieldsWorked', 'sGrades', 'crown', 'perfectRows', 'bumpers', 'bestCombo', 'sales', 'bestLoad',
-  'tankFulls', 'cropsSown', 'mastery', 'chests', 'bestStreak', 'repaints', 'lifetime', 'level', 'fieldsOwned', 'upgrades', 'maxed',
+  'tankFulls', 'cropsSown', 'mastery', 'chests', 'bestStreak', 'repaints',
+  'bales', 'balesSold', 'orders', 'orderStreak', 'hands', 'truck', 'trains', 'stormsSaved', 'crows', 'sprayed', 'lifetime', 'level', 'fieldsOwned', 'upgrades', 'maxed',
 ];
 
 // ---- achievements --------------------------------------------------------------
@@ -99,6 +111,18 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'regular', name: 'Regular', desc: 'Open a daily chest', icon: '📅', stars: 1, stat: 'chests', need: 1 },
   { id: 'week', name: 'Week of Work', desc: 'Open daily chests 7 days in a row', icon: '🗓️', stars: 3, stat: 'bestStreak', need: 7 },
   { id: 'fresh_coat', name: 'Fresh Coat', desc: 'Repaint a machine', icon: '🎨', stars: 1, stat: 'repaints', need: 1 },
+  // M2: the rest of the farm
+  { id: 'contractor', name: 'Contractor', desc: 'Ship an order from the Order Board', icon: '📋', stars: 1, stat: 'orders', need: 1 },
+  { id: 'reliable', name: 'Reliable Supplier', desc: 'Ship 5 orders in a row', icon: '🤝', stars: 2, stat: 'orderStreak', need: 5 },
+  { id: 'scarecrow', name: 'Human Scarecrow', desc: 'Scare off 100 crows', icon: '🐦', stars: 1, stat: 'crows', need: 100 },
+  { id: 'weed_free', name: 'Weed Free', desc: 'Spray a whole field clean', icon: '🧪', stars: 1, stat: 'sprayed', need: 1 },
+  { id: 'roll_model', name: 'Roll Model', desc: 'Make a straw bale', icon: '🟨', stars: 1, stat: 'bales', need: 1 },
+  { id: 'hay_tower', name: 'Hay Tower', desc: 'Sell 500 bales at the Bale Barn', icon: '🗼', stars: 2, stat: 'balesSold', need: 500 },
+  { id: 'boss', name: 'The Boss', desc: 'Hire a farmhand', icon: '👷', stars: 1, stat: 'hands', need: 1 },
+  { id: 'full_house', name: 'Full Bunkhouse', desc: 'Hire 8 farmhands', icon: '🏠', stars: 3, stat: 'hands', need: 8 },
+  { id: 'storm_chaser', name: 'Storm Chaser', desc: 'Save a field from a hailstorm', icon: '⛈️', stars: 2, stat: 'stormsSaved', need: 1 },
+  { id: 'fleet', name: 'Fleet Owner', desc: 'Buy the Hauler truck', icon: '🚚', stars: 1, stat: 'truck', need: 1 },
+  { id: 'all_aboard', name: 'All Aboard', desc: 'Fill a freight train at the Rail Depot', icon: '🚂', stars: 2, stat: 'trains', need: 1 },
 ];
 
 export const ACH_BY_ID: Record<string, AchievementDef> = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
@@ -142,7 +166,7 @@ export const DAILY = {
   weekStars: 3,
 };
 
-export type DailyKind = 'harvest' | 'harvestCrop' | 'sell' | 'earn' | 'fields' | 'work' | 'bumper' | 'sGrade' | 'combo' | 'perfect';
+export type DailyKind = 'harvest' | 'harvestCrop' | 'sell' | 'earn' | 'fields' | 'work' | 'bumper' | 'sGrade' | 'combo' | 'perfect' | 'bales' | 'order';
 
 export interface DailyTask {
   k: DailyKind;
@@ -192,16 +216,22 @@ export function dailyTarget(k: DailyKind, level: number): { n: number; step: num
       return level >= 9 ? { n: 1, step: 4 } : level >= 6 ? { n: 2, step: 3 } : { n: 3, step: 2 };
     case 'perfect':
       return { n: Math.min(15, 5 + Math.floor(level / 2)), step: 0 };
+    case 'bales':
+      return { n: Math.min(48, 8 + 2 * level), step: 0 };
+    case 'order':
+      return { n: level >= 10 ? 3 : 2, step: 0 };
   }
 }
 
-const EASY: DailyKind[] = ['harvest', 'harvestCrop', 'sell', 'earn', 'fields', 'work', 'bumper'];
+const EASY: DailyKind[] = ['harvest', 'harvestCrop', 'sell', 'earn', 'fields', 'work', 'bumper', 'bales', 'order'];
+/** Farm level a task kind needs (its module's unlock: baler L5, Order Board L2). */
+const KIND_LEVEL: Partial<Record<DailyKind, number>> = { bales: 5, order: 2 };
 const HARD: DailyKind[] = ['sGrade', 'combo', 'perfect'];
 
 /** The three tasks of a day: two everyday ones and one challenge. Deterministic per (day, level). */
 export function makeDailyTasks(day: number, level: number, crops: readonly CropLite[], rnd: () => number): DailyTask[] {
   const extra = crops.filter((c) => c.level <= level && c.id !== 'wheat');
-  const pool = EASY.filter((k) => k !== 'harvestCrop' || extra.length > 0);
+  const pool = EASY.filter((k) => (k !== 'harvestCrop' || extra.length > 0) && level >= (KIND_LEVEL[k] ?? 0));
   const out: DailyTask[] = [];
   for (let i = 0; i < 2; i++) {
     const k = pool.splice(Math.floor(rnd() * pool.length) % pool.length, 1)[0];
@@ -242,6 +272,10 @@ export function dailyText(t: DailyTask, crops: Record<string, CropLite | undefin
       return { icon: '🔥', text: `Reach ${COMBO_NAMES[t.step] ?? 'HOT'} ${t.n > 1 ? `${n} times` : 'once'}` };
     case 'perfect':
       return { icon: '📏', text: `Drive ${n} perfect rows` };
+    case 'bales':
+      return { icon: '🟨', text: `Make ${n} straw bales` };
+    case 'order':
+      return { icon: '📋', text: `Ship ${n} orders` };
   }
 }
 

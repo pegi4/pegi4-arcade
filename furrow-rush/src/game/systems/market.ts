@@ -94,6 +94,19 @@ export function marketSystem(): System<DemandState & { seen?: string }> {
       refresh();
       if (on) st.seen = INTRO;
       ctx.economy.addPriceMod((crop) => (on ? demand.mult(crop) : 1));
+      // straw (bales module, sold as crop 'straw') follows the grain market: the
+      // average demand of the crops you can grow
+      ctx.economy.addSaleMod((_v, crop) => {
+        if (!on || crop !== 'straw') return 1;
+        let sum = 0;
+        let n = 0;
+        for (const id in CROPS) {
+          if (!ctx.unlocks.has('crop:' + id)) continue;
+          sum += demand.d(id);
+          n++;
+        }
+        return n > 0 ? sum / n : 1;
+      });
       demand.onHot = (crop, start) => {
         const cd = CROPS[crop];
         if (!cd) return;

@@ -100,7 +100,7 @@ function idNumMap(v: unknown, min: number, max: number, int: boolean, maxKeys = 
   return out;
 }
 
-const DAILY_KINDS: readonly DailyKind[] = ['harvest', 'harvestCrop', 'sell', 'earn', 'fields', 'work', 'bumper', 'sGrade', 'combo', 'perfect'];
+const DAILY_KINDS: readonly DailyKind[] = ['harvest', 'harvestCrop', 'sell', 'earn', 'fields', 'work', 'bumper', 'sGrade', 'combo', 'perfect', 'bales', 'order'];
 
 function sanitizeTask(v: unknown): DailyTask | null {
   if (!isObj(v) || !DAILY_KINDS.includes(v.k as DailyKind)) return null;

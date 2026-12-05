@@ -494,7 +494,8 @@ export function balesSystem(): System<BalesSlice> {
       pileIdx[pileN++] = i;
     }
     pool.fly(i, B.TO_PILE, ps, BARN_SALE.flySecs + Math.random() * 0.12, 3.5 + Math.random() * 1.5);
-    const m = ctx.economy.saleValue(BALES.price, null);
+    // 'straw' lets the market (when on) move the bale price with grain demand
+    const m = ctx.economy.saleValue(BALES.price, 'straw');
     ctx.economy.earn(m, 'straw');
     st.sold++;
     st.earned += m;
