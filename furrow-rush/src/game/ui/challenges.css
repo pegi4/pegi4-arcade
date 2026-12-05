@@ -1,0 +1,135 @@
+/* ---- late-game chase: par chip, bounty tag, festival card ---------------- */
+.chal-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 100%;
+  margin: 6px auto 0;
+  padding: 3px 10px 3px 4px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1.1;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: slide-down 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.chal-ico {
+  font-size: 18px;
+}
+.chal-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+.chal-prize {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--gold);
+  font-weight: 800;
+  font-size: 13px;
+}
+.chal-chip.over .chal-prize {
+  background: #e7dcc6;
+  color: #7a6a52;
+}
+.chal-chip.over .chal-time {
+  color: #c4473a;
+}
+.chal-bounty,
+.chal-rec {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.chal-bounty {
+  color: #a06a00;
+  font-weight: 800;
+  opacity: 1;
+}
+.chal-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: #7cc94a;
+  transform-origin: left;
+  transform: scaleX(calc(1 - var(--par)));
+}
+.chal-chip.over .chal-bar {
+  background: #c4473a;
+  transform: scaleX(1);
+  opacity: 0.4;
+}
+.chal-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  padding: 2px 9px;
+  border-radius: 12px;
+  background: #fff3c4;
+  border: 2px solid #e8a920;
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(120, 80, 0, 0.35);
+  animation: chal-bob 1.6s ease-in-out infinite;
+}
+@keyframes chal-bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+/* the par chip sits under the goal card: centre-screen moments move down with it */
+.hud:has(.chal-chip) .slot-center {
+  translate: 0 34px;
+}
+.hud:has(.chal-chip):has(.crop-strip) .slot-center {
+  translate: 0 80px;
+}
+@media (max-height: 500px) {
+  .chal-chip {
+    font-size: 12px;
+    margin-top: 3px;
+  }
+  .hud:has(.chal-chip) .slot-center {
+    translate: 0 26px;
+  }
+  .hud:has(.chal-chip):has(.crop-strip) .slot-center {
+    translate: 0 62px;
+  }
+}
+
+.fest-bg {
+  pointer-events: auto;
+}
+.fest-card {
+  text-align: center;
+}
+.fest-top {
+  font-size: 46px;
+  line-height: 1;
+  animation: chal-bob 1.4s ease-in-out infinite;
+}
+.fest-list {
+  list-style: none;
+  margin: 6px 0 12px;
+  padding: 0;
+  text-align: left;
+  font-size: 15px;
+}
+.fest-list li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+.fest-btns {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+}

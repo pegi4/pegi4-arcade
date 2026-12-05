@@ -1,7 +1,7 @@
 // Crew module checks (DESIGN §16 M2 "crew"): farmhand model on real fields, the
 // rate formula, rotation, field choice, offline earnings, the slice sanitizer,
 // the Chaser cart's road routes and docking controller, and crew pacing.
-import { CHASER, CREW, handRate, handSpeeds, hireCost, nightCost, offlineEarnings, offlineHours, tripSecs, type CrewLevels } from '../../src/game/config/crew.ts';
+import { CHASER, CREW, handRate, handSpeeds, playerRate, hireCost, nightCost, offlineEarnings, offlineHours, tripSecs, type CrewLevels } from '../../src/game/config/crew.ts';
 import { CROPS } from '../../src/game/config/crops.ts';
 import { FIELD_ECON } from '../../src/game/config/economy.ts';
 import { TRACTOR, COMBINE } from '../../src/game/config/vehicles.ts';
@@ -103,7 +103,8 @@ export async function suite(t: Suite): Promise<void> {
       for (const crop of ['wheat', 'corn'] as CropId[]) {
         const f = makeField(id);
         const env = envFor(f, LV, [crop]);
-        const secs = 3600;
+        // two hours: the first (empty-handed) till and the wait for the first crop wash out
+        const secs = 7200;
         const r = runHand(f, env, secs);
         const L = f.layout;
         const formula = handRate({ cells: f.cells, along: alongLen(f), across: acrossLen(f), trip: tripSecs(L.gate.x, L.gate.z, PIT.x, PIT.z, LV.engine) }, CROPS[crop], CROPS[crop].price, LV);
@@ -165,12 +166,37 @@ export async function suite(t: Suite): Promise<void> {
     assert(nextCrop([], () => true) === 'wheat', 'empty history sows wheat');
   });
 
-  await t.test('a new hand takes the field you worked least recently', () => {
+  await t.test('a new hand takes the least valuable field, never a fresh buy or the one you work', () => {
     const owned: FieldId[] = ['F1', 'F2', 'F3', 'F4'];
-    assert(pickField(owned, new Set(), { F1: 50, F2: 10, F3: 30, F4: 40 }) === 'F2', 'least recent');
-    assert(pickField(owned, new Set(['F2']), { F1: 50, F2: 10, F3: 30, F4: 40 }) === 'F3', 'skips taken');
-    assert(pickField(owned, new Set(), { F1: 50 }) === 'F4', 'never worked: the bigger field');
-    assert(pickField(['F1'], new Set(['F1']), {}) === null, 'nothing free');
+    const value = { F1: 100, F2: 200, F3: 400, F4: 900 };
+    const o = (now: number, bought: Record<string, number> = {}) => ({ value, bought, now, freshSecs: CREW.freshBuySecs, busySecs: CREW.busySecs });
+    assert(pickField(owned, new Set(), {}, o(1000)) === 'F1', 'lowest value per cycle');
+    assert(pickField(owned, new Set(['F1']), {}, o(1000)) === 'F2', 'skips taken');
+    assert(pickField(owned, new Set(), { F1: 990 }, o(1000)) === 'F2', 'the field you are working stays yours');
+    assert(pickField(['F1'], new Set(), { F1: 990 }, o(1000)) === 'F1', '...unless nothing else is free');
+    assert(pickField(owned, new Set(['F1', 'F2', 'F3']), {}, o(1000, { F4: 900 })) === null, 'a field bought minutes ago is never auto-assigned');
+    assert(pickField(owned, new Set(['F1', 'F2', 'F3']), {}, o(1000 + CREW.freshBuySecs, { F4: 900 })) === 'F4', '...later it may be');
+    assert(pickField(['F1'], new Set(['F1']), {}, o(0)) === null, 'nothing free');
+  });
+
+  await t.test('a hand earns at most ~60% of an average player on the same field', () => {
+    let worst = 0;
+    let where = '';
+    for (const lv of [{ toolbar: 1, header: 1, engine: 2, tank: 2 }, { toolbar: 2, header: 2, engine: 5, tank: 4 }, { toolbar: 3, header: 3, engine: 8, tank: 6 }, { toolbar: 4, header: 4, engine: 10, tank: 8 }] as CrewLevels[]) {
+      for (const L of FIELDS) {
+        const f = makeField(L.id);
+        const rf = { cells: f.cells, along: alongLen(f), across: acrossLen(f), trip: tripSecs(L.gate.x, L.gate.z, PIT.x, PIT.z, lv.engine) };
+        for (const crop of ['wheat', 'canola', 'corn'] as CropId[]) {
+          const k = handRate(rf, CROPS[crop], CROPS[crop].price, lv) / playerRate(rf, CROPS[crop], CROPS[crop].price, lv);
+          if (k > worst) {
+            worst = k;
+            where = `${L.id} ${crop} header ${lv.header}`;
+          }
+        }
+      }
+    }
+    console.log(`    worst hand/player ratio ${worst.toFixed(2)} (${where})`);
+    assert(worst <= CREW.maxShare + 0.01, `a hand makes ${Math.round(worst * 100)}% of an average player on ${where}`);
   });
 
   await t.test('offline: 35% of the hands, capped by the Night Shift hours', () => {

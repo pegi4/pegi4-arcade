@@ -44,7 +44,7 @@ export const GOAL_CHAIN: GoalDef[] = [
   { text: 'Hit ON FIRE', icon: '🔥', goal: { k: 'combo', step: 3 }, reward: 1000 },
   { text: 'Earn $50k in total', icon: '💰', goal: { k: 'earn', n: 50000 }, reward: 3000 },
   { text: 'Buy Hill Patch', icon: '🏷️', goal: { k: 'buyField', field: 'F5' }, reward: 5000 },
-  { text: 'Max out any width', icon: '📏', goal: { k: 'maxWidth' }, reward: 10000 },
+  { text: 'Reach 12 m on any width', icon: '📏', goal: { k: 'maxWidth' }, reward: 10000 },
   { text: 'Buy Big Sky', icon: '🏷️', goal: { k: 'buyField', field: 'F8' }, reward: 50000 },
 ];
 

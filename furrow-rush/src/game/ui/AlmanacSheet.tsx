@@ -92,8 +92,8 @@ export function AlmanacTab({ m }: { m: MetaHud }) {
 export function AlmanacLabel({ ctx }: PanelProps) {
   const m = useMeta();
   const l = m.almanacLabel;
-  const mode = l.pin ? 'edge' : 'free';
-  const ref = useCallback((el: HTMLElement | null) => ctx.fx.anchors.bind('almanac', el, mode), [ctx, mode]);
+  // the trophy button's badge + Almanac tab already say NEW: no edge pill on top
+  const ref = useCallback((el: HTMLElement | null) => ctx.fx.anchors.bind('almanac', el, 'free'), [ctx]);
   if (!l.show) return null;
   return (
     <div ref={ref} className="anchor">

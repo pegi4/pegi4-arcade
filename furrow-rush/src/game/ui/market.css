@@ -561,3 +561,18 @@
     font-size: 14px;
   }
 }
+
+/* the collapsed price chip: one crop + a "+3" opener (tap: the whole strip) */
+.mk-prices {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.mk-prices.one {
+  flex-direction: row;
+  flex-wrap: nowrap;
+}
+.mk-price.mk-more {
+  padding: 2px 8px 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}

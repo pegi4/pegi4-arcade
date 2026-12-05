@@ -10,10 +10,20 @@ export const CREW = {
   /** Hire cost of hand n (0-based). Hands are capped by the fields you own. */
   /** Each about 10-120 min of that hand's own pay on the field it takes (balance review). */
   hire: [3000, 12000, 30000, 70000, 150000, 300000, 600000, 1200000],
-  /** Hands drive at 70% of your machines' speed, never combo, and keep 8% of each sale. */
+  /**
+   * Hands drive at 70% of your machines' speed, never combo, and keep 12% of each sale:
+   * a hand earns at most ~60% of what an average player makes on the same field
+   * (playerRate, asserted by tools/sim/crew.ts).
+   */
   speed: 0.7,
   combo: 1.0,
-  wage: 0.08,
+  wage: 0.12,
+  /** Cap: a hand's $/s against an average player on the same field. */
+  maxShare: 0.6,
+  /** A field bought this recently (s) is never handed to a new farmhand: it is the player's new toy. */
+  freshBuySecs: 300,
+  /** A field the player worked this recently (s) is left to them when another one is free. */
+  busySecs: 60,
   /** Seconds per headland turn, per tool/machine change, and before a new look at an idle field. */
   turnSecs: 2.2,
   swapSecs: 1.6,
@@ -149,6 +159,30 @@ export function handCycle(f: RateField, crop: CropDef, price: number, lv: CrewLe
   const secs = till + end;
   const net = units * price * CREW.combo * (1 - CREW.wage) - f.cells * crop.seed;
   return { secs, net };
+}
+
+/**
+ * The average player on the same field (balance reference, DESIGN §16 crew): full
+ * machine speed, a HOT-ish combo (×1.25 average), an A grade (+10%), no wage.
+ */
+export const AVG_PLAYER = { combo: 1.25, grade: 1.1 };
+
+/** $/s an average player makes running one field through whole cycles (the crew cap's yardstick). */
+export function playerRate(f: RateField, crop: CropDef, price: number, lv: CrewLevels): number {
+  const e = engineMult(lv.engine);
+  const tillW = WIDTHS[Math.min(lv.toolbar, WIDTHS.length - 1)];
+  const harvW = WIDTHS[Math.min(lv.header, WIDTHS.length - 1)];
+  const pass = (w: number, v: number) => Math.ceil(f.across / w) * (f.along / v + CREW.turnSecs * 0.5);
+  const till = pass(tillW, TRACTOR.move.workSpeed * e) + CREW.swapSecs;
+  const seed = pass(tillW, TRACTOR.move.workSpeed * e) + CREW.swapSecs;
+  const units = f.cells * crop.yield * (1 + BUMPER.chance * (BUMPER.mult - 1));
+  const trips = Math.max(1, Math.ceil(units / tankCap(lv.tank)));
+  const harvest = pass(harvW, COMBINE.move.workSpeed * e) + CREW.swapSecs + trips * f.trip;
+  const start = Math.max(crop.growSecs, seed);
+  const end = Math.max(start + harvest, seed + crop.growSecs + f.trip);
+  const secs = till + end;
+  const net = units * price * AVG_PLAYER.combo * AVG_PLAYER.grade - f.cells * crop.seed;
+  return secs > 0 ? Math.max(0, net / secs) : 0;
 }
 
 /** Expected $/s of one hand on a field: area x value / cycle time at 70% speed. */

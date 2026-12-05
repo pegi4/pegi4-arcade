@@ -54,6 +54,10 @@ export interface TrackerView {
 export interface MarketView {
   pricesOn: boolean;
   prices: PriceView[];
+  /** Crop the collapsed price chip shows (the hot crop, else the crop in the tank, else the best). */
+  focus: string;
+  /** Show the whole price strip (at the pit or silo, or while picking a crop to sow). */
+  wide: boolean;
   hotIcon: string;
   hotName: string;
   hotLeft: number;
@@ -83,6 +87,8 @@ export class MarketStore {
   draft: MarketView = {
     pricesOn: false,
     prices: [],
+    focus: '',
+    wide: false,
     hotIcon: '',
     hotName: '',
     hotLeft: 0,

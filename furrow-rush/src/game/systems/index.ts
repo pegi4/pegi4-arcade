@@ -6,6 +6,7 @@ import { worldSystem } from '../world/props';
 import type { SystemFactory } from '../registry';
 import { chaserSystem } from './chaser';
 import { agronomySystem } from './agronomy';
+import { assistSystem } from './assist';
 import { comboSystem } from './combo';
 import { crewSystem } from './crew';
 import { depotSystem } from './depot';
@@ -27,12 +28,15 @@ import { skySystem } from './sky';
 import { crowsSystem } from './crows';
 import { almanacSystem } from './almanac';
 import { metaSystem } from './meta';
+import { challengesSystem } from './challenges';
+import { festivalSystem } from './festival';
 
 export const SYSTEMS: SystemFactory[] = [
   worldSystem,
   settingsSystem,
   garageSystem,
   fieldsSystem,
+  assistSystem,
   tankSystem,
   economySystem,
   comboSystem,
@@ -55,4 +59,6 @@ export const SYSTEMS: SystemFactory[] = [
   crowsSystem,
   almanacSystem,
   metaSystem,
+  challengesSystem,
+  festivalSystem,
 ];

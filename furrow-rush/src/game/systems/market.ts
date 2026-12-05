@@ -4,7 +4,7 @@
 // economy.addPriceMod (the price a harvest is valued at), shown by PriceArrows.
 import { MarketSfx } from '../audio/marketSfx';
 import { CROPS } from '../config/crops';
-import { SILO } from '../config/haul';
+import { HAUL_UNLOCK, SILO } from '../config/haul';
 import { DEMAND, HOT, MARKET_UNLOCKS } from '../config/market';
 import type { GameCtx } from '../ctx';
 import type { System } from '../registry';
@@ -13,6 +13,7 @@ import { mmss } from '../util';
 import { Demand, sanitizeDemand, type DemandState } from './marketModel';
 
 const UNLOCK = 'market:prices';
+const SILO_LEVEL = HAUL_UNLOCK.silo;
 /** Hint bit kept in the slice (prices introduced). */
 const INTRO = 'intro';
 
@@ -65,6 +66,14 @@ export function marketSystem(): System<DemandState & { seen?: string }> {
       v.short = demand.shortage(c.id);
     }
     d.prices = views;
+    // one chip unless the prices matter right now: selling (pit, silo) or choosing a crop
+    const tankCrop = ctx.storage.tankOf('combine')?.crop ?? null;
+    d.focus = st.hot && crops.includes(st.hot) ? st.hot : tankCrop && crops.includes(tankCrop) ? tankCrop : crops[0] ?? '';
+    const k = ctx.garage.active().kin;
+    const pit = ctx.world.pit;
+    const silo = ctx.world.plot('silo');
+    const near = (x: number, z: number, r: number) => (k.x - x) ** 2 + (k.z - z) ** 2 < r * r;
+    d.wide = !!ctx.hud.draft.crops || near(pit.x, pit.z, 15) || (ctx.unlocks.level >= SILO_LEVEL && near(silo.x, silo.z, 14));
     const hc = st.hot ? CROPS[st.hot] : null;
     d.hotIcon = hc?.icon ?? '';
     d.hotName = hc?.name ?? '';

@@ -10,10 +10,10 @@ import type { GameCtx } from '../ctx';
 import { MAT } from '../render/materials';
 import type { System } from '../registry';
 import { clampNum, isObj } from '../save/sanitize';
-import type { FieldId } from '../state';
+import { STAGE, type FieldId } from '../state';
 import type { Field } from '../field/Field';
 import type { GoalView } from '../ui/hudStore';
-import { fmt } from '../util';
+import { fmt, mmss } from '../util';
 import { merge, paint, T } from '../vehicles/meshes/parts';
 import { EDGES, FIELD_BY_ID, NODES, WORKSHOP } from '../world/layout';
 
@@ -25,6 +25,8 @@ interface GoalSlice {
   /** Generated goal parameters. */
   genK: number;
   genBase: number;
+  /** Bit per field index: harvested to the end at least once since the chain started. */
+  cut: number;
 }
 
 const MAX_DASH = 90;
@@ -41,6 +43,8 @@ export function goalsSystem(): System<GoalSlice> {
   let pathN = 0;
   let doneT = -1;
   let hudT = 0;
+  /** Units poured into the pit so far for the "sell" goal (its bar fills as the tank empties). */
+  let poured = 0;
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
   const _e = new THREE.Euler();
@@ -72,9 +76,16 @@ export function goalsSystem(): System<GoalSlice> {
     return n;
   }
 
+  /** The field was already harvested since the chain began (goal 6 can land with Creek Strip as stubble). */
+  function cutBefore(id: FieldId): boolean {
+    const f = ctx.fields.byId[id];
+    return !!f && f.owned && (((st.cut >> f.index) & 1) === 1 || (FIELD_ECON[f.index].startsRipe && (f.cycle > 0 || f.counts[STAGE.SOWN] === 0)));
+  }
+
   function begin(): void {
     def = goalDef();
     st.hit = 0;
+    poured = 0;
     const g = def.goal;
     if (g.k === 'harvestUnits') st.genBase = ctx.economy.s.harvested;
     if (g.k === 'anyUpgrade') st.genBase = upgradesTotal();
@@ -87,12 +98,23 @@ export function goalsSystem(): System<GoalSlice> {
       case 'harvestField': {
         const f = ctx.fields.byId[g.field];
         if (!f.owned) return [0, ''];
-        if (st.hit) return [1, ''];
-        const p = f.phase() === 'harvest' ? f.progress('harvest') : 0;
+        if (st.hit || (g.field !== 'F1' && cutBefore(g.field))) return [1, ''];
+        const ph = f.phase();
+        // not sown: the way to a harvest is till + seed first, with real progress
+        if (ph === 'till') return [f.progress('till') * 0.5, `Till ${Math.floor(f.progress('till') * 100)}%`];
+        if (ph === 'seed') return [0.5 + f.progress('seed') * 0.5, `Seed ${Math.floor(f.progress('seed') * 100)}%`];
+        if (ph === 'grow') return [0, `Ripe in ${mmss(f.ripeIn())}`];
+        const p = f.progress('harvest');
         return [p, `${Math.floor(p * 100)}%`];
       }
-      case 'sell':
-        return [st.hit ? 1 : 0, ''];
+      case 'sell': {
+        if (st.hit) return [1, ''];
+        // the bar fills with the grain poured against the whole load
+        const tank = ctx.storage.tankOf('combine');
+        const left = tank ? tank.units : 0;
+        const p = poured > 0 ? Math.min(0.99, poured / (poured + left)) : 0;
+        return [p, p > 0 ? `${Math.floor(p * 100)}%` : ''];
+      }
       case 'buyField': {
         const f = ctx.fields.byId[g.field];
         const e = FIELD_ECON.find((x) => x.id === g.field)!;
@@ -375,7 +397,26 @@ export function goalsSystem(): System<GoalSlice> {
   }
 
   function view(p: number, count: string): GoalView {
-    return { index: st.idx, text: def.text, icon: def.icon, progress: p, count, reward: def.reward, vehicle: def.vehicle ?? null };
+    let text = def.text;
+    let icon = def.icon;
+    let vehicle = def.vehicle ?? null;
+    const g = def.goal;
+    if (g.k === 'harvestField' && p < 1) {
+      // an unsown field says what really comes first
+      const f = ctx.fields.byId[g.field];
+      const ph = f.owned ? f.phase() : 'harvest';
+      const name = FIELD_ECON[f.index].name;
+      if (ph === 'till' || ph === 'seed') {
+        text = `Till & seed ${name}`;
+        icon = ph === 'till' ? 'svg:tractor' : '🌱';
+        vehicle = 'tractor';
+      } else if (ph === 'grow') {
+        text = `Let ${name} ripen`;
+        icon = f.cropDef.icon;
+        vehicle = null;
+      }
+    }
+    return { index: st.idx, text, icon, progress: p, count, reward: def.reward, vehicle };
   }
 
   /** The chain goal is a field buy the player can't make soon (L gate, or < half the price saved). */
@@ -390,10 +431,10 @@ export function goalsSystem(): System<GoalSlice> {
     id: 'goals',
     order: 510,
     slice: {
-      def: () => ({ idx: 0, hit: 0, hintsSeen: 0, genK: 0, genBase: 0 }),
+      def: () => ({ idx: 0, hit: 0, hintsSeen: 0, genK: 0, genBase: 0, cut: 0 }),
       sanitize(raw) {
         const o = isObj(raw) ? raw : {};
-        return { idx: clampNum(o.idx, 0, 10000, true, 0), hit: clampNum(o.hit, 0, 1, true, 0), hintsSeen: clampNum(o.hintsSeen, 0, 1e6, true, 0), genK: clampNum(o.genK, 0, 1e6, true, 0), genBase: clampNum(o.genBase, 0, 1e15, false, 0) };
+        return { idx: clampNum(o.idx, 0, 10000, true, 0), hit: clampNum(o.hit, 0, 1, true, 0), hintsSeen: clampNum(o.hintsSeen, 0, 1e6, true, 0), genK: clampNum(o.genK, 0, 1e6, true, 0), genBase: clampNum(o.genBase, 0, 1e15, false, 0), cut: clampNum(o.cut, 0, 0xffff, true, 0) };
       },
     },
     init(c, s) {
@@ -407,10 +448,13 @@ export function goalsSystem(): System<GoalSlice> {
       buildMeshes();
       ctx.bus.on('sold', (e) => {
         // the tutorial's sale is the player's own (not a farmhand, the silo or the depot)
-        if (def.goal.k === 'sell' && e.done && !e.src) st.hit = 1;
+        if (def.goal.k !== 'sell' || e.src) return;
+        poured += e.units;
+        if (e.done) st.hit = 1;
       });
       ctx.bus.on('fieldDone', (e) => {
         const g = def.goal;
+        if (e.op === 'harvest') st.cut |= 1 << ctx.fields.byId[e.field].index;
         if (g.k === 'grade' && (e.grade === 'S' || (g.grade === 'A' && e.grade === 'A'))) st.hit = 1;
         if (g.k === 'harvestField' && e.op === 'harvest' && e.field === g.field) st.hit = 1;
         if (g.k === 'tillField' && e.op === 'cultivate' && e.field === g.field) st.hit = 1;
@@ -457,7 +501,8 @@ export function goalsSystem(): System<GoalSlice> {
       const tg = !ctx.goals.provider || (st.idx < GOAL_CHAIN.length && !farOff()) ? target(def.goal) : null;
       const t = ctx.clock.time;
       // the goal wants another machine: the dock chip pulses instead
-      const wrongVehicle = def.vehicle && def.vehicle !== v.id;
+      const want = ctx.goals.current ? ctx.goals.current.vehicle : def.vehicle ?? null;
+      const wrongVehicle = want && want !== v.id;
       ctx.goals.target.has = !!tg;
       if (tg) {
         ctx.goals.target.x = tg.x;

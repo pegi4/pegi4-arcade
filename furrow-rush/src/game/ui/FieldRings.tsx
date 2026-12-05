@@ -57,9 +57,9 @@ function PadLabel({ p, ctx }: { p: PadView; ctx: GameCtx }) {
   const ref = useAnchor(ctx, 'pad:' + p.id, 'free');
   return (
     <div ref={ref} className="anchor">
-      <div className={`pad-label pad-${p.state} ${p.near ? 'near' : ''}`}>
+      <div className={`pad-label pad-${p.state} pad-${p.size} ${p.near ? 'near' : ''} ${p.fade ? 'fade' : ''}`}>
         <Ico icon={p.icon} className="pad-ico" />
-        <span className="pad-title">{p.title}</span>
+        {p.size === 'card' && <span className="pad-title">{p.title}</span>}
         <span className="pad-price">{p.price}</span>
       </div>
     </div>

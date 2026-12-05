@@ -18,10 +18,10 @@ import { buildVane, WeatherFx } from '../fx/weather';
 import { isMobile } from '../render/quality';
 import { GLOBAL } from '../render/materials';
 import type { System } from '../registry';
-import { mmss } from '../util';
+import { fmt, mmss } from '../util';
 import { skyHud, type ForecastView, type MarkView } from '../ui/skyHud';
 import { moment } from '../ui/moment';
-import { cellYield, cleanFlags, dayPhase, fertShare, flattenCols, goldenAmount, growthFactor, nextGap, pickKind, pickStormTarget, sanitizeSky, SEEN, skyDefault, standingRipe, sweepCols, type SkySlice } from './skyModel';
+import { cellYield, cleanFlags, dayPhase, fertShare, flattenCols, goldenAmount, growthFactor, nextGap, pickKind, pickStormTarget, sanitizeSky, SEEN, skyDefault, standingRipe, streakMult, sweepCols, type SkySlice } from './skyModel';
 
 const SEEN_KIND: Record<WeatherKind, number> = { rain: SEEN.rain, heat: SEEN.heat, golden: SEEN.golden, storm: SEEN.storm };
 /** Wind drift direction (clouds come in from the far side of the view). */
@@ -97,6 +97,10 @@ export function skySystem(): System<SkySlice> {
   const stormMark: MarkView = { id: 'sky:storm', icon: '⛈️', text: '', sub: '', kind: 'storm', frac: 1, urgent: false };
 
   const weatherOn = () => ctx.unlocks.level >= WEATHER.level;
+  /** Crew-run fields are never the storm's target: the player is only warned about fields they drive. */
+  const crewRun = (f: Field) => ctx.fields.claimed.has(f.id);
+  /** CROP SAVED bonus for the value at risk now (with the streak multiplier). */
+  const saveBonus = () => Math.round(Math.max(STORM.savedMin, st.riskValue * STORM.savedShare) * streakMult(st.streak));
   const fieldName = (f: Field) => FIELD_ECON[f.index]?.name ?? f.id;
 
   // ---- registry hooks (allocation-free closures, created once) ---------------
@@ -126,8 +130,11 @@ export function skySystem(): System<SkySlice> {
 
   function chooseKind(): WeatherKind {
     if (!(st.seen & SEEN.weather)) return 'rain';
-    if (ctx.unlocks.level >= STORM.level && st.storms === 0) return 'storm';
-    return pickKind(rnd, ctx.unlocks.level);
+    // every field the player owns is crew-run: nothing of theirs to defend
+    const open = !!pickStormTarget(ctx.fields.list, crewRun);
+    if (ctx.unlocks.level >= STORM.level && st.storms === 0 && open) return 'storm';
+    const k = pickKind(rnd, ctx.unlocks.level);
+    return k === 'storm' && !open ? 'rain' : k;
   }
 
   function startForecast(kind: WeatherKind): void {
@@ -142,21 +149,29 @@ export function skySystem(): System<SkySlice> {
     st.seen |= SEEN.weather;
     // a first-time kind explains itself in a bubble for a few seconds (tap the pill for more)
     hintT = st.seen & SEEN_KIND[kind] ? 0 : SKY_HINT_SECS;
+    // danger and short windows are announced now (urgent), with a live countdown, and
+    // the warning is dropped the moment the weather moves on
+    skyHud.phaseKey = kind + ':1';
     if (kind === 'storm') {
       snd.alarm();
-      skyHud.alert('⛈️', 'STORM BREWING', `Hail in ${mmss(st.t)}: get your ripe crop in!`, 'storm');
+      skyHud.alert('⛈️', 'STORM BREWING', 'Hail in {t}: get your ripe crop in!', 'storm', true, 'storm:1');
     } else {
       snd.chime(kind);
-      skyHud.alert(d.icon, `${d.name.toUpperCase()} IN ${mmss(st.t)}`, effectAt(kind, ctx.unlocks.level) + (kind === 'golden' ? ': have a ripe field ready!' : ''), kind);
+      skyHud.alert(d.icon, `${d.name.toUpperCase()} IN {t}`, effectAt(kind, ctx.unlocks.level) + (kind === 'golden' ? ': have a ripe field ready!' : ''), kind, kind === 'golden', kind + ':1');
     }
     if (kind === 'heat') refreshFert();
   }
 
   function lockTarget(): void {
-    const f = pickStormTarget(ctx.fields.list);
+    const f = pickStormTarget(ctx.fields.list, crewRun);
     target = f;
     st.target = f ? f.id : '';
-    if (!f) return;
+    if (!f) {
+      // the crew took over every field meanwhile: the cloud drifts past
+      ctx.hud.toast('⛈️', 'The storm drifted past your fields');
+      calm();
+      return;
+    }
     st.riskCells = standingRipe(f);
     const crop = f.crop ?? f.lastCrop;
     st.riskValue = st.riskCells * f.cropDef.yield * ctx.economy.price(crop);
@@ -166,7 +181,7 @@ export function skySystem(): System<SkySlice> {
     boltT = 2;
     snd.alarm();
     const first = st.storms === 0;
-    skyHud.alert('⛈️', `STORM IN ${mmss(st.t)}`, st.riskCells > 0 ? `Hail is heading for ${fieldName(f)}! Harvest its ripe crop first` : `Hail is heading for ${fieldName(f)}`, 'storm', true);
+    skyHud.alert('⛈️', 'STORM IN {t}', st.riskCells > 0 ? `Hail is heading for ${fieldName(f)}! Harvest its ripe crop: +$${fmt(saveBonus())} if you save it all` : `Hail is heading for ${fieldName(f)}`, 'storm', true, 'storm:1');
     // the first storm: a quick look at the cloud gathering over the field
     if (first && Math.hypot(ctx.cam.focus.x - f.cx, ctx.cam.focus.z - f.cz) > 20) ctx.cam.peek(f.cx, f.cz, 30, 1.1);
   }
@@ -177,6 +192,7 @@ export function skySystem(): System<SkySlice> {
     st.phase = 2;
     st.t = d.secs;
     st.seen |= SEEN_KIND[k];
+    skyHud.phaseKey = k + ':2';
     if (k === 'rain') {
       snd.thunder(0.2);
       floatOverFields('🌱 ×1.5', 'gold', false);
@@ -190,16 +206,17 @@ export function skySystem(): System<SkySlice> {
       snd.shimmer();
       goldExtra = 0;
       goldT = 0;
-      skyHud.alert('🌅', 'GOLDEN HOUR!', `Harvest pays ×${WEATHER.goldenMult} for ${d.secs} s`, 'golden', true);
+      skyHud.alert('🌅', 'GOLDEN HOUR!', `Harvest pays ×${WEATHER.goldenMult} for ${d.secs} s`, 'golden', true, 'golden:2');
       const v = ctx.garage.active().kin;
       ctx.fx.particles.emit('sparkle', v.x, 2, v.z, 24);
       ctx.fx.juice.haptic([20, 30, 20]);
     } else if (k === 'storm') {
       if (!target) lockTarget();
+      if (!target) return;
       hailCol = 0;
       flatNow = 0;
       st.storms++;
-      skyHud.alert('🧊', 'HAIL!', target ? `Hail is hitting ${fieldName(target)}` : 'Hail!', 'storm', true);
+      skyHud.alert('🧊', 'HAIL!', `Hail is hitting ${fieldName(target)}`, 'storm', true, 'storm:2');
       ctx.fx.juice.shake(0.25 * Math.max(0.3, near));
       snd.thunder(Math.max(0.4, near));
     }
@@ -217,6 +234,7 @@ export function skySystem(): System<SkySlice> {
       if (goldExtra >= 1) ctx.hud.toast('🌅', `Golden hour paid +$${Math.round(goldExtra)} extra`);
       else ctx.hud.toast('🌅', 'Golden hour is over');
     } else if (k === 'storm') stormResult();
+    skyHud.phaseKey = '';
     st.phase = 0;
     st.kind = '';
     st.t = 0;
@@ -228,6 +246,7 @@ export function skySystem(): System<SkySlice> {
   /** Long absence: whatever weather was on or coming simply passed (nothing flattened, no bonus). */
   function calm(): void {
     if (!st.phase) return;
+    skyHud.phaseKey = '';
     st.phase = 0;
     st.kind = '';
     st.t = 0;
@@ -255,17 +274,22 @@ export function skySystem(): System<SkySlice> {
     }
     st.flattened += flatNow;
     if (flatNow === 0 && st.riskCells >= STORM.minRisk) {
-      const bonus = Math.max(STORM.savedMin, Math.round(st.riskValue * STORM.savedShare));
+      // storm-beat bonus: each storm beaten in a row pays +50% more (up to ×3)
+      const mult = streakMult(st.streak);
+      const bonus = saveBonus();
       st.saved++;
+      st.streak++;
       ctx.economy.earn(bonus, 'storm');
       ctx.bus.emit('feat', { kind: 'stormSaved', n: 1 });
-      skyHud.alert('🛡️', 'CROP SAVED!', `Not one stalk flattened: +$${bonus}`, 'saved', true);
+      skyHud.alert('🛡️', st.streak > 1 ? `CROP SAVED! ×${st.streak} IN A ROW` : 'CROP SAVED!', `Not one stalk flattened: +$${fmt(bonus)}${mult > 1 ? ` (streak ×${mult})` : ''}`, 'saved', true);
       ctx.hud.stamp('CROP SAVED', 'perfect');
       ctx.sfx.fanfare();
       ctx.fx.particles.emit('confetti', f.cx, 2, f.cz, 40);
       ctx.fx.overlay.text(f.cx, 3, f.cz, `+$${bonus}`, 'tier4', 0.3);
       ctx.fx.juice.haptic([30, 40, 60]);
     } else if (flatNow > 0) {
+      if (st.streak > 1) ctx.hud.toast('🛡️', `Storm streak of ${st.streak} broken`);
+      st.streak = 0;
       skyHud.alert('🧊', 'HAIL DAMAGE', `${flatNow} ripe cells flattened on ${fieldName(f)}: they yield ${Math.round(flatYieldAt(ctx.unlocks.level) * 100)}%`, 'damage');
       if (!(st.seen & SEEN.flat)) {
         st.seen |= SEEN.flat;
@@ -346,6 +370,7 @@ export function skySystem(): System<SkySlice> {
     startForecast(kind);
     if (phase === 2) {
       if (kind === 'storm') lockTarget();
+      if (!st.phase) return;
       st.t = 0;
       startActive();
     }
@@ -433,7 +458,7 @@ export function skySystem(): System<SkySlice> {
         stormMark.kind = hail ? 'hail' : 'storm';
         stormMark.icon = hail ? '🧊' : '⛈️';
         stormMark.text = hail ? 'HAIL!' : `STORM IN ${mmss(st.t)}`;
-        stormMark.sub = hail ? `${flatNow} flattened` : standing > 0 ? `🌾 ${standing} ripe at risk` : 'nothing ripe yet';
+        stormMark.sub = hail ? `${flatNow} flattened` : standing > 0 ? `🌾 ${standing} at risk · save: +$${fmt(saveBonus())}` : 'nothing ripe yet';
         stormMark.frac = hail ? 0 : st.t / STORM.lockAt;
         stormMark.urgent = hail || st.t < 15;
         h.storm = stormMark;
@@ -445,6 +470,7 @@ export function skySystem(): System<SkySlice> {
     tint.heat = Math.round(mix.heat * 50) / 50;
     tint.golden = Math.round(Math.max(mix.golden, goldenAmount(dayPhase(st.day)) * 0.35) * 50) / 50;
     tint.storm = Math.round(mix.storm * 50) / 50;
+    h.alertSecs = Math.ceil(st.t);
     const empty = !h.forecast && !h.storm && !h.crows.length && !h.alert && tint.rain + tint.heat + tint.golden + tint.storm === 0;
     if (empty && lastEmpty) return;
     lastEmpty = empty;
@@ -485,6 +511,7 @@ export function skySystem(): System<SkySlice> {
 
       if (st.target) target = ctx.fields.byId[st.target] ?? null;
       if (st.kind === 'storm' && st.phase === 2 && !target) st.phase = 1;
+      skyHud.phaseKey = st.phase && st.kind ? `${st.kind}:${st.phase}` : '';
       if (st.kind === 'heat') refreshFert();
       // resume the tint where the save left it
       if (st.phase && st.kind) mix[st.kind] = st.phase === 2 ? 1 : 0.3;
@@ -553,8 +580,13 @@ export function skySystem(): System<SkySlice> {
           if (st.next <= 0) startForecast(chooseKind());
         } else if (st.phase === 1) {
           st.t -= dt;
+          // a hand took the target field over: the cloud picks a field the player drives
+          if (st.kind === 'storm' && target && crewRun(target)) {
+            target = null;
+            st.target = '';
+          }
           if (st.kind === 'storm' && !target && st.t <= STORM.lockAt) lockTarget();
-          if (st.t <= 0) startActive();
+          if (st.phase === 1 && st.t <= 0) startActive();
         } else {
           st.t -= dt;
           if (st.kind === 'storm') stepStorm();

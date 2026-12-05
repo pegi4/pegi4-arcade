@@ -30,14 +30,29 @@ function Pill({ p, hotLeft }: { p: PriceView; hotLeft: number }) {
   );
 }
 
+/**
+ * One chip (the hot crop, else the crop in the tank) that opens the whole strip on a
+ * tap; the strip shows by itself where prices matter: at the pit or silo, and while
+ * choosing what to sow.
+ */
 export function PriceArrows({ ctx }: PanelProps) {
   const m = useMarket(ctx);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => setOpen(false), 6000);
+    return () => clearTimeout(t);
+  }, [open]);
   if (!m.pricesOn || m.open) return null;
+  const wide = m.wide || open;
+  const shown = wide ? m.prices : m.prices.filter((p) => p.id === m.focus);
+  const more = m.prices.length - shown.length;
   return (
-    <div className="mk-prices">
-      {m.prices.map((p) => (
+    <div className={`mk-prices ${wide ? 'wide' : 'one'}`} data-ui onClick={() => setOpen(!open)}>
+      {shown.map((p) => (
         <Pill key={p.id} p={p} hotLeft={m.hotLeft} />
       ))}
+      {more > 0 && <div className="mk-price mk-more">+{more} ▸</div>}
     </div>
   );
 }

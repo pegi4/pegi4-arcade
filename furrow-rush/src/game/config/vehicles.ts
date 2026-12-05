@@ -59,7 +59,8 @@ export const COMBINE = {
 };
 
 /** Implement and header width per upgrade tier. M2 may extend these arrays. */
-export const WIDTHS = [4, 6, 8, 10, 12];
+/** Implement widths per Header/Toolbar level; 14 and 16 m are the late-game tiers (L14/L16). */
+export const WIDTHS = [4, 6, 8, 10, 12, 14, 16];
 
 /** Engine: +6% work and road speed per level. */
 export const engineMult = (level: number) => 1 + 0.06 * level;

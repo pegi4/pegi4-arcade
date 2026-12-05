@@ -130,6 +130,7 @@ export class Game {
       save: this.saveData,
       flags,
       saveNow: () => this.persist(false),
+      restart: (make) => this.restart(make),
     });
     moment.reset();
     this.registry = new Registry([() => steerSystem(steer), ...SYSTEMS]);
@@ -230,6 +231,33 @@ export class Game {
       this.saveFailed = true;
       this.hud.toast('⚠️', "Can't save: browser storage is full");
     } else if (r === 'ok') this.saveFailed = false;
+  }
+
+  /** A new farm from the kept slices (Harvest Festival): write it, drop the backup, reload. */
+  private restart(make: (slices: Record<string, unknown>) => Record<string, unknown>): void {
+    if (this.leaving || this.readonly) return;
+    this.persist(true);
+    if (this.leaving) return;
+    const next = emptySave();
+    next.farm = 0;
+    next.slices = make(this.saveData.slices);
+    const store = this.storage();
+    this.leaving = true;
+    this.stop();
+    if (writeSave(store, next, false) !== 'ok') {
+      this.leaving = false;
+      this.start();
+      this.hud.toast('⚠️', "Can't start the festival: browser storage is full");
+      return;
+    }
+    // the new farm has no fields yet: without this the loader would bring the backup back
+    try {
+      store?.removeItem(BAK_KEY);
+    } catch {
+      /* ignore */
+    }
+    this.ctx.sfx.suspend();
+    location.reload();
   }
 
   /** A hidden tab is back after `away` s: fields catch up, and a real absence runs the offline pass. */

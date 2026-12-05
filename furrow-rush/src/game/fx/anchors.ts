@@ -27,6 +27,13 @@ interface Anchor {
   sy: number;
   off: boolean;
   ang: number;
+  /** Merge group of off-screen markers ('ring' for field rings; '' never merges). */
+  group: string;
+  /** Off-screen markers of the same group merged into this one this frame (shown as a count). */
+  n: number;
+  nShown: number;
+  /** Faded: a free label overlapping a HUD panel. */
+  under: boolean;
 }
 
 /** HUD panels anchors keep clear of (the world overlay, banners and modals are not panels). */
@@ -47,7 +54,10 @@ export class Anchors {
   private nRects = 0;
   /** Boxes of the edge/inside anchors placed this frame (x0, y0, x1, y1), so they do not stack. */
   private placed = new Float32Array(MAX_RECTS * 4);
+  private placedA: Array<Anchor | null> = new Array(MAX_RECTS).fill(null);
   private nPlaced = 0;
+  /** Insets after the HUD panels (dock, price row, side columns) are taken into account. */
+  private dyn = [120, 70, 110, 40];
   private frame = 0;
 
   resize(w: number, h: number): void {
@@ -65,7 +75,8 @@ export class Anchors {
   private get(id: string): Anchor {
     let a = this.map.get(id);
     if (!a) {
-      a = { el: null, x: 0, y: 0, z: 0, shown: true, mode: 'free', dx0: 0, dx1: -1, dy0: 0, dy1: 0, sx: 0, sy: 0, off: false, ang: 0 };
+      const c = id.indexOf(':');
+      a = { el: null, x: 0, y: 0, z: 0, shown: true, mode: 'free', dx0: 0, dx1: -1, dy0: 0, dy1: 0, sx: 0, sy: 0, off: false, ang: 0, group: c > 0 && id.slice(0, c) === 'ring' ? 'ring' : '', n: 1, nShown: 1, under: false };
       this.map.set(id, a);
     }
     return a;
@@ -82,9 +93,13 @@ export class Anchors {
     // a new element starts hidden; the next update() shows and places it
     a.shown = false;
     a.off = false;
+    a.nShown = 1;
+    a.under = false;
     if (el) {
       el.style.visibility = 'hidden';
       el.removeAttribute('data-off');
+      el.removeAttribute('data-n');
+      el.removeAttribute('data-under');
     }
   }
 
@@ -110,6 +125,23 @@ export class Anchors {
     }
     for (const a of this.map.values()) {
       if (a.el && a.shown) this.measure(a);
+    }
+    // edge markers stop at the HUD bands, not on them: the dock + price row below, the
+    // dock column on the left in landscape, the tank/orders column on the right
+    const w = this.w;
+    const h = this.h;
+    this.dyn[0] = this.inset[0];
+    this.dyn[1] = this.inset[1];
+    this.dyn[2] = this.inset[2];
+    this.dyn[3] = this.inset[3];
+    for (let i = 0; i < this.nRects; i++) {
+      const o = i * 4;
+      const x0 = this.rects[o], y0 = this.rects[o + 1], x1 = this.rects[o + 2], y1 = this.rects[o + 3];
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      if (cy > h * 0.62 && x1 > w * 0.3 && x0 < w * 0.7) this.dyn[2] = Math.max(this.dyn[2], Math.min(h * 0.45, h - y0 + 6));
+      if (h < w && cx < w * 0.3 && y1 > h * 0.45) this.dyn[3] = Math.max(this.dyn[3], Math.min(w * 0.4, x1 + 6));
+      if (cx > w * 0.75 && cy > h * 0.2 && cy < h * 0.8) this.dyn[1] = Math.max(this.dyn[1], Math.min(w * 0.3, w - x0 + 6));
     }
   }
 
@@ -173,8 +205,12 @@ export class Anchors {
       this.frame = REFRESH;
       this.refresh();
     }
-    const [it, ir, ib, il] = this.inset;
+    const it = this.dyn[0];
+    const ir = this.dyn[1];
+    const ib = this.dyn[2];
+    const il = this.dyn[3];
     this.nPlaced = 0;
+    for (const a of this.map.values()) a.n = 1;
     for (const a of this.map.values()) {
       if (!a.el) continue;
       this.v.set(a.x, a.y, a.z).project(cam);
@@ -225,10 +261,12 @@ export class Anchors {
           }
         }
       }
+      let under = false;
       if (vis && this.nRects) {
         const hi = this.hit(a, sx, sy);
         if (hi >= 0) {
-          if (a.mode === 'free') vis = false;
+          // a free label under a HUD panel fades (it is behind the panel, not cut by it)
+          if (a.mode === 'free') under = true;
           else {
             // slide out from under the panel (twice: it may land on a neighbour)
             this.out.x = sx;
@@ -241,24 +279,50 @@ export class Anchors {
           }
         }
       }
+      if (vis && a.dx1 >= 0) {
+        // never cut by the screen edge: the whole label stays 8 px inside
+        const M = 8;
+        if (sx + a.dx0 < M) sx = M - a.dx0;
+        else if (sx + a.dx1 > this.w - M) sx = this.w - M - a.dx1;
+        if (sy + a.dy0 < M) sy = M - a.dy0;
+        else if (sy + a.dy1 > this.h - M) sy = this.h - M - a.dy1;
+      }
       if (vis && a.mode !== 'free' && a.dx1 >= 0) {
-        // two pills clamped to the same edge: slide this one past the other
-        for (let i = 0; i < this.nPlaced; i++) {
+        // two markers clamped to the same edge: the same kind merges into one (a count),
+        // others slide past each other
+        for (let i = 0; i < this.nPlaced && vis; i++) {
           const o = i * 4;
           const x0 = sx + a.dx0, x1 = sx + a.dx1, y0 = sy + a.dy0, y1 = sy + a.dy1;
           if (x1 <= this.placed[o] || x0 >= this.placed[o + 2] || y1 <= this.placed[o + 1] || y0 >= this.placed[o + 3]) continue;
+          const other = this.placedA[i];
+          if (off && other && other.off && a.group && other.group === a.group) {
+            other.n++;
+            vis = false;
+            break;
+          }
           const below = (y0 + y1) / 2 >= (this.placed[o + 1] + this.placed[o + 3]) / 2;
           // toward the screen centre when that is free, otherwise the other way
           const down = below || sy < this.h / 2;
           sy += down ? this.placed[o + 3] + 4 - y0 : this.placed[o + 1] - 4 - y1;
+          // slid onto a HUD panel: an off-screen marker of a known kind joins the one it hit
+          if (off && this.nRects && this.hit(a, sx, sy) >= 0) {
+            if (other && a.group && other.group === a.group) other.n++;
+            vis = false;
+          }
         }
-        if (this.nPlaced < MAX_RECTS) {
-          const o = this.nPlaced++ * 4;
+        if (vis && this.nPlaced < MAX_RECTS) {
+          const o = this.nPlaced * 4;
+          this.placedA[this.nPlaced++] = a;
           this.placed[o] = sx + a.dx0;
           this.placed[o + 1] = sy + a.dy0;
           this.placed[o + 2] = sx + a.dx1;
           this.placed[o + 3] = sy + a.dy1;
         }
+      }
+      if (under !== a.under) {
+        a.under = under;
+        if (under) a.el.setAttribute('data-under', '');
+        else a.el.removeAttribute('data-under');
       }
       if (off !== a.off) {
         a.off = off;
@@ -278,6 +342,14 @@ export class Anchors {
         a.sy = sy;
         a.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
       }
+    }
+    // merged markers show how many fields they stand for ("3")
+    for (const a of this.map.values()) {
+      const n = a.shown && a.off ? a.n : 1;
+      if (n === a.nShown || !a.el) continue;
+      a.nShown = n;
+      if (n > 1) a.el.setAttribute('data-n', String(n));
+      else a.el.removeAttribute('data-n');
     }
   }
 }

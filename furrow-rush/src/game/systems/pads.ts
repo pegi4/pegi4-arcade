@@ -12,6 +12,10 @@ import { damp, fmt } from '../util';
 import { closestOnSpan } from '../vehicles/kinematics';
 import { merge, paint, T } from '../vehicles/meshes/parts';
 
+/** Pads within this range (m) of the driven machine may show a full card. */
+const CARD_RANGE = 22;
+/** A machine this close to a pad it is not parked on covers its label: fade it. */
+const FADE_R = 5.5;
 const _m = new THREE.Matrix4();
 const _c = new THREE.Color();
 const _p = new THREE.Vector3();
@@ -151,7 +155,8 @@ export function padsSystem(): System {
       discs.setMatrixAt(i, _m);
       _c.setHex(locked ? PAL.padLocked : price === null ? 0xd8f0c8 : ctx.economy.money >= price ? 0xffffff : 0xffd8c8);
       discs.setColorAt(i, _c);
-      ctx.fx.anchors.set('pad:' + p.id, p.x, 1.4, p.z);
+      // parked on it: the label rides above the machine instead of under it
+      ctx.fx.anchors.set('pad:' + p.id, p.x, p.near ? 5.2 : 1.4, p.z);
       i++;
     }
     discs.count = i;
@@ -167,11 +172,21 @@ export function padsSystem(): System {
     } else ring.visible = false;
   }
 
+  /** Squared distances of the visible pads to the driven machine (the 2 nearest get cards). */
+  const padD: number[] = [];
+
   function publish(): void {
     const views = ctx.hud.draft.pads;
     views.length = 0;
+    const k = ctx.garage.active().kin;
+    padD.length = 0;
+    for (const p of ctx.pads.list) if (p.visible()) padD.push((p.x - k.x) ** 2 + (p.z - k.z) ** 2);
+    padD.sort((a, b) => a - b);
+    // a card for the two nearest pads (within reach); every other pad shrinks to icon + price
+    const cardMax = Math.min(padD.length > 1 ? padD[1] : padD[0] ?? 0, CARD_RANGE * CARD_RANGE);
     for (const p of ctx.pads.list) {
       if (!p.visible()) continue;
+      const d2 = (p.x - k.x) ** 2 + (p.z - k.z) ** 2;
       const price = p.price();
       const lock = p.locked();
       views.push({
@@ -182,6 +197,9 @@ export function padsSystem(): System {
         state: lock ? 'locked' : price === null ? 'max' : ctx.economy.money >= price ? 'ok' : 'poor',
         progress: p.progress,
         near: p.near,
+        size: p.near || p.progress > 0 || d2 <= cardMax + 1e-6 ? 'card' : 'mini',
+        // the machine is right on the label but not paying here: see-through
+        fade: !p.near && d2 < FADE_R * FADE_R,
       });
     }
     ctx.hud.touch();

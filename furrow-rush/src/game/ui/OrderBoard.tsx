@@ -150,8 +150,9 @@ function useAnchor(ctx: GameCtx, id: string, mode: AnchorMode) {
 }
 
 function BoardLabel({ ctx, m }: { ctx: GameCtx; m: MarketView }) {
-  // until the board was first opened it stays findable from anywhere
-  const ref = useAnchor(ctx, 'mk:board', m.discover ? 'edge' : 'free');
+  // the HUD's Orders button (right edge) already finds the board: the label only
+  // shows over the board itself, never as another pill on the screen edge
+  const ref = useAnchor(ctx, 'mk:board', 'free');
   return (
     <div ref={ref} className="anchor">
       <div className={`mk-label ${m.discover || m.fresh ? 'hot' : ''}`}>

@@ -368,7 +368,7 @@ export function chaserSystem(): System<ChaserSlice> {
           break;
         }
         const f = ctx.fields.byId[comb.fieldId];
-        const lat = Math.max(CHASER.lat, WIDTHS[Math.min(4, ctx.shop.level('header'))] / 2 + CHASER.latPad);
+        const lat = Math.max(CHASER.lat, WIDTHS[Math.min(WIDTHS.length - 1, ctx.shop.level('header'))] / 2 + CHASER.latPad);
         sideT -= dt;
         if (sideT <= 0) {
           sideT = 0.5;

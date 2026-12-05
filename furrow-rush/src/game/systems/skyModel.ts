@@ -104,12 +104,16 @@ export function standingRipe(f: Field): number {
   return n;
 }
 
-/** The storm's target: the owned field with the most ripe cells, else the most sown, else the biggest. */
-export function pickStormTarget(fields: readonly Field[]): Field | null {
+/**
+ * The storm's target: the owned field with the most ripe cells, else the most sown, else
+ * the biggest. `skip` leaves out fields the player does not drive (crew-run): the
+ * danger is only ever announced for, and applied to, a field the player can defend.
+ */
+export function pickStormTarget(fields: readonly Field[], skip?: (f: Field) => boolean): Field | null {
   let best: Field | null = null;
   let bestScore = -1;
   for (const f of fields) {
-    if (!f.owned) continue;
+    if (!f.owned || (skip && skip(f))) continue;
     const score = f.ripeCount * 1e6 + f.counts[STAGE.SOWN] * 10 + f.cells / 1e4;
     if (score > bestScore) {
       bestScore = score;
@@ -187,6 +191,9 @@ export function fertShare(f: Field): number {
   return sown ? fert / sown : 0;
 }
 
+/** CROP SAVED multiplier for a storm streak: +50% per storm beaten in a row, up to ×3. */
+export const streakMult = (streak: number) => 1 + 0.5 * Math.min(4, Math.max(0, streak));
+
 /** Flock size for a farm level: 2..3 early, up to 6 later. */
 export function flockSize(rnd: () => number, level: number): number {
   const hi = Math.min(CROWS.max, CROWS.min + 1 + Math.floor(Math.max(0, level - 2) / 2));
@@ -216,6 +223,8 @@ export interface SkySlice {
   /** Storm counter: the first storm after L7 is forced. */
   storms: number;
   saved: number;
+  /** Storms beaten in a row (each one raises the next CROP SAVED bonus). */
+  streak: number;
   flattened: number;
 }
 
@@ -228,7 +237,7 @@ export interface CrowsSlice {
 
 const FIELD_IDS: readonly FieldId[] = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8'];
 
-export const skyDefault = (): SkySlice => ({ seen: 0, next: -1, kind: '', phase: 0, t: 0, target: '', riskCells: 0, riskValue: 0, day: DAY.secs * 0.3, storms: 0, saved: 0, flattened: 0 });
+export const skyDefault = (): SkySlice => ({ seen: 0, next: -1, kind: '', phase: 0, t: 0, target: '', riskCells: 0, riskValue: 0, day: DAY.secs * 0.3, storms: 0, saved: 0, streak: 0, flattened: 0 });
 
 export function sanitizeSky(raw: unknown): SkySlice {
   const o = isObj(raw) ? raw : {};
@@ -248,6 +257,7 @@ export function sanitizeSky(raw: unknown): SkySlice {
     day: clampNum(o.day, 0, DAY.secs, false, DAY.secs * 0.3),
     storms: clampNum(o.storms, 0, 1e9, true, 0),
     saved: clampNum(o.saved, 0, 1e9, true, 0),
+    streak: clampNum(o.streak, 0, 1e6, true, 0),
     flattened: clampNum(o.flattened, 0, 1e12, true, 0),
   };
 }

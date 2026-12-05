@@ -1,6 +1,7 @@
 // Shop (order 400): upgrade tracks become pay pads in the Workshop row and every
 // locked field gets a FOR SALE pad at its gate (DESIGN §6.2-6.3).
-import { FIELD_ECON, TRACKS } from '../config/economy';
+import { FIELD_ECON, TRACKS, WIDTH_GATES } from '../config/economy';
+import { WIDTHS } from '../config/vehicles';
 import type { GameCtx, ShopTrack } from '../ctx';
 import type { System } from '../registry';
 import { clampNum, isObj } from '../save/sanitize';
@@ -28,7 +29,11 @@ export function shopSystem(): System<ShopSlice> {
         const l = ctx.shop.level(t.id);
         return l >= t.max ? null : t.cost(l);
       },
-      locked: () => null,
+      locked: () => {
+        const l = ctx.shop.level(t.id);
+        const g = l < t.max && t.gate ? t.gate(l) : 0;
+        return g > ctx.unlocks.level ? `L${g}` : null;
+      },
       visible: () => true,
       onBuy: () => {
         const l = Math.min(t.max, ctx.shop.level(t.id) + 1);
@@ -67,6 +72,10 @@ export function shopSystem(): System<ShopSlice> {
       ctx.shop.onAdd = trackPad;
       for (const p of ctx.shop.tracks) trackPad(p);
       TRACKS.forEach((t, i) => ctx.shop.addTrack({ ...t, x: WORKSHOP.pads[i].x, z: WORKSHOP.pads[i].z }));
+      // the late width tiers are level unlocks (the LEVEL card lists them)
+      for (let l = 0; l < WIDTH_GATES.length; l++) {
+        if (WIDTH_GATES[l] > 1) ctx.unlocks.add({ level: WIDTH_GATES[l], id: `shop:width${l + 1}`, label: `Header + Toolbar ${WIDTHS[l + 1]} m 📏` });
+      }
       for (const e of FIELD_ECON) {
         if (e.price <= 0) continue;
         const L = FIELD_BY_ID[e.id];

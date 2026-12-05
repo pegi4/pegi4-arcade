@@ -125,6 +125,22 @@ function Empty({ c }: { c: CrewState }) {
   );
 }
 
+/** You vs crew: real $/min over the last 5 minutes (hands earn at most ~60% of you on a field). */
+function YouVsCrew({ c }: { c: CrewState }) {
+  const total = c.you + c.crewReal;
+  const youW = total > 0 ? Math.round((c.you / total) * 100) : 50;
+  return (
+    <div className="crew-vs">
+      <span className="you-t">🙋 You ${fmt(c.you)}/min</span>
+      <span className="crew-vs-bar">
+        <i className="you" style={{ width: `${youW}%` }} />
+        <i className="crew" style={{ width: `${100 - youW}%` }} />
+      </span>
+      <span className="crew-t">👷 ${fmt(c.crewReal)}/min</span>
+    </div>
+  );
+}
+
 /** Bottom sheet: the whole crew, or "who runs this field?" after holding a ring. */
 export function CrewSheet() {
   const c = useCrew();
@@ -143,6 +159,7 @@ export function CrewSheet() {
           ✕
         </button>
       </div>
+      {sh.mode === 'list' && c.hands.length > 0 && <YouVsCrew c={c} />}
       {sh.mode === 'field' ? (
         <FieldMode c={c} />
       ) : c.hands.length ? (
@@ -156,15 +173,15 @@ export function CrewSheet() {
       )}
       <div className="crew-foot">
         <span>
-          🌙 {c.hours} h night shift · {Math.round(CREW.offline.share * 100)}% pay{c.night < c.nightMax ? ' · upgrade at the Bunkhouse' : ' · MAX'}
+          🌙 {c.hours} h away · {Math.round(CREW.offline.share * 100)}% pay{c.night < c.nightMax ? ' · ⬆ at 🏠' : ' · MAX'}
         </span>
         {c.chaser.owned && (
           <span>
-            🚜 Chaser: {c.chaser.icon} {c.chaser.state} · {Math.round(c.chaser.fill * 100)}%
+            🚜 Chaser {c.chaser.icon} {c.chaser.state} {Math.round(c.chaser.fill * 100)}%
           </span>
         )}
         {sh.mode === 'list' && c.hands.length > 0 && (
-          <span>{c.nextCost === null ? 'Crew complete!' : c.hands.length >= c.cap ? 'Buy a field to hire more' : `Next hand $${fmt(c.nextCost)} at the Bunkhouse`}</span>
+          <span>{c.nextCost === null ? '👷 Crew complete!' : c.hands.length >= c.cap ? '👷 Buy a field to hire more' : `👷 Next hand $${fmt(c.nextCost)} at 🏠`}</span>
         )}
         {c.hands.length > 0 && <span className="crew-tip">Tip: hands earn most on fast crops (wheat) · hold a field ring to choose who runs it</span>}
       </div>

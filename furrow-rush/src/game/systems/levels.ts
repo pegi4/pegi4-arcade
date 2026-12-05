@@ -48,18 +48,26 @@ export function levelsSystem(): System<LevelSlice> {
       st.bonusXp = u.bonusXp;
       const want = levelFor(u.xp);
       if (want > u.level) {
-        u.level++;
-        st.level = u.level;
-        const lines = u.at(u.level);
-        // M2 levels can unlock 4-5 things: the banner names two, the modules toast the rest
-        const more = lines.length > 2 ? ` • +${lines.length - 2} more` : '';
-        ctx.hud.banner(`LEVEL ${u.level}!`, lines.slice(0, 2).join(' • ') + more || 'Farm level up', 'level');
+        // several levels at once (a big sale, an offline return): ONE card for all of them
+        const from = u.level;
+        const lines: string[] = [];
+        while (u.level < want) {
+          u.level++;
+          st.level = u.level;
+          const at = u.at(u.level);
+          for (const l of at) lines.push(l);
+          ctx.bus.emit('levelUp', { level: u.level, unlocks: at });
+        }
+        const jump = u.level - from;
+        const title = jump > 1 ? `LEVEL ${u.level}! (+${jump})` : `LEVEL ${u.level}!`;
+        // two unlocks fit the subtitle; more become a list on the card
+        const sub = lines.length === 0 ? 'Farm level up' : lines.length <= 2 ? lines.join(' • ') : `+${lines.length} unlocks`;
+        ctx.hud.banner(title, sub, 'level', '', lines.length > 2 ? lines.slice(0, 8) : []);
         ctx.sfx.fanfare();
         ctx.fx.juice.haptic([40, 30, 80]);
         ctx.fx.juice.shake(0.25);
         const v = ctx.garage.active().kin;
         ctx.fx.particles.emit('confetti', v.x, 3, v.z, 50);
-        ctx.bus.emit('levelUp', { level: u.level, unlocks: lines });
         ctx.saveNow();
       }
       const d = ctx.hud.draft;

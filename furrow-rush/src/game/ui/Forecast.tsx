@@ -5,7 +5,7 @@ import { useCallback, useSyncExternalStore, type CSSProperties } from 'react';
 import type { GameCtx } from '../ctx';
 import { mmss } from '../util';
 import type { PanelProps } from './panels';
-import { skyHud, type MarkView } from './skyHud';
+import { liveText, skyHud, type MarkView } from './skyHud';
 import './sky.css';
 
 const useSky = () => useSyncExternalStore(skyHud.subscribe, skyHud.getState);
@@ -99,14 +99,15 @@ export function SkyTint() {
 
 /** Big weather announcement (forecasts, golden hour, hail, crop saved). */
 export function SkyAlert() {
-  const a = useSky().alert;
+  const s = useSky();
+  const a = s.alert;
   if (!a) return null;
   return (
-    <div key={a.id} className={`sky-alert sky-alert-${a.kind}`}>
+    <div key={a.id} className={`sky-alert sky-alert-${a.kind}`} style={{ '--alert-out': `${a.secs - 0.35}s` } as CSSProperties}>
       <div className="sky-alert-ico">{a.icon}</div>
       <div className="sky-alert-body">
-        <div className="sky-alert-title">{a.title}</div>
-        {a.sub && <div className="sky-alert-sub">{a.sub}</div>}
+        <div className="sky-alert-title">{liveText(a.title, s.alertSecs)}</div>
+        {a.sub && <div className="sky-alert-sub">{liveText(a.sub, s.alertSecs)}</div>}
       </div>
     </div>
   );

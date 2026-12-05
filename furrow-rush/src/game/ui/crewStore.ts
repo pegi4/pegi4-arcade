@@ -61,6 +61,9 @@ export interface CrewState {
   nextCost: number | null;
   /** Total expected $/min of the crew. */
   rate: number;
+  /** What the player made per minute themselves (last 5 minutes), and the crew's real pay over the same window. */
+  you: number;
+  crewReal: number;
   earned: number;
   fields: FieldChip[];
   tags: CrewTag[];
@@ -99,6 +102,8 @@ export class CrewStore {
     cap: 0,
     nextCost: null,
     rate: 0,
+    you: 0,
+    crewReal: 0,
     earned: 0,
     fields: [],
     tags: [],

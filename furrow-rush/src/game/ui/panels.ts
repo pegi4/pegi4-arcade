@@ -23,6 +23,7 @@ import { PriceArrows } from './PriceArrows';
 import { Forecast, SkyAlert, SkyMarks, SkyTint } from './Forecast';
 import { AlmanacLabel } from './AlmanacSheet';
 import { MetaSheet, TrophyButton, UnlockCard } from './Trophies';
+import { BountyTag, FestivalCard, ParChip } from './Challenges';
 
 export type Slot = 'topLeft' | 'topCenter' | 'topRight' | 'rightEdge' | 'bottomDock' | 'aboveDock' | 'center' | 'sheet' | 'modal' | 'worldOverlay';
 
@@ -75,4 +76,7 @@ export const PANELS: Panel[] = [
   { id: 'metaCard', slot: 'center', Component: UnlockCard },
   { id: 'metaButton', slot: 'modal', Component: TrophyButton },
   { id: 'metaSheet', slot: 'modal', Component: MetaSheet },
+  { id: 'parChip', slot: 'topCenter', Component: ParChip },
+  { id: 'bountyTag', slot: 'worldOverlay', Component: BountyTag },
+  { id: 'festival', slot: 'modal', Component: FestivalCard },
 ];

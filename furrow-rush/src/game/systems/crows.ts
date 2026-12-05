@@ -216,8 +216,11 @@ export function crowsSystem(): System<CrowsSlice> {
     }
   }
 
+  /** Crew-run fields are not the player's to defend: crows never pick them. */
+  const crewRun = (f: Field) => ctx.fields.claimed.has(f.id);
+
   function trySpawnOn(f: Field | null): void {
-    if (!f || !f.owned || flock.active || cool > 0) return;
+    if (!f || !f.owned || crewRun(f) || flock.active || cool > 0) return;
     if (freshCells(f) < CROWS.minFresh) return;
     startFlock(f);
   }
@@ -335,7 +338,7 @@ export function crowsSystem(): System<CrowsSlice> {
           const f = pendingField;
           pendingField = null;
           pending = -1;
-          if (f && f.owned && !flock.active && freshCells(f) >= CROWS.minFresh) startFlock(f);
+          if (f && f.owned && !crewRun(f) && !flock.active && freshCells(f) >= CROWS.minFresh) startFlock(f);
         }
       }
       if (unlocked() && !flock.active) {
@@ -348,6 +351,7 @@ export function crowsSystem(): System<CrowsSlice> {
             let bestN = CROWS.minFresh - 1;
             for (let k = 0; k < ctx.fields.list.length; k++) {
               const f = ctx.fields.list[k];
+              if (crewRun(f)) continue;
               const n = freshCells(f);
               if (n > bestN) {
                 bestN = n;
@@ -384,7 +388,8 @@ export function crowsSystem(): System<CrowsSlice> {
         }
         // a flock whose seed got ploughed under or harvested gives up
         const f = flock.field;
-        if (flock.active && f && (!f.owned || f.counts[STAGE.SOWN] === 0)) {
+        // ...or whose field a farmhand took over (never a loss the player could not stop)
+        if (flock.active && f && (!f.owned || f.counts[STAGE.SOWN] === 0 || (crewRun(f) && flock.ate === 0))) {
           for (let i = 0; i < MAX_CROWS; i++) if (state[i] === GROUND || state[i] === FLY_IN) state[i] = LEAVE;
           flock.left = 0;
           flock.active = false;

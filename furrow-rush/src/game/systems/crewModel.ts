@@ -44,11 +44,13 @@ export interface Hand {
   sowCrop: CropId;
   /** Lifetime $ this hand made (after wages). */
   earned: number;
+  /** No field yet: takes the first one allowed (never a fresh buy). */
+  auto: boolean;
 }
 
 export const newHand = (field: FieldId | null): Hand => ({
   field, op: null, mode: 'rest', timer: 0, strip: 0, prev: 0, pos: 0, col: 0, dir: 1, w: 4, checked: false, passCells: 0,
-  tank: 0, value: 0, crop: null, sold: false, sowCrop: 'wheat', earned: 0,
+  tank: 0, value: 0, crop: null, sold: false, sowCrop: 'wheat', earned: 0, auto: false,
 });
 
 /** What the model needs from the game (all closures built once). */
@@ -318,16 +320,24 @@ export function handPose(h: Hand, f: Field, out: HandPose): void {
   out.visible = true;
 }
 
-/** Status line for the HUD: what the hand is doing now. */
-export function handStatus(h: Hand, f: Field | null): { icon: string; text: string; pct: number } {
-  if (!f) return { icon: '🛏️', text: 'Resting', pct: 0 };
-  if (h.mode === 'trip') return { icon: '🚚', text: h.sold ? 'Coming back' : 'Selling', pct: 1 };
+/** Status line for the HUD: what the hand is doing now. `pct` is exactly the % in the text. */
+export function handStatus(h: Hand, f: Field | null, tripTotal = 0): { icon: string; text: string; pct: number } {
+  if (!f) return { icon: h.auto ? '⏳' : '🛏️', text: h.auto ? 'Waiting for a field' : 'Resting', pct: 0 };
+  const pc = (p: number) => Math.max(0, Math.min(100, Math.floor(p * 100)));
+  if (h.mode === 'trip') {
+    // the round trip to the pit: there (selling) and back
+    const p = tripTotal > 0 ? pc(1 - h.timer / tripTotal) : 100;
+    return { icon: '🚚', text: h.sold ? `Coming back ${p}%` : `To the pit ${p}%`, pct: p / 100 };
+  }
   const ph = f.phase();
-  if (ph === 'grow') return { icon: f.cropDef.icon, text: 'Growing', pct: f.progress('grow') };
-  const p = f.progress(ph);
+  if (ph === 'grow') {
+    const p = pc(f.progress('grow'));
+    return { icon: f.cropDef.icon, text: `Growing ${p}%`, pct: p / 100 };
+  }
+  const p = pc(f.progress(ph));
   const verb = ph === 'till' ? 'Tilling' : ph === 'seed' ? 'Sowing' : 'Harvesting';
   const icon = ph === 'till' ? '🚜' : ph === 'seed' ? '🌱' : '🌾';
-  return { icon, text: `${verb} ${Math.floor(p * 100)}%`, pct: p };
+  return { icon, text: `${verb} ${p}%`, pct: p / 100 };
 }
 
 // ---- crop rotation and field choice -----------------------------------------
@@ -349,22 +359,43 @@ export function pushCrop(hist: CropId[], crop: CropId): void {
   if (hist.length > 2) hist.length = 2;
 }
 
-/** A new hand takes the owned field you worked least recently (ties: the bigger field). */
-export function pickField(owned: readonly FieldId[], taken: ReadonlySet<string>, last: Readonly<Record<string, number>>): FieldId | null {
-  let best: FieldId | null = null;
-  let bt = Infinity;
-  let bi = -1;
-  for (const id of owned) {
-    if (taken.has(id)) continue;
-    const t = last[id] ?? -1;
-    const i = FIELD_ORDER.indexOf(id);
-    if (t < bt || (t === bt && i > bi)) {
-      best = id;
-      bt = t;
-      bi = i;
+export interface PickOpts {
+  /** $ one cycle of the field makes (the hand gets the field worth least). */
+  value: Readonly<Record<string, number>>;
+  /** Farm clock when each field was bought (fields bought within `freshSecs` are never picked). */
+  bought: Readonly<Record<string, number>>;
+  now: number;
+  freshSecs: number;
+  /** Fields the player worked within this many seconds are skipped while another is free. */
+  busySecs: number;
+}
+
+/**
+ * A new hand takes the owned field worth the least per cycle: your big fields stay
+ * yours. Never a field bought in the last few minutes; a field you are working right
+ * now only when nothing else is free. Ties: the one you worked least recently.
+ */
+export function pickField(owned: readonly FieldId[], taken: ReadonlySet<string>, last: Readonly<Record<string, number>>, o: PickOpts): FieldId | null {
+  const pick = (allowBusy: boolean): FieldId | null => {
+    let best: FieldId | null = null;
+    let bv = Infinity;
+    let bt = Infinity;
+    for (const id of owned) {
+      if (taken.has(id)) continue;
+      const b = o.bought[id];
+      if (b !== undefined && o.now - b < o.freshSecs) continue;
+      const t = last[id] ?? -1;
+      if (!allowBusy && t >= 0 && o.now - t < o.busySecs) continue;
+      const v = o.value[id] ?? 0;
+      if (v < bv - 1e-6 || (Math.abs(v - bv) <= 1e-6 && t < bt)) {
+        best = id;
+        bv = v;
+        bt = t;
+      }
     }
-  }
-  return best;
+    return best;
+  };
+  return pick(false) ?? pick(true);
 }
 
 // ---- save slice ---------------------------------------------------------------
@@ -381,6 +412,8 @@ export interface HandSave {
   crop: CropId | null;
   sowCrop: CropId;
   earned: number;
+  /** Waiting for a field it may take (hired while every field was fresh or taken). */
+  auto?: boolean;
 }
 
 export interface CrewSlice {
@@ -397,9 +430,11 @@ export interface CrewSlice {
   hints: number;
   /** Lifetime crew earnings. */
   earned: number;
+  /** Farm clock when each field was bought (a fresh buy is never handed to a new hand). */
+  bought: Record<string, number>;
 }
 
-export const crewDefault = (): CrewSlice => ({ hands: [], night: 0, last: {}, hist: {}, pending: 0, hints: 0, earned: 0 });
+export const crewDefault = (): CrewSlice => ({ hands: [], night: 0, last: {}, hist: {}, pending: 0, hints: 0, earned: 0, bought: {} });
 
 const OPS_OK: OpId[] = ['cultivate', 'sow', 'harvest'];
 
@@ -428,6 +463,7 @@ export function sanitizeCrew(raw: unknown, maxHands: number): CrewSlice {
         crop: cropOk(v.crop) ? v.crop : null,
         sowCrop: cropOk(v.sowCrop) ? v.sowCrop : 'wheat',
         earned: clampNum(v.earned, 0, 1e15, false, 0),
+        auto: !field && v.auto === true,
       });
     }
   }
@@ -442,6 +478,7 @@ export function sanitizeCrew(raw: unknown, maxHands: number): CrewSlice {
   out.pending = clampNum(o.pending, 0, 1e15, false, 0);
   out.hints = clampNum(o.hints, 0, 1 << 20, true, 0);
   out.earned = clampNum(o.earned, 0, 1e15, false, 0);
+  if (isObj(o.bought)) for (const [k, v] of Object.entries(o.bought)) if (ids.has(k)) out.bought[k] = clampNum(v, 0, 1e12, false, 0);
   return out;
 }
 
@@ -459,6 +496,7 @@ export function handFromSave(s: HandSave): Hand {
   h.crop = s.crop;
   h.sowCrop = s.sowCrop;
   h.earned = s.earned;
+  h.auto = !!s.auto && !s.field;
   // a short "getting going" beat on load; grain on board goes to the pit first
   h.mode = 'swap';
   h.timer = 1;
@@ -468,5 +506,5 @@ export function handFromSave(s: HandSave): Hand {
 
 export function handToSave(h: Hand): HandSave {
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  return { field: h.field, op: h.op, strip: h.strip, pos: r2(h.pos), dir: h.dir, w: h.w, tank: r2(h.tank), value: r2(h.value), crop: h.crop, sowCrop: h.sowCrop, earned: r2(h.earned) };
+  return { field: h.field, op: h.op, strip: h.strip, pos: r2(h.pos), dir: h.dir, w: h.w, tank: r2(h.tank), value: r2(h.value), crop: h.crop, sowCrop: h.sowCrop, earned: r2(h.earned), ...(h.auto ? { auto: true } : {}) };
 }

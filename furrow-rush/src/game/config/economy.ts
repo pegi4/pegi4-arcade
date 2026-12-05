@@ -83,7 +83,13 @@ export interface TrackDef {
   cost(level: number): number;
   /** What buying level `to` changes, for the upgrade stamp ("HEADER 4 m → 6 m!"). */
   effect(to: number): string;
+  /** Farm level needed to buy level `level + 1` (late-game tiers); omitted: none. */
+  gate?(level: number): number;
 }
+
+/** Late width tiers: Lv5 (14 m) opens at L14, Lv6 (16 m) at L16. */
+export const WIDTH_GATES = [0, 0, 0, 0, 14, 16];
+const widthGate = (l: number) => WIDTH_GATES[Math.min(l, WIDTH_GATES.length - 1)];
 
 const w = (l: number) => WIDTHS[Math.min(l, WIDTHS.length - 1)];
 const pct = (l: number) => Math.round((engineMult(l) - 1) * 100);
@@ -91,8 +97,8 @@ const pct = (l: number) => Math.round((engineMult(l) - 1) * 100);
 const fixed = (list: number[]) => (l: number) => list[Math.min(l, list.length - 1)];
 
 export const TRACKS: TrackDef[] = [
-  { id: 'header', name: 'Header', icon: '🌾', max: 4, cost: fixed([600, 3000, 15000, 70000]), effect: (l) => `HEADER ${w(l - 1)} m → ${w(l)} m!` },
-  { id: 'toolbar', name: 'Toolbar', icon: '🔧', max: 4, cost: fixed([500, 2500, 12000, 55000]), effect: (l) => `TOOLBAR ${w(l - 1)} m → ${w(l)} m!` },
+  { id: 'header', name: 'Header', icon: '🌾', max: 6, cost: fixed([600, 3000, 15000, 70000, 260000, 900000]), effect: (l) => `HEADER ${w(l - 1)} m → ${w(l)} m!`, gate: widthGate },
+  { id: 'toolbar', name: 'Toolbar', icon: '🔧', max: 6, cost: fixed([500, 2500, 12000, 55000, 200000, 700000]), effect: (l) => `TOOLBAR ${w(l - 1)} m → ${w(l)} m!`, gate: widthGate },
   { id: 'tank', name: 'Grain Tank', icon: '🛢️', max: 8, cost: (l) => curve(250, 1.7, l, 6), effect: (l) => `TANK ${tankCap(l - 1)} → ${tankCap(l)}!` },
   // the first levels stay cheap (early game), the top ones are a real mid-game buy
   { id: 'engine', name: 'Engine', icon: '⚙️', max: 10, cost: fixed([300, 480, 768, 1230, 2600, 5000, 9000, 14000, 20000, 28000]), effect: (l) => `ENGINE +${pct(l - 1)}% → +${pct(l)}% SPEED!` },

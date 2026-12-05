@@ -517,6 +517,11 @@ export interface GameCtx {
   save: SaveData;
   flags: { dev: boolean; bench: boolean; fps: boolean; fresh: boolean };
   saveNow(): void;
+  /**
+   * Start a new farm (Harvest Festival): saves, hands the current slices to `make`,
+   * writes a save holding only the slices it returns (no fields), and reloads.
+   */
+  restart(make: (slices: Record<string, unknown>) => Record<string, unknown>): void;
 }
 
 export interface CtxDeps {
@@ -534,12 +539,14 @@ export interface CtxDeps {
   save: SaveData;
   flags: GameCtx['flags'];
   saveNow(): void;
+  restart?: GameCtx['restart'];
 }
 
 export function createCtx(d: CtxDeps): GameCtx {
   const bus = new Bus();
   const noop = () => {};
   return {
+    restart: noop,
     ...d,
     clock: { farm: d.save.farm, real: 0, time: 0, away: 0, awayRaw: 0 },
     bus,

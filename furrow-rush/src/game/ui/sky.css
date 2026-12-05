@@ -443,7 +443,7 @@
   box-shadow: 0 5px 0 rgba(20, 30, 70, 0.45), 0 14px 30px rgba(20, 30, 60, 0.3);
   animation:
     sky-alert-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1),
-    sky-alert-out 0.3s ease-in 2.85s forwards;
+    sky-alert-out 0.3s ease-in var(--alert-out, 2.85s) forwards;
 }
 @keyframes sky-alert-in {
   from {
@@ -472,7 +472,7 @@
   animation:
     sky-alert-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1),
     sky-shake 0.12s linear 0.45s 4,
-    sky-alert-out 0.3s ease-in 2.85s forwards;
+    sky-alert-out 0.3s ease-in var(--alert-out, 2.85s) forwards;
 }
 .sky-alert-crows {
   background: linear-gradient(#6c6290, #3a3450);

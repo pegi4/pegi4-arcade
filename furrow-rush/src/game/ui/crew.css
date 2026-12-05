@@ -219,7 +219,35 @@
   display: block;
   height: 100%;
   border-radius: 4px;
-  transition: width 0.25s linear;
+}
+/* you vs crew: who makes more per minute */
+.crew-vs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.crew-vs-bar {
+  flex: 1;
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: rgba(107, 82, 56, 0.15);
+}
+.crew-vs-bar .you {
+  background: linear-gradient(#ffd35a, #f2a516);
+}
+.crew-vs-bar .crew {
+  background: linear-gradient(#8fc8ff, #4a8fd1);
+}
+.crew-vs .you-t {
+  color: #b77408;
+}
+.crew-vs .crew-t {
+  color: #2f6fb0;
 }
 .crew-status {
   font-size: 13px;
@@ -585,19 +613,15 @@
   .crew-earn small:last-child {
     display: none;
   }
-  /* the footer: one line */
+  /* the footer: short icon lines that wrap to two rows, never cut off */
   .crew-foot {
-    flex-wrap: nowrap;
-    overflow: hidden;
-    white-space: nowrap;
+    flex-wrap: wrap;
     font-size: 12px;
     padding-top: 4px;
-    gap: 10px;
+    gap: 1px 10px;
   }
   .crew-foot > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
+    white-space: nowrap;
   }
   .crew-tip {
     display: none;

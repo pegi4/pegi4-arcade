@@ -421,7 +421,7 @@ function runInner(minutes: number, o: Opts) {
     let pick: any = null;
     let pickCost = Infinity;
     for (const tr of TRACKS) {
-      if (lv[tr.id] >= tr.max) continue;
+      if (lv[tr.id] >= tr.max || (tr.gate && level < tr.gate(lv[tr.id]))) continue;
       if (tr.id === 'tank' && tankCap(lv.tank) > big * 0.6) continue;
       const c = tr.cost(lv[tr.id]);
       const weight = tr.id === 'engine' ? 1.6 : tr.id === 'toolbar' ? 1.2 : 1;

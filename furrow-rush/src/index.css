@@ -930,31 +930,31 @@ button {
 .ring-arrow {
   display: none;
 }
-/* off screen: a small pointer pill clamped to the screen edge */
+/* off screen: a small icon marker (no text) clamped to the screen edge, an arrow
+   toward the field; markers of the same kind merge into one with a count */
 .anchor[data-off] .ring {
-  width: auto;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 10px 0 6px;
-  border-radius: 15px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
   background: var(--panel);
   border: 2px solid var(--panel-edge);
   box-shadow: var(--shadow);
   animation: none;
+  scale: 1;
 }
-.anchor[data-off] .ring .ring-svg {
+.anchor[data-off] .ring .ring-svg,
+.anchor[data-off] .ring .ring-txt {
   display: none;
 }
 .anchor[data-off] .ring .ring-ico {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
 }
-.anchor[data-off] .ring .ring-txt {
-  position: static;
-  font-size: 13px;
-  padding-top: 2px;
+.anchor[data-off] .ring .ring-ico .ico-svg {
+  width: 20px;
+  height: 17px;
 }
 .anchor[data-off] .ring .ring-arrow {
   display: block;
@@ -963,15 +963,50 @@ button {
   top: 50%;
   width: 0;
   height: 0;
-  margin: -7px 0 0 -7px;
-  border: 7px solid transparent;
-  border-left: 10px solid var(--gold-deep);
-  transform: rotate(var(--a, 0rad)) translateX(46px);
-  transform-origin: 7px 7px;
+  margin: -6px 0 0 -6px;
+  border: 6px solid transparent;
+  border-left: 9px solid var(--gold-deep);
+  transform: rotate(var(--a, 0rad)) translateX(24px);
+  transform-origin: 6px 6px;
 }
-.anchor[data-off] .ring-ripe,
-.anchor[data-off] .ring-over {
+.anchor[data-off] .ring-ripe {
   border-color: var(--gold);
+  background: #fff3c4;
+}
+.anchor[data-off] .ring-over {
+  border-color: #f07a2a;
+  background: #ffe0c8;
+}
+.anchor[data-off] .ring-over .ring-arrow {
+  border-left-color: #f07a2a;
+}
+.anchor[data-off] .ring-work .ring-arrow,
+.anchor[data-off] .ring-idle .ring-arrow {
+  border-left-color: #4a8fd1;
+}
+/* merged markers: how many fields this one stands for */
+.anchor[data-n]::after {
+  content: attr(data-n);
+  position: absolute;
+  left: 8px;
+  top: -24px;
+  min-width: 18px;
+  height: 18px;
+  padding: 1px 4px 0;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: #e9554d;
+  color: #fff;
+  border: 2px solid #fff;
+  font-weight: 800;
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+}
+/* a world label behind a HUD panel fades instead of poking out from under it */
+.anchor[data-under] {
+  opacity: 0.18;
+  transition: opacity 0.2s;
 }
 /* locked fields: a FOR SALE sign floating over the haze */
 /* a small tag: the field's pay pad label carries the name and price */
@@ -1086,6 +1121,31 @@ button {
   scale: 1.15;
   border-color: var(--gold);
 }
+/* far pads: a small icon + price chip */
+.pad-label.pad-mini {
+  flex-direction: row;
+  gap: 3px;
+  padding: 1px 7px 0 4px;
+  border-radius: 11px;
+  opacity: 0.88;
+}
+.pad-mini .pad-ico {
+  font-size: 13px;
+}
+.pad-mini .pad-ico .ico-svg {
+  width: 16px;
+  height: 13px;
+}
+.pad-mini .pad-price {
+  font-size: 12px;
+}
+/* the driven machine stands on the label: see-through */
+.pad-label.fade {
+  opacity: 0.3;
+}
+.pad-label {
+  transition: scale 0.15s, opacity 0.2s;
+}
 
 /* ---- banner + stamp ------------------------------------------------------ */
 .banner {
@@ -1098,12 +1158,46 @@ button {
   background: linear-gradient(#ffcf4a, #f2a516);
   border: 3px solid #fff;
   box-shadow: 0 5px 0 #b77408, 0 14px 30px rgba(60, 40, 10, 0.3);
-  animation: banner-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1), banner-out 0.3s ease-in 2s forwards;
+  animation: banner-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1), banner-out 0.3s ease-in calc(var(--banner-secs, 2.3s) - 0.3s) forwards;
 }
 .banner-level {
   background: linear-gradient(#8fe36d, #3d9a2f);
   box-shadow: 0 5px 0 #266b1c, 0 14px 30px rgba(20, 60, 10, 0.3);
-  animation: banner-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1), banner-out 0.3s ease-in 2.5s forwards;
+}
+/* a level card: one line per unlock, popping in one after another */
+.banner-unlocks {
+  list-style: none;
+  margin: 6px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+}
+.banner-unlocks li {
+  padding: 3px 10px 1px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.22);
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.25;
+  animation: unlock-in 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+@keyframes unlock-in {
+  from {
+    transform: translateX(-16px) scale(0.8);
+    opacity: 0;
+  }
+}
+@media (max-height: 500px) {
+  .banner-unlocks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 6px;
+  }
+  .banner-unlocks li {
+    font-size: 12px;
+  }
 }
 .banner-buy {
   background: linear-gradient(#7cc4ff, #3a87d6);
@@ -1875,5 +1969,15 @@ button {
   }
   .slot-rightEdge:has(> :nth-child(6)) > * {
     zoom: 0.45;
+  }
+}
+
+/* the crop picker is up (seeding): stamps and banners land below it, never on it */
+.hud:has(.crop-strip) .slot-center {
+  translate: 0 46px;
+}
+@media (max-height: 500px) {
+  .hud:has(.crop-strip) .slot-center {
+    translate: 0 36px;
   }
 }

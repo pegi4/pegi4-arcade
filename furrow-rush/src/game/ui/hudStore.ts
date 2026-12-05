@@ -56,6 +56,10 @@ export interface PadView {
   state: 'ok' | 'poor' | 'locked' | 'max';
   progress: number;
   near: boolean;
+  /** 'card': one of the 2 nearest pads (title + price); 'mini': icon + price only. */
+  size: 'card' | 'mini';
+  /** The driven machine stands over this pad's label: it fades. */
+  fade: boolean;
 }
 
 export interface BannerView {
@@ -64,6 +68,10 @@ export interface BannerView {
   sub: string;
   kind: 'field' | 'level' | 'goal' | 'finish' | 'buy';
   grade: string;
+  /** Unlock list (a level-up card); empty for plain banners. */
+  list: string[];
+  /** Seconds on screen. */
+  secs: number;
 }
 
 export interface ToastView {
@@ -169,7 +177,9 @@ export class HudStore {
   private listeners = new Set<Listener>();
   private dirty = false;
   private seq = 1;
-  private queue: Array<{ lane: 'banner' | 'stamp' | 'toast'; run: () => void }> = [];
+  private queue: Array<{ lane: 'banner' | 'stamp' | 'toast'; run: () => void; at: number }> = [];
+  /** Seconds since start (queue ages). */
+  private clock = 0;
   private gapT = 0;
   private bannerT = 0;
   private stampT = 0;
@@ -200,12 +210,14 @@ export class HudStore {
     return this.seq++;
   }
 
-  banner(title: string, sub: string, kind: BannerView['kind'], grade = ''): void {
+  banner(title: string, sub: string, kind: BannerView['kind'], grade = '', list: string[] = []): void {
     this.queue.push({
       lane: 'banner',
+      at: this.clock,
       run: () => {
-        this.draft.banner = { id: this.nextId(), title, sub, kind, grade };
-        this.bannerT = kind === 'level' ? 2.8 : 2.3;
+        const secs = kind === 'level' ? Math.min(5, 2.8 + 0.35 * Math.max(0, list.length - 2)) : 2.3;
+        this.draft.banner = { id: this.nextId(), title, sub, kind, grade, list, secs };
+        this.bannerT = secs;
         moment.claim(this.bannerT);
         this.flush(true);
       },
@@ -215,6 +227,7 @@ export class HudStore {
   toast(icon: string, text: string): void {
     this.queue.push({
       lane: 'toast',
+      at: this.clock,
       run: () => {
         const t = { id: this.nextId(), icon, text };
         // two on screen at most: M2 levels unlock several things at once, the rest wait
@@ -231,6 +244,7 @@ export class HudStore {
   stamp(text: string, kind: StampView['kind']): void {
     this.queue.push({
       lane: 'stamp',
+      at: this.clock,
       run: () => {
         this.draft.stamp = { id: this.nextId(), text, kind };
         this.stampT = 1.15;
@@ -242,6 +256,14 @@ export class HudStore {
   /** Release queued banners/stamps/toasts: one every QUEUE_GAP s, one banner and one stamp on screen at a time. */
   pump(dt: number): void {
     moment.tick(dt);
+    this.clock += dt;
+    // a busy minute (a multi-level jump, an offline return) must not replay old news for
+    // a minute after: banners that waited ~10 s and toasts that waited ~15 s are dropped
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const it = this.queue[i];
+      const age = this.clock - it.at;
+      if ((it.lane === 'banner' && age > BANNER_STALE) || (it.lane === 'toast' && age > TOAST_STALE) || (it.lane === 'stamp' && age > 4)) this.queue.splice(i, 1);
+    }
     this.gapT -= dt;
     this.bannerT -= dt;
     this.stampT -= dt;
@@ -259,3 +281,6 @@ export class HudStore {
 
 /** Seconds between two queued HUD moments. */
 export const QUEUE_GAP = 0.4;
+/** A queued banner older than this is dropped (s). */
+const BANNER_STALE = 10;
+const TOAST_STALE = 15;

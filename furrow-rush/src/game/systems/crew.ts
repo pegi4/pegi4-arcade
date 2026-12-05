@@ -4,7 +4,7 @@
 // fields you own; a new hand takes the field you worked least recently; holding a
 // field ring reassigns. The Chaser cart lives in systems/chaser.ts.
 import * as THREE from 'three';
-import { BUNK, CREW, HANDS, handRate, handSpeeds, hireCost, nightCost, nightGate, offlineEarnings, offlineHours, tripSecs, type CrewLevels, type HandSpeeds, type RateField } from '../config/crew';
+import { BUNK, CREW, HANDS, handCycle, handRate, handSpeeds, hireCost, nightCost, nightGate, offlineEarnings, offlineHours, tripSecs, type CrewLevels, type HandSpeeds, type RateField } from '../config/crew';
 import { CROPS } from '../config/crops';
 import { FIELD_ECON } from '../config/economy';
 import { COMBINE, TRACTOR } from '../config/vehicles';
@@ -78,6 +78,13 @@ export function crewSystem(): System<CrewSlice> {
   const ghosts: Ghost[] = [];
   let report: OfflineReport | null = null;
   let unlockedSeen = false;
+  /** Rolling 5-minute earnings, 10 s buckets: the player's own and the crew's (you vs crew). */
+  const youB = new Float64Array(30);
+  const crewB = new Float64Array(30);
+  let bucketT = 0;
+  let bucketI = 0;
+  let bucketsFilled = 1;
+  let autoPickT = 0;
   /** Long-press on a field ring. */
   let press: { id: number; x: number; y: number; field: FieldId; t0: number } | null = null;
 
@@ -137,14 +144,33 @@ export function crewSystem(): System<CrewSlice> {
     return r / crops.length;
   }
 
+  /** $ one cycle makes on a field (the rotation's average), for "the least valuable field". */
+  function cycleValue(f: Field): number {
+    const hist = histOf(f);
+    let v = 0;
+    for (const c of hist) {
+      const d = CROPS[c] ?? CROPS.wheat;
+      v += handCycle(rateField(f), d, ctx.economy.steadyPrice(d.id), lv).net;
+    }
+    return hist.length ? v / hist.length : 0;
+  }
+
+  /** The field a new (or waiting) hand may take now, or null. */
+  function freeField(): FieldId | null {
+    const taken = new Set<string>();
+    for (const h of hands) if (h.field) taken.add(h.field);
+    const value: Record<string, number> = {};
+    for (const f of ctx.fields.list) if (f.owned) value[f.id] = cycleValue(f);
+    return pickField(ownedIds(), taken, st.last, { value, bought: st.bought, now: ctx.clock.farm, freshSecs: CREW.freshBuySecs, busySecs: CREW.busySecs });
+  }
+
   // ---- hiring, moving and the Night Shift -----------------------------------
 
   function hire(): void {
     const n = hands.length;
-    const taken = new Set<string>();
-    for (const h of hands) if (h.field) taken.add(h.field);
-    const field = pickField(ownedIds(), taken, st.last);
+    const field = freeField();
     const h = newHand(field);
+    h.auto = !field;
     hands.push(h);
     paused.push(false);
     const who = HANDS[n];
@@ -154,7 +180,7 @@ export function crewSystem(): System<CrewSlice> {
     ctx.fx.juice.haptic([30, 30, 50]);
     ctx.fx.particles.emit('confetti', bx, 3.5, bz, 40);
     ctx.fx.particles.emit('sparkle', bx, 2.5, bz + CABIN.d / 2, 16);
-    ctx.hud.banner('FARMHAND HIRED!', `${who.avatar} ${who.name} runs ${fieldName(field)}`, 'buy');
+    ctx.hud.banner('FARMHAND HIRED!', field ? `${who.avatar} ${who.name} runs ${fieldName(field)}` : `${who.avatar} ${who.name} takes the next free field`, 'buy');
     if (field) {
       const f = ctx.fields.byId[field];
       // show where the new hand starts work
@@ -191,6 +217,9 @@ export function crewSystem(): System<CrewSlice> {
     }
     if (!field) flush(i, h.field);
     h.field = field;
+    // a hand you place (or send to rest) stays where you put it
+    h.auto = false;
+    if (other >= 0) hands[other].auto = false;
     resetHand(h);
     const who = HANDS[i];
     ctx.sfx.pop();
@@ -533,14 +562,23 @@ export function crewSystem(): System<CrewSlice> {
     const views: HandView[] = [];
     hands.forEach((h, i) => {
       const f = h.field ? ctx.fields.byId[h.field] : null;
-      const stt = handStatus(h, f);
+      const stt = handStatus(h, f, f ? trips[f.index] : 0);
       const r = rateOf(h) * 60;
       total += r;
       const who = HANDS[i];
-      views.push({ idx: i, name: who.name, avatar: who.avatar, color: who.css, field: h.field, fieldName: fieldName(h.field), icon: paused[i] ? '👋' : stt.icon, status: paused[i] ? 'All yours!' : stt.text, pct: stt.pct, rate: r, earned: h.earned, paused: paused[i] });
+      views.push({ idx: i, name: who.name, avatar: who.avatar, color: who.css, field: h.field, fieldName: fieldName(h.field), icon: paused[i] ? '👋' : stt.icon, status: paused[i] ? `All yours! · ${stt.text}` : stt.text, pct: stt.pct, rate: r, earned: h.earned, paused: paused[i] });
     });
     d.hands = views;
     d.rate = total;
+    let you = 0;
+    let crew = 0;
+    for (let k = 0; k < youB.length; k++) {
+      you += youB[k];
+      crew += crewB[k];
+    }
+    const mins = (Math.max(1, bucketsFilled - 1) * 10 + bucketT) / 60;
+    d.you = you / mins;
+    d.crewReal = crew / mins;
     d.earned = st.earned;
     d.fields = owned.map((f) => ({ id: f.id, name: fieldName(f.id), hand: hands.findIndex((h) => h.field === f.id) }));
     d.tags = views.filter((v) => v.field).map((v) => ({ id: v.field!, avatar: v.avatar, color: v.color, text: v.paused ? 'All yours!' : `${v.name} ${v.icon}`, paused: v.paused }));
@@ -627,6 +665,13 @@ export function crewSystem(): System<CrewSlice> {
           if (f.crop) pushCrop(histOf(f), f.crop);
         }
       });
+      ctx.bus.on('bought', (e) => {
+        if (e.kind === 'field') st.bought[e.id] = ctx.clock.farm;
+      });
+      ctx.bus.on('earned', (e) => {
+        if (e.src === 'crew') crewB[bucketI] += e.amount;
+        else if (e.src !== 'crew-offline' && e.src !== 'goal') youB[bucketI] += e.amount;
+      });
       ctx.bus.on('upgraded', (e) => {
         if (e.track === 'night') return;
         refreshLevels();
@@ -663,6 +708,32 @@ export function crewSystem(): System<CrewSlice> {
       publish();
     },
     update(dt) {
+      bucketT += dt;
+      if (bucketT >= 10) {
+        bucketT = 0;
+        bucketI = (bucketI + 1) % youB.length;
+        youB[bucketI] = 0;
+        crewB[bucketI] = 0;
+        if (bucketsFilled < youB.length) bucketsFilled++;
+      }
+      // a hand hired while every free field was fresh waits, then takes one
+      autoPickT -= dt;
+      if (autoPickT <= 0) {
+        autoPickT = 2;
+        for (let i = 0; i < hands.length; i++) {
+          const h = hands[i];
+          if (h.field || !h.auto) continue;
+          const id = freeField();
+          if (!id) break;
+          h.field = id;
+          h.auto = false;
+          resetHand(h);
+          const f = ctx.fields.byId[id];
+          ctx.fx.overlay.text(f.cx, 3.4, f.cz, `${HANDS[i].avatar} ${HANDS[i].name} on it!`, 'info');
+          ctx.hud.toast(HANDS[i].avatar, `${HANDS[i].name} now runs ${fieldName(id)}`);
+          publish();
+        }
+      }
       const claimed = ctx.fields.claimed;
       claimed.clear();
       const av = ctx.garage.active();

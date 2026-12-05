@@ -71,7 +71,26 @@ export interface PacingHooks {
   tick?(t: number, v: PacingView): number | void;
 }
 
-export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
+/**
+ * How well the bot drives. The default is the average player above; SLOPPY is a
+ * new player at ~50% driving efficiency: wobbly passes that take twice as long,
+ * slower road trips, B-ish grades, no Perfect Rows and a combo lost mid-row.
+ */
+export interface PacingProfile {
+  /** Share of the clean-pass work rate achieved (1: clean serpentine). */
+  drive: number;
+  /** Share of the road speed achieved. */
+  road: number;
+  /** Grade efficiency (gradeOf). */
+  grade: number;
+  perfectShare: number;
+  /** Combo kept for this share of a row. */
+  comboRow: number;
+}
+export const AVERAGE: PacingProfile = { drive: 1, road: 1, grade: EFF, perfectShare: PERFECT_SHARE, comboRow: 1 };
+export const SLOPPY: PacingProfile = { drive: 0.5, road: 0.75, grade: 0.5, perfectShare: 0, comboRow: 0.5 };
+
+export function runPacing(minutes = 60, hooks: PacingHooks = {}, prof: PacingProfile = AVERAGE): PacingLog {
   const fields: SimField[] = FIELDS.map((L, i) => {
     let cells = 0;
     for (const m of buildMask(L)) cells += m;
@@ -157,7 +176,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     const d = (Math.abs(p.x - x) + Math.abs(p.z - z)) * 1.05;
     const sp = (veh === 'combine' ? COMBINE.move.roadSpeed : TRACTOR.move.roadSpeed) * engineMult(lv.engine);
     if (active !== veh) active = veh;
-    t += d / sp + (d > 2 ? 1.5 : 0);
+    t += d / (sp * prof.road) + (d > 2 ? 1.5 : 0);
     p.x = x;
     p.z = z;
   };
@@ -204,7 +223,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
   /** Clean passes: ceil(across / width) rows of (len + headland), U-turns between. */
   const work = (f: SimField, width: number, speed: number, cells: number) => {
     const rows = Math.max(1, Math.ceil((f.across * cells) / f.cells / width - 0.15));
-    t += (rows * (f.len + HEADLAND)) / (speed * engineMult(lv.engine)) + (rows - 1) * UTURN;
+    t += ((rows * (f.len + HEADLAND)) / (speed * engineMult(lv.engine)) + (rows - 1) * UTURN) / prof.drive;
     return rows;
   };
   const harvestLoad = (f: SimField) => {
@@ -218,8 +237,8 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     const width = WIDTHS[lv.header];
     const rows = work(f, width, COMBINE.move.workSpeed, cells);
     const units = cells * upc;
-    const perfect = Math.round(rows * PERFECT_SHARE) * PERFECT_ROW.units;
-    const value = (units + perfect) * f.crop.price * (hooks.price ? hooks.price(f.crop.id, t, view()) : 1) * comboAvg(cells, f.len * width) * (1 + f.gradeBonus);
+    const perfect = Math.round(rows * prof.perfectShare) * PERFECT_ROW.units;
+    const value = (units + perfect) * f.crop.price * (hooks.price ? hooks.price(f.crop.id, t, view()) : 1) * comboAvg(cells, Math.max(1, f.len * width * prof.comboRow)) * (1 + f.gradeBonus);
     tankCrop = f.crop.id;
     tankUnits += units;
     tankValue += value;
@@ -230,7 +249,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
       // FINISH wave sweeps the last 5%
       f.phase = 'stubble';
       f.left = f.cells;
-      earn(Math.round(f.cycleValue * gradeOf(EFF).bonus));
+      earn(Math.round(f.cycleValue * gradeOf(prof.grade).bonus));
       f.cycleValue = 0;
       f.gradeBonus = 0;
       fieldsDone++;
@@ -265,7 +284,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     f.sownAt = t;
     f.phase = 'sown';
     f.left = f.cells;
-    f.gradeBonus = gradeOf(EFF).bonus;
+    f.gradeBonus = gradeOf(prof.grade).bonus;
     if (best.id === 'canola') canolaSown = true;
     if (best.id === 'corn') cornSown = true;
   };
@@ -291,7 +310,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     let pick: (typeof TRACKS)[number] | null = null;
     let pickCost = Infinity;
     for (const tr of TRACKS) {
-      if (lv[tr.id] >= tr.max) continue;
+      if (lv[tr.id] >= tr.max || (tr.gate && level < tr.gate(lv[tr.id]))) continue;
       if (tr.id === 'tank' && tankCap(lv.tank) > biggest * 0.6) continue;
       const c = tr.cost(lv[tr.id]);
       const weight = tr.id === 'engine' ? 1.6 : tr.id === 'toolbar' ? 1.2 : 1;
@@ -395,5 +414,12 @@ export async function suite(t: Suite): Promise<void> {
   await t.test('L10 at ≈ 60:00', () => near(lv(10), 3600, 0.2, 'L10 s'));
   await t.test('income/min at 6, 10, 30 and 60 min (±25%)', () => {
     for (const m of [6, 10, 30, 60]) near(log.incomeAt[m] ?? 0, INCOME_TARGETS[m], 0.25, `income at ${m} min`);
+  });
+  // a new player who drives at ~50% efficiency still sees the first big unlocks
+  const slow = runPacing(12, {}, SLOPPY);
+  const sl = (n: number) => slow.levelAt[n] ?? Infinity;
+  console.log('    50% driver: ' + Object.entries(slow.levelAt).map(([l, s]) => `L${l} ${mm(s)}`).join(' · '));
+  await t.test('a 50%-efficiency driver reaches L4 by 10:00', () => {
+    if (!(sl(4) <= 600)) throw new Error(`L4 at ${mm(sl(4))}`);
   });
 }

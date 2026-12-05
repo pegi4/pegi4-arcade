@@ -28,6 +28,11 @@ const GRADE_NUM: Record<string, number> = { B: 1, A: 2, S: 3 };
 const NUM_GRADE: Array<Grade | null> = [null, 'B', 'A', 'S'];
 /** Remaining cells glow above this progress. */
 const GLOW_AT = 0.85;
+/**
+ * Past this progress, stray leftover cells within `reach` m of the implement's ends
+ * are swept up as the machine passes (no circling for the last specks).
+ */
+const MAGNET = { at: 0.9, reach: 3 };
 const OP_DONE: Record<string, string> = { cultivate: 'FIELD TILLED', sow: 'FIELD SEEDED', harvest: 'FIELD HARVESTED' };
 /** Till/seed grades pay at harvest: say so on the banner. */
 const GRADE_NOTE: Record<string, string> = { S: '+20% at harvest', A: '+10% at harvest', B: '' };
@@ -488,6 +493,7 @@ export function fieldsSystem(): System<FieldsSlice> {
       const l0 = opCtx.lost;
       sweepQuad(f, w.pax, w.paz, w.pbx, w.pbz, w.ax, w.az, w.bx, w.bz, ASSIST.inflate, visitor);
       if (vSwept === 0 && vChanged === 0) continue;
+      if (!f.waveOp && remaining(f, w.op) <= f.cells * (1 - MAGNET.at)) magnet(f, w, op);
       if (f.gradeOp !== w.op) {
         f.gradeOp = w.op;
         f.swept = 0;
@@ -552,6 +558,30 @@ export function fieldsSystem(): System<FieldsSlice> {
     w.pbx = w.bx;
     w.pbz = w.bz;
     void dt;
+  }
+
+  /** Leftover cells near the working line (past MAGNET.at): worked as if swept (grade-neutral). */
+  function magnet(f: Field, w: Worker, op: CellOp): void {
+    const r = w.width / 2 + MAGNET.reach;
+    const cx = (w.ax + w.bx) / 2;
+    const cz = (w.az + w.bz) / 2;
+    const x0 = Math.max(0, Math.floor(cx - r - f.x0));
+    const x1 = Math.min(f.w - 1, Math.floor(cx + r - f.x0));
+    const z0 = Math.max(0, Math.floor(cz - r - f.z0));
+    const z1 = Math.min(f.h - 1, Math.floor(cz + r - f.z0));
+    const r2 = r * r;
+    let n = 0;
+    for (let z = z0; z <= z1; z++) {
+      const dz = f.z0 + z + 0.5 - cz;
+      for (let x = x0; x <= x1; x++) {
+        const dx = f.x0 + x + 0.5 - cx;
+        if (dx * dx + dz * dz > r2) continue;
+        const i = z * f.w + x;
+        if (!f.mask[i] || !op.accepts(f, i, opCtx)) continue;
+        visitor.visit(i, true);
+        if (n++ < 3) ctx.fx.particles.emit('sparkle', f.x0 + x + 0.5, 0.4, f.z0 + z + 0.5, 1);
+      }
+    }
   }
 
   /** Every FLUSH_SECS the row tally climbs (one live number that follows the line). */
