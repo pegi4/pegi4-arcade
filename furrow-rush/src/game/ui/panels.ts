@@ -14,6 +14,8 @@ import { Settings } from './Settings';
 import { TankCapsule } from './TankCapsule';
 import { Toasts } from './Toasts';
 import { LevelPill, MoneyRoller } from './TopBar';
+import { MarketLabels, OrderSheet, OrdersButton } from './OrderBoard';
+import { PriceArrows } from './PriceArrows';
 
 export type Slot = 'topLeft' | 'topCenter' | 'topRight' | 'rightEdge' | 'bottomDock' | 'aboveDock' | 'center' | 'sheet' | 'modal' | 'worldOverlay';
 
@@ -44,4 +46,8 @@ export const PANELS: Panel[] = [
   { id: 'toasts', slot: 'center', Component: Toasts },
   { id: 'settings', slot: 'modal', Component: Settings },
   { id: 'offline', slot: 'modal', Component: OfflineCard },
+  { id: 'marketLabels', slot: 'worldOverlay', Component: MarketLabels },
+  { id: 'orders', slot: 'rightEdge', Component: OrdersButton },
+  { id: 'orderSheet', slot: 'sheet', Component: OrderSheet },
+  { id: 'prices', slot: 'aboveDock', Component: PriceArrows },
 ];

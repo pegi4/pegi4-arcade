@@ -73,7 +73,7 @@ export function tankSystem(): System<TankSlice> {
       const fz = Math.cos(k.heading);
       let sink = null;
       for (const s of ctx.storage.sinks) {
-        if (!s.active()) continue;
+        if (!s.active() || (s.room && s.room(tank.crop) <= 0.01)) continue;
         const along = Math.max(COMBINE.rearAxle - 1, Math.min(COMBINE.headerFwd, (s.x - k.x) * fx + (s.z - k.z) * fz));
         const d = Math.hypot(k.x + fx * along - s.x, k.z + fz * along - s.z);
         if (d <= s.radius + UNLOAD.radius && k.speed < UNLOAD.crawl + 0.3) {
@@ -90,7 +90,7 @@ export function tankSystem(): System<TankSlice> {
       if (want && sink && tank.auger > 0.9) {
         pouring = true;
         const rate = tank.cap / UNLOAD.secs;
-        const out = Math.min(tank.units, rate * dt);
+        const out = Math.min(tank.units, rate * dt, sink.room ? sink.room(tank.crop) : Infinity);
         const frac = tank.units > 0 ? out / tank.units : 1;
         const val = tank.value * frac;
         tank.units -= out;

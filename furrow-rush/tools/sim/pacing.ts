@@ -48,7 +48,28 @@ export interface PacingLog {
   snapshots: Array<{ t: number; level: number; money: number; lifetime: number; fields: number; header: number; tank: number }>;
 }
 
-export function runPacing(minutes = 60): PacingLog {
+/** What M2 pacing hooks see of the bot's farm. */
+export interface PacingView {
+  level: number;
+  /** Cells of the biggest owned field. */
+  biggest: number;
+  /** Unlocked crop ids. */
+  crops: string[];
+  /** Crops sown on owned fields or in the tank. */
+  growing: string[];
+}
+
+/** Optional M2 hooks (tools/sim/<module>.ts) to replay the pacing with a module on. */
+export interface PacingHooks {
+  /** Harvest price multiplier for a crop at time t. */
+  price?(crop: string, t: number, v: PacingView): number;
+  /** A tank load is sold: returns the money it really makes and extra seconds spent. */
+  sell?(crop: string, units: number, value: number, t: number, v: PacingView): { value: number; secs: number };
+  /** Every bot step: returns money earned outside sales (or nothing). */
+  tick?(t: number, v: PacingView): number | void;
+}
+
+export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
   const fields: SimField[] = FIELDS.map((L, i) => {
     let cells = 0;
     for (const m of buildMask(L)) cells += m;
@@ -63,6 +84,7 @@ export function runPacing(minutes = 60): PacingLog {
   let level = 1;
   let tankUnits = 0;
   let tankValue = 0;
+  let tankCrop = 'wheat';
   let goalIdx = 0;
   let genNext = 0;
   let harvestedUnits = 0;
@@ -77,6 +99,12 @@ export function runPacing(minutes = 60): PacingLog {
   const end = minutes * 60;
   let lastSnap = 0;
 
+  const view = (): PacingView => {
+    const owned = fields.filter((f) => f.owned);
+    const growing = owned.filter((f) => f.phase === 'sown').map((f) => f.crop.id as string);
+    if (tankUnits > 0) growing.push(tankCrop);
+    return { level, biggest: Math.max(...owned.map((f) => f.cells)), crops: Object.values(CROPS).filter((c) => c.level <= level).map((c) => c.id as string), growing };
+  };
   const earn = (n: number) => {
     money += n;
     lifetime += n;
@@ -161,6 +189,11 @@ export function runPacing(minutes = 60): PacingLog {
     if (tankUnits <= 0) return;
     travel('combine', PIT.x, PIT.z - 2.5);
     t += UNLOAD.augerSecs + UNLOAD.secs * (tankUnits / tankCap(lv.tank));
+    if (hooks.sell) {
+      const r = hooks.sell(tankCrop, tankUnits, tankValue, t, view());
+      t += r.secs;
+      tankValue = r.value;
+    }
     earn(tankValue);
     if (!log.firstSale) log.firstSale = { t, value: tankValue };
     tankUnits = 0;
@@ -184,7 +217,8 @@ export function runPacing(minutes = 60): PacingLog {
     const rows = work(f, width, COMBINE.move.workSpeed, cells);
     const units = cells * upc;
     const perfect = Math.round(rows * PERFECT_SHARE) * PERFECT_ROW.units;
-    const value = (units + perfect) * f.crop.price * comboAvg(cells, f.len * width) * (1 + f.gradeBonus);
+    const value = (units + perfect) * f.crop.price * (hooks.price ? hooks.price(f.crop.id, t, view()) : 1) * comboAvg(cells, f.len * width) * (1 + f.gradeBonus);
+    tankCrop = f.crop.id;
     tankUnits += units;
     tankValue += value;
     f.cycleValue += value;
@@ -273,6 +307,10 @@ export function runPacing(minutes = 60): PacingLog {
   };
 
   while (t < end) {
+    if (hooks.tick) {
+      const m = hooks.tick(t, view());
+      if (m) earn(m);
+    }
     checkLevel();
     goals();
     if (t - lastSnap >= 60) {

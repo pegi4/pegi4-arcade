@@ -365,6 +365,8 @@ export interface Sink {
   z: number;
   radius: number;
   active(): boolean;
+  /** Units of `crop` it can take right now (omitted: no limit). A tank never pours more. */
+  room?(crop: CropId | null): number;
   /** Receive grain; called every frame while pouring. */
   accept(units: number, value: number, crop: CropId | null, vehicle: VehicleId, done: boolean): void;
 }
