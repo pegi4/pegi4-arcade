@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import type { GameCtx } from '../ctx';
 import type { HudState } from './hudStore';
 import { Banner, Stamp } from './Banner';
+import { BaleGauge, BaleSkip, BaleTags } from './BaleGauge';
 import { ComboMeter } from './ComboMeter';
 import { CropStrip } from './CropStrip';
 import { Dock } from './Dock';
@@ -48,4 +49,7 @@ export const PANELS: Panel[] = [
   { id: 'crewTags', slot: 'worldOverlay', Component: CrewTags },
   { id: 'crewPill', slot: 'topLeft', Component: CrewPill },
   { id: 'crewSheet', slot: 'sheet', Component: CrewSheet },
+  { id: 'bales', slot: 'rightEdge', Component: BaleGauge },
+  { id: 'baleSkip', slot: 'aboveDock', Component: BaleSkip },
+  { id: 'baleTags', slot: 'worldOverlay', Component: BaleTags },
 ];

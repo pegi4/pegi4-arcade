@@ -404,9 +404,11 @@ export function fieldsSystem(): System<FieldsSlice> {
     ctx.fx.particles.emit('confetti', f.cx, 1.5, f.cz, 40);
     ctx.fx.particles.emit('confetti', f.cx, 1.5, f.cz, 20, 0, 0, color);
     const name = FIELD_ECON[f.index].name;
-    const note = op === 'harvest' ? (bonus > 0 ? `+$${bonus} grade bonus` : '') : GRADE_NOTE[grade];
+    const ext = OPS.get(op)?.done;
+    if (ext) ctx.fx.particles.emit('confetti', f.cx, 1.5, f.cz, 20, 0, 0, ext.color);
+    const note = op === 'harvest' ? (bonus > 0 ? `+$${bonus} grade bonus` : '') : ext ? '' : GRADE_NOTE[grade];
     const sub = [name, pay > 0 ? `+$${pay} earned` : '', note].filter(Boolean).join(' • ');
-    ctx.hud.banner(`${OP_DONE[op] ?? 'FIELD DONE'} 100%`, sub, 'field', grade);
+    ctx.hud.banner(`${OP_DONE[op] ?? ext?.title ?? 'FIELD DONE'} 100%`, sub, 'field', grade);
     if (pay > 0) {
       // after the PERFECT FIELD stamp has gone: both land mid-screen
       ctx.fx.overlay.text(f.cx, 3.2, f.cz, `+$${pay}`, 'tier4', grade === 'S' ? 1.3 : 0.2);

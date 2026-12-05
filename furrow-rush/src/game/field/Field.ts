@@ -1,6 +1,7 @@
 // One field as structure-of-arrays (DESIGN §8.1). Pure: no three.js, so the
 // node sim and tests use the same class as the game.
 import { CROPS, overripeFactor, ripeHoldSecs, type CropDef } from '../config/crops.ts';
+import { OPS } from './ops.ts';
 import { FLAG, NO_PLANT, STAGE, STAGE_COUNT, type CropId, type FieldId, type FieldPhase, type Grade, type OpId } from '../state.ts';
 import { buildMask, type FieldLayout } from '../world/layout.ts';
 
@@ -262,7 +263,7 @@ export class Field {
     if (op === 'cultivate') return c[STAGE.GRASS] + c[STAGE.STUBBLE];
     if (op === 'sow') return c[STAGE.TILLED];
     if (op === 'harvest') return c[STAGE.SOWN];
-    return 0;
+    return OPS.get(op)?.remaining?.(this) ?? 0;
   }
 
   /** Every cell to a state (new game, sanitize fallback). */

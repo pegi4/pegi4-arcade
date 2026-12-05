@@ -27,6 +27,10 @@ export interface CellOp {
   accepts(field: Field, i: number, ctx: OpCtx): boolean;
   /** Changes the cell; returns harvested units (0 for non-harvest ops). */
   apply(field: Field, i: number, ctx: OpCtx): number;
+  /** M2 ops: cells still to work on the field (FINISH wave + FIELD DONE); default 0. */
+  remaining?(field: Field): number;
+  /** M2 ops: the FIELD DONE banner title and confetti colour. */
+  done?: { title: string; color: number };
 }
 
 export const OPS = new Map<string, CellOp>();
