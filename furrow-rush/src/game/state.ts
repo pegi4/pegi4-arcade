@@ -21,6 +21,8 @@ export const FLAG = {
   EATEN: 1 << 5,
   PERFECT: 1 << 6,
   RESERVED: 1 << 7,
+  /** Storm-flattened crop (M2 sky): yields 50%. The stage stays SOWN so harvest and counters still work. */
+  FLAT: 1 << 7,
 } as const;
 
 /** "No plant" sentinel for Field.sow. */

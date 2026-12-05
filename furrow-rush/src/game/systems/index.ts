@@ -14,6 +14,8 @@ import { padsSystem } from './pads';
 import { settingsSystem } from './settings';
 import { shopSystem } from './shop';
 import { tankSystem } from './tank';
+import { skySystem } from './sky';
+import { crowsSystem } from './crows';
 
 export const SYSTEMS: SystemFactory[] = [
   worldSystem,
@@ -29,5 +31,7 @@ export const SYSTEMS: SystemFactory[] = [
   goalsSystem,
   offlineSystem,
   fxSystem,
+  skySystem,
+  crowsSystem,
   // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

@@ -1,0 +1,558 @@
+/* ---- sky module: forecast pill, storm + crow markers, weather light, alerts ---- */
+
+/* forecast pill (right-edge column, under the tank and combo) */
+.sky-pill {
+  position: relative;
+  width: 94px;
+  padding: 6px 8px 7px;
+  border-radius: 18px;
+  background: var(--panel);
+  border: 3px solid #fff;
+  box-shadow: 0 3px 0 rgba(30, 40, 70, 0.35), 0 8px 18px rgba(20, 30, 60, 0.22);
+  color: #fff;
+  font-weight: 800;
+  line-height: 1;
+  text-align: left;
+  animation: sky-pill-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+@keyframes sky-pill-in {
+  from {
+    transform: translateX(70px) scale(0.6);
+    opacity: 0;
+  }
+}
+.sky-k-rain {
+  background: linear-gradient(#7fb6ea, #3f7fc4);
+}
+.sky-k-heat {
+  background: linear-gradient(#ffc06a, #f0702a);
+}
+.sky-k-golden {
+  background: linear-gradient(#ffe27a, #f2a516);
+}
+.sky-k-storm {
+  background: linear-gradient(#8e86b8, #4b4378);
+}
+.sky-k-mud {
+  background: linear-gradient(#b28a63, #7a5132);
+}
+/* coming soon: the pill breathes and its border glows */
+.sky-warn {
+  animation:
+    sky-pill-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1),
+    sky-breathe 0.9s ease-in-out 0.5s infinite alternate;
+}
+@keyframes sky-breathe {
+  to {
+    transform: scale(1.06);
+    box-shadow: 0 3px 0 rgba(30, 40, 70, 0.35), 0 0 18px 4px rgba(255, 255, 255, 0.65);
+  }
+}
+.sky-k-storm.sky-warn {
+  animation:
+    sky-pill-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1),
+    sky-alarm 0.5s ease-in-out 0.5s infinite alternate;
+}
+@keyframes sky-alarm {
+  to {
+    transform: scale(1.08);
+    box-shadow: 0 3px 0 rgba(30, 40, 70, 0.35), 0 0 20px 6px rgba(255, 90, 90, 0.7);
+  }
+}
+.sky-pill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.sky-pill-ico {
+  font-size: 24px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.2));
+}
+.sky-warn .sky-pill-ico {
+  animation: sky-bob 0.7s ease-in-out infinite alternate;
+}
+@keyframes sky-bob {
+  to {
+    transform: translateY(-3px) rotate(-8deg);
+  }
+}
+.sky-pill-time {
+  font-size: 15px;
+  padding-top: 3px;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 4px rgba(20, 30, 60, 0.45);
+  paint-order: stroke fill;
+  white-space: nowrap;
+}
+.sky-pill-name {
+  margin-top: 3px;
+  font-size: 14px;
+  white-space: nowrap;
+  -webkit-text-stroke: 4px rgba(20, 30, 60, 0.4);
+  paint-order: stroke fill;
+}
+.sky-pill-fx {
+  margin-top: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.95;
+}
+.sky-pill-mud {
+  margin-top: 4px;
+  padding: 2px 5px 1px;
+  border-radius: 8px;
+  background: #6b4029;
+  font-size: 11px;
+  white-space: nowrap;
+  animation: sky-bob 0.5s ease-in-out infinite alternate;
+}
+.sky-pill-bar {
+  margin-top: 5px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+.sky-pill-fill {
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  transform-origin: left center;
+  transition: transform 0.12s linear;
+}
+/* first time: what this weather does, in a bubble to the pill's left */
+.sky-bubble {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 50%;
+  width: 170px;
+  translate: 0 -50%;
+  padding: 8px 10px 6px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: normal;
+  animation: sky-bubble-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) 0.3s both;
+}
+.sky-bubble::after {
+  content: '';
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  margin-top: -8px;
+  border: 8px solid transparent;
+  border-right: 0;
+  border-left: 9px solid var(--panel);
+}
+@keyframes sky-bubble-in {
+  from {
+    transform: translateX(16px) scale(0.7);
+    opacity: 0;
+  }
+}
+
+/* storm marker over the target field (edge-pinned when off screen) */
+.sky-smark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 4px 7px;
+  border-radius: 16px;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 0 #2c2650, 0 10px 22px rgba(20, 20, 50, 0.35);
+  color: #fff;
+  font-weight: 800;
+  white-space: nowrap;
+  will-change: transform;
+}
+.sky-smark-storm {
+  background: linear-gradient(#8e86b8, #4b4378);
+}
+.sky-smark-hail {
+  background: linear-gradient(#c6e6ff, #5c8fd6);
+}
+.sky-smark.urgent {
+  animation: sky-alarm-mark 0.45s ease-in-out infinite alternate;
+}
+@keyframes sky-alarm-mark {
+  to {
+    scale: 1.12;
+    box-shadow: 0 4px 0 #2c2650, 0 0 22px 6px rgba(255, 90, 90, 0.75);
+  }
+}
+.sky-smark-ico {
+  font-size: 26px;
+  line-height: 1;
+}
+.sky-smark-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sky-smark-txt {
+  font-size: 17px;
+  line-height: 1;
+  padding-top: 3px;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 4px rgba(20, 15, 50, 0.5);
+  paint-order: stroke fill;
+}
+.sky-smark-sub {
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.95;
+}
+
+/* crow flock marker: a ring that drains to the moment they eat */
+.sky-crow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 56px;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+  animation: sky-crow-in 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+@keyframes sky-crow-in {
+  from {
+    scale: 0.3;
+  }
+}
+.sky-crow.urgent {
+  animation: sky-crow-pulse 0.35s ease-in-out infinite alternate;
+}
+@keyframes sky-crow-pulse {
+  to {
+    scale: 1.15;
+  }
+}
+.sky-crow-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 2px 2px rgba(20, 15, 40, 0.4));
+}
+.sky-crow-bg {
+  fill: rgba(255, 249, 234, 0.94);
+  stroke: rgba(40, 30, 70, 0.3);
+  stroke-width: 4;
+}
+.sky-crow-fg {
+  fill: none;
+  stroke: #6f55d8;
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.15s linear;
+}
+.sky-crow.urgent .sky-crow-fg {
+  stroke: #e9554d;
+}
+.sky-crow-ico {
+  position: relative;
+  font-size: 18px;
+  line-height: 1;
+  margin-top: -9px;
+}
+.sky-crow-txt {
+  position: absolute;
+  bottom: 10px;
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1;
+  color: #3a3450;
+}
+.sky-crow-sub {
+  position: absolute;
+  bottom: -14px;
+  padding: 3px 6px 1px;
+  border-radius: 8px;
+  background: #3a3450;
+  border: 2px solid #fff;
+  color: #fff;
+  font-weight: 800;
+  font-size: 11px;
+  line-height: 1;
+}
+.sky-crow.urgent .sky-crow-sub {
+  background: #e9554d;
+}
+.sky-arrow {
+  display: none;
+}
+/* off screen: compact pills on the screen edge with an arrow toward the flock/storm */
+.anchor[data-off] .sky-crow,
+.anchor[data-off] .sky-smark {
+  width: auto;
+  height: 32px;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 0 6px;
+  border-radius: 16px;
+  border: 2px solid #fff;
+  background: #3a3450;
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.anchor[data-off] .sky-smark {
+  background: linear-gradient(#8e86b8, #4b4378);
+}
+.anchor[data-off] .sky-crow-svg,
+.anchor[data-off] .sky-smark-sub {
+  display: none;
+}
+.anchor[data-off] .sky-crow-ico,
+.anchor[data-off] .sky-smark-ico {
+  margin: 0;
+  font-size: 17px;
+}
+.anchor[data-off] .sky-crow-txt,
+.anchor[data-off] .sky-crow-sub,
+.anchor[data-off] .sky-smark-txt {
+  position: static;
+  font-size: 13px;
+  color: #fff;
+  background: none;
+  border: 0;
+  padding: 2px 0 0;
+}
+.anchor[data-off] .sky-arrow {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -7px 0 0 -7px;
+  border: 7px solid transparent;
+  border-left: 10px solid #e9554d;
+  transform: rotate(var(--a, 0rad)) translateX(50px);
+  transform-origin: 7px 7px;
+}
+
+/* full-screen weather light (cheap: plain gradients, no blend modes) */
+.sky-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* under every other HUD element (world labels, floats) but above the canvas */
+  z-index: -1;
+}
+.sky-t {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.25s linear;
+}
+.sky-t-golden {
+  background: linear-gradient(180deg, rgba(255, 170, 70, 0.45), rgba(255, 190, 110, 0.08) 55%, rgba(255, 150, 60, 0.2));
+}
+.sky-t-heat {
+  background: linear-gradient(180deg, rgba(255, 236, 160, 0.5), rgba(255, 220, 140, 0.05) 60%, rgba(255, 200, 120, 0.15));
+}
+.sky-t-rain {
+  background: linear-gradient(180deg, rgba(70, 95, 130, 0.45), rgba(90, 110, 140, 0.15));
+}
+.sky-t-storm {
+  background: radial-gradient(ellipse at 50% 55%, rgba(30, 25, 60, 0.05) 30%, rgba(25, 20, 55, 0.55) 100%);
+}
+.sky-flash {
+  position: absolute;
+  inset: 0;
+  background: rgba(235, 240, 255, 0.85);
+  opacity: 0;
+  animation: sky-flash 0.45s ease-out;
+}
+@keyframes sky-flash {
+  0% {
+    opacity: 0.9;
+  }
+  20% {
+    opacity: 0.1;
+  }
+  35% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.sky-rainbow {
+  position: absolute;
+  left: 50%;
+  top: 4vh;
+  width: max(120vw, 700px);
+  height: max(60vw, 350px);
+  translate: -50% 0;
+  opacity: 0;
+  background: radial-gradient(
+    closest-side circle at 50% 100%,
+    transparent 0 74%,
+    rgba(255, 90, 90, 0.9) 76%,
+    rgba(255, 170, 70, 0.9) 79%,
+    rgba(255, 230, 90, 0.9) 82%,
+    rgba(120, 220, 110, 0.9) 85%,
+    rgba(90, 170, 255, 0.9) 88%,
+    rgba(150, 110, 255, 0.9) 91%,
+    transparent 94%
+  );
+  animation: sky-rainbow 11s ease-in-out forwards;
+}
+@keyframes sky-rainbow {
+  0% {
+    opacity: 0;
+    transform: translateY(30px) scale(0.92);
+  }
+  15% {
+    opacity: 0.5;
+    transform: none;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* big weather alert (centre column, under the banners) */
+.sky-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 8px 18px 7px 10px;
+  border-radius: 20px;
+  border: 3px solid #fff;
+  color: #fff;
+  box-shadow: 0 5px 0 rgba(20, 30, 70, 0.45), 0 14px 30px rgba(20, 30, 60, 0.3);
+  animation:
+    sky-alert-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1),
+    sky-alert-out 0.3s ease-in 2.85s forwards;
+}
+@keyframes sky-alert-in {
+  from {
+    transform: scale(0.3) rotate(3deg);
+    opacity: 0;
+  }
+}
+@keyframes sky-alert-out {
+  to {
+    transform: scale(0.85) translateY(-16px);
+    opacity: 0;
+  }
+}
+.sky-alert-rain {
+  background: linear-gradient(#7fb6ea, #3f7fc4);
+}
+.sky-alert-heat {
+  background: linear-gradient(#ffc06a, #f0702a);
+}
+.sky-alert-golden {
+  background: linear-gradient(#ffe27a, #f2a516);
+  box-shadow: 0 5px 0 #b77408, 0 0 30px 8px rgba(255, 200, 60, 0.6);
+}
+.sky-alert-storm {
+  background: linear-gradient(#8e86b8, #3e366a);
+  animation:
+    sky-alert-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1),
+    sky-shake 0.12s linear 0.45s 4,
+    sky-alert-out 0.3s ease-in 2.85s forwards;
+}
+.sky-alert-crows {
+  background: linear-gradient(#6c6290, #3a3450);
+}
+.sky-alert-saved {
+  background: linear-gradient(#8fe36d, #3d9a2f);
+  box-shadow: 0 5px 0 #266b1c, 0 0 30px 8px rgba(150, 255, 120, 0.5);
+}
+.sky-alert-damage {
+  background: linear-gradient(#b7c4d6, #6b7a96);
+}
+.sky-alert-info {
+  background: linear-gradient(#7cc4ff, #3a87d6);
+}
+@keyframes sky-shake {
+  25% {
+    transform: translateX(-4px) rotate(-1deg);
+  }
+  75% {
+    transform: translateX(4px) rotate(1deg);
+  }
+}
+.sky-alert-ico {
+  font-size: 34px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.25));
+}
+.sky-alert-title {
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1.05;
+  padding-top: 3px;
+  -webkit-text-stroke: 5px rgba(20, 25, 60, 0.45);
+  paint-order: stroke fill;
+}
+.sky-alert-sub {
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.2;
+  opacity: 0.96;
+}
+
+/* short landscape phones: smaller pill, no explainer width overflow */
+@media (max-height: 500px) {
+  .sky-pill {
+    width: 84px;
+    padding: 4px 7px 5px;
+  }
+  .sky-pill-fx {
+    display: none;
+  }
+  .sky-pill-ico {
+    font-size: 20px;
+  }
+  .sky-bubble {
+    width: 150px;
+    font-size: 12px;
+  }
+  .sky-alert {
+    padding: 5px 14px 4px 8px;
+  }
+  .sky-alert-title {
+    font-size: 19px;
+  }
+  .sky-alert-sub {
+    font-size: 12px;
+  }
+  .sky-alert-ico {
+    font-size: 26px;
+  }
+}
+@media (min-width: 1200px) and (min-height: 760px) {
+  .sky-crow,
+  .sky-smark {
+    scale: 1.3;
+  }
+  .sky-alert-title {
+    font-size: 32px;
+  }
+  .sky-alert-sub {
+    font-size: 18px;
+  }
+}

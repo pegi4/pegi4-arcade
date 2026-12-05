@@ -5,6 +5,8 @@ import * as THREE from 'three';
 export const GLOBAL = {
   uTime: { value: 0 },
   uWind: { value: 1 },
+  /** 0..1 rain wetness of the field soil (M2 sky). */
+  uRainWet: { value: 0 },
 };
 
 /** Vehicle + camera so buildings and trees between them dissolve. */

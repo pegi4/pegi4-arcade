@@ -191,6 +191,16 @@ export class GarageApi {
   registerVehicle(v: VehicleRec): void {
     this.vehicles.push(v);
   }
+  /** Top-speed multipliers (M2: mud). Called every frame per vehicle: must not allocate. */
+  readonly speedMods: Array<(v: VehicleRec) => number> = [];
+  addSpeedMod(fn: (v: VehicleRec) => number): void {
+    this.speedMods.push(fn);
+  }
+  speedMult(v: VehicleRec): number {
+    let m = 1;
+    for (let i = 0; i < this.speedMods.length; i++) m *= this.speedMods[i](v);
+    return m;
+  }
 }
 
 export interface PadDef {

@@ -158,7 +158,7 @@ export class Field {
     if (nf === f) return;
     this.flags[i] = nf;
     this.markTex(i);
-    if (bit === FLAG.BUMPER) this.markInst(i);
+    if (bit & (FLAG.BUMPER | FLAG.EATEN | FLAG.FLAT)) this.markInst(i);
   }
 
   plant(i: number, at: number): void {

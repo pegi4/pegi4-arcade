@@ -14,6 +14,7 @@ import { Settings } from './Settings';
 import { TankCapsule } from './TankCapsule';
 import { Toasts } from './Toasts';
 import { LevelPill, MoneyRoller } from './TopBar';
+import { Forecast, SkyAlert, SkyMarks, SkyTint } from './Forecast';
 
 export type Slot = 'topLeft' | 'topCenter' | 'topRight' | 'rightEdge' | 'bottomDock' | 'aboveDock' | 'center' | 'sheet' | 'modal' | 'worldOverlay';
 
@@ -44,4 +45,8 @@ export const PANELS: Panel[] = [
   { id: 'toasts', slot: 'center', Component: Toasts },
   { id: 'settings', slot: 'modal', Component: Settings },
   { id: 'offline', slot: 'modal', Component: OfflineCard },
+  { id: 'skyTint', slot: 'worldOverlay', Component: SkyTint },
+  { id: 'skyMarks', slot: 'worldOverlay', Component: SkyMarks },
+  { id: 'forecast', slot: 'rightEdge', Component: Forecast },
+  { id: 'skyAlert', slot: 'center', Component: SkyAlert },
 ];
