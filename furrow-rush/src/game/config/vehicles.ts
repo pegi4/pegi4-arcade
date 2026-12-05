@@ -23,6 +23,16 @@ export const MOVE = {
   turnSlow: 0.3,
   slowFrom: (80 * Math.PI) / 180,
   slowTo: (130 * Math.PI) / 180,
+  /** A near-reversal (between these) takes a further `flipSlow` off: a full-speed U-turn stays tight. */
+  flipSlow: 0.45,
+  flipFrom: (140 * Math.PI) / 180,
+  flipTo: (170 * Math.PI) / 180,
+  /** ...and swings round up to this share faster (never past pivotYaw). */
+  flipYaw: 0.35,
+  /** Below pivotFrom m/s (fading out by pivotTo) the machine pivots first: speed asked x cos(error), turn up to pivotYaw rad/s. */
+  pivotFrom: 1,
+  pivotTo: 2.5,
+  pivotYaw: 14,
   /** Stick magnitude below this is "no input". */
   steerFrom: 0.02,
   /** A reversal this close to 180° keeps turning the way it already turns. */
@@ -97,6 +107,8 @@ export const ASSIST = {
   liftHold: 0.15,
   /** A trailed tool or trailer never folds further than this against the machine pulling it (rad). */
   maxFold: (75 * Math.PI) / 180,
+  /** Towed tools ease toward the tractor's heading at this rate (1/s) on top of the tractrix: lined up ~1 m after a turn. */
+  hitchStiff: 5,
 };
 
 export const COLLIDE = {

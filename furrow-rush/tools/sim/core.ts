@@ -10,7 +10,7 @@ import { SAVE_KEY, SAVE_VERSION, emptySave } from '../../src/game/save/schema.ts
 import { loadSave, sanitizeSave, writeSave, type StorageLike } from '../../src/game/save/store.ts';
 import { NO_PLANT, STAGE } from '../../src/game/state.ts';
 import { mulberry32, wrapAngle } from '../../src/game/util.ts';
-import { kinParams, newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
+import { kinParams, newKin, stepKin, yawCap } from '../../src/game/vehicles/kinematics.ts';
 import { alignTrailer, tractrix } from '../../src/game/vehicles/hitch.ts';
 import { blockedSpeed, newJam, shoveParked } from '../../src/game/vehicles/bump.ts';
 import { FIELDS } from '../../src/game/world/layout.ts';
@@ -39,7 +39,7 @@ export async function suite(t: Suite): Promise<void> {
         stepKin(k, p, rnd() * Math.PI * 2 - Math.PI, rnd() < 0.1 ? 0 : rnd(), dt);
         assert(k.speed >= 0, 'speed went negative (reverse)');
         assert(k.speed <= p.topSpeed + 1e-6, `speed ${k.speed} > top ${p.topSpeed}`);
-        assert(Math.abs(k.yawRate) <= p.maxYaw + 1e-6, `yaw ${k.yawRate} > ${p.maxYaw}`);
+        assert(Math.abs(k.yawRate) <= yawCap(p) + 1e-6, `yaw ${k.yawRate} > ${yawCap(p)}`);
         assert(Number.isFinite(k.x) && Number.isFinite(k.heading), 'non-finite state');
       }
     }

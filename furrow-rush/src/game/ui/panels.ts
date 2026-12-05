@@ -11,6 +11,8 @@ import { Dock } from './Dock';
 import { FieldRings, PadLabels } from './FieldRings';
 import { GoalCard } from './GoalCard';
 import { Hints } from './Hints';
+import { PeekMark } from './PeekMark';
+import { ParkBubble } from './ParkBubble';
 import { CrewPill, CrewSheet, CrewTags } from './CrewSheet';
 import { OfflineEarnings } from './OfflineEarnings';
 import { Settings } from './Settings';
@@ -42,6 +44,8 @@ export const PANELS: Panel[] = [
   { id: 'rings', slot: 'worldOverlay', Component: FieldRings },
   { id: 'padLabels', slot: 'worldOverlay', Component: PadLabels },
   { id: 'weedBadges', slot: 'worldOverlay', Component: WeedBadges },
+  { id: 'peekMark', slot: 'worldOverlay', Component: PeekMark },
+  { id: 'parkBubble', slot: 'worldOverlay', Component: ParkBubble },
   { id: 'money', slot: 'topLeft', Component: MoneyRoller },
   { id: 'goal', slot: 'topCenter', Component: GoalCard },
   { id: 'agroHint', slot: 'topCenter', Component: AgroHint },

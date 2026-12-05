@@ -16,7 +16,7 @@ import type { CropCard, DockChip } from '../ui/hudStore';
 import { clamp, damp, fmt, wrapAngle } from '../util';
 import { MAT } from '../render/materials';
 import { merge, pbox } from './meshes/parts';
-import { alignTrailer, tractrix, type TrailerState } from './hitch';
+import { alignTrailer, stiffen, tractrix, type TrailerState } from './hitch';
 import { blockedSpeed, shoveParked, type Body } from './bump';
 import { kinParams, newKin, stepKin, type KinParams } from './kinematics';
 import { CombineView, TractorView } from './Vehicle';
@@ -679,7 +679,12 @@ export function garageSystem(): System<GarageSlice> {
         if (c.rec.id === 'tractor') {
           const bar = drawbarOf(c.rec.tool ?? swapTo);
           const th = trailer.heading;
-          if (bar > 0) tractrix(trailer, k.x - Math.sin(k.heading) * TRACTOR.hitchBack, k.z - Math.cos(k.heading) * TRACTOR.hitchBack, bar, k.heading, ASSIST.maxFold);
+          if (bar > 0) {
+            const hx = k.x - Math.sin(k.heading) * TRACTOR.hitchBack;
+            const hz = k.z - Math.cos(k.heading) * TRACTOR.hitchBack;
+            tractrix(trailer, hx, hz, bar, k.heading, ASSIST.maxFold);
+            stiffen(trailer, hx, hz, bar, k.heading, ASSIST.hitchStiff, dt);
+          }
           trailerYaw = dt > 0 ? wrapAngle(trailer.heading - th) / dt : 0;
         }
         const has = workLine(c);

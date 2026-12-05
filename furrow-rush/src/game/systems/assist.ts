@@ -7,13 +7,13 @@
 //  * the seeder's real path: dashed edges of the strip it will lay over the next few
 //    metres, run through the same tractrix as the hitch.
 import * as THREE from 'three';
-import { TRACTOR } from '../config/vehicles';
+import { ASSIST, TRACTOR } from '../config/vehicles';
 import type { GameCtx } from '../ctx';
 import type { Field } from '../field/Field';
 import { OPS, type OpCtx } from '../field/ops';
 import type { System } from '../registry';
 import type { FieldPhase } from '../state';
-import { tractrix, type TrailerState } from '../vehicles/hitch';
+import { stiffen, tractrix, type TrailerState } from '../vehicles/hitch';
 
 /** Beacon shows above this progress of the op being worked. */
 const BEACON_AT = 0.85;
@@ -93,11 +93,15 @@ export function assistSystem(): System {
       let z = k.z;
       let h = k.heading;
       const turn = k.yawRate / Math.max(0.6, k.speed);
+      const stepT = STEP / Math.max(0.6, k.speed);
       for (let s = 0; s < STEPS; s++) {
         h += turn * STEP;
         x += Math.sin(h) * STEP;
         z += Math.cos(h) * STEP;
-        tractrix(ghost, x - Math.sin(h) * TRACTOR.hitchBack, z - Math.cos(h) * TRACTOR.hitchBack, TRACTOR.seederLen);
+        const hx = x - Math.sin(h) * TRACTOR.hitchBack;
+        const hz = z - Math.cos(h) * TRACTOR.hitchBack;
+        tractrix(ghost, hx, hz, TRACTOR.seederLen);
+        stiffen(ghost, hx, hz, TRACTOR.seederLen, h, ASSIST.hitchStiff, stepT);
         const hs = Math.sin(ghost.heading);
         const hc = Math.cos(ghost.heading);
         const cx = ghost.x - hs * 0.4;

@@ -107,7 +107,8 @@ export const TRACKS: TrackDef[] = [
 ];
 
 /**
- * Pay pads drain over this long while the vehicle is on the pad below `parkSpeed`
- * (about half a tractor's road speed: rolling slowly over it buys, flying past does not).
+ * Pay pads drain over this long while the vehicle is on the pad below `parkSpeed` with
+ * the stick let go for `releaseSecs` (letting go on a pad buys; driving past, or being
+ * slowed by a fence while the stick is held, never does).
  */
-export const PAD = { drainSecs: 1.2, radius: 2.6, parkSpeed: 4.2, settleSecs: 0.08 };
+export const PAD = { drainSecs: 1.2, radius: 2.6, parkSpeed: 4.2, settleSecs: 0.08, releaseSecs: 0.15 };

@@ -3,6 +3,7 @@
 // combine at the contract truck (only what the order needs leaves the tank), ships
 // it, checks the hot crop on the price, the goal-card takeover and the save
 // round-trip. DOM, WebGL and audio are stubbed; three.js geometry is real.
+import { parkPrompt } from '../../src/game/ui/parkPrompt.ts';
 import { register } from 'node:module';
 import { assert, type Suite } from './harness.ts';
 
@@ -229,7 +230,7 @@ export async function suite(t: Suite): Promise<void> {
     assert(Math.abs(a.left - b.left) < 0.5, 'order clock jumped on reload');
   });
 
-  await t.test('game: parking on the board pad opens the Order Board, driving off closes it', () => {
+  await t.test('game: parking on the board pad offers the Order Board (tap opens it), driving off closes it', () => {
     const g = boot();
     reach(g.ctx, 2);
     g.step(0.5);
@@ -240,7 +241,11 @@ export async function suite(t: Suite): Promise<void> {
     v.kin.speed = 0;
     g.step(1);
     const m = marketStore(g.ctx);
-    assert(m.state.open, 'board did not open on its pad');
+    assert(!m.state.open, 'the board slid up by itself (under the thumb)');
+    assert(parkPrompt.get()?.id === 'orders', 'no tap-to-open bubble on the pad');
+    parkPrompt.tap();
+    g.step(0.1);
+    assert(m.state.open, 'tapping the bubble did not open the board');
     v.kin.x = pad.x + 12;
     g.step(0.5);
     assert(!m.state.open, 'board stayed open after driving off');

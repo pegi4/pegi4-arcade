@@ -6,7 +6,7 @@ import { EngineVoice } from './audio/engine';
 import { Sfx } from './audio/sfx';
 import { PAL } from './config/palette';
 import { TRUCK } from './config/haul';
-import { COMBINE, TRACTOR } from './config/vehicles';
+import { COMBINE, MOVE, TRACTOR } from './config/vehicles';
 import { createCtx, type GameCtx } from './ctx';
 import { installBench } from './debug/bench';
 import { installHook } from './debug/hook';
@@ -21,7 +21,7 @@ import { Waves } from './fx/waves';
 import { Joystick } from './input/joystick';
 import { Steer, steerSystem } from './input/steer';
 import { Registry } from './registry';
-import { CAM, CameraRig } from './render/camera';
+import { CAM, CAMERA_YAW, CameraRig } from './render/camera';
 import { Lights } from './render/lights';
 import { occludeUniforms } from './render/materials';
 import { PerfTracker, shadowSize } from './render/quality';
@@ -33,6 +33,9 @@ import { OFFLINE } from './systems/offline';
 import { SYSTEMS } from './systems/index';
 import type { HudStore } from './ui/hudStore';
 import { moment } from './ui/moment';
+
+/** What the centre slot shows (the ghost thumb is fixed elsewhere and does not count). */
+const CENTER_ITEMS = '.banner, .stamp, .toast, .meta-pop, .sky-alert';
 
 const AUTOSAVE_SECS = 10;
 const MIN_SAVE_GAP_MS = 2000;
@@ -46,6 +49,10 @@ export class Game {
   private hud: HudStore;
   private registry: Registry;
   private rig: CameraRig;
+  /** The centre HUD slot, and whether it sits low (see placeCenter). */
+  private centerEl: HTMLElement | null = null;
+  private centerLow = false;
+  private centerWantT = 0;
   private lights: Lights;
   private perf = new PerfTracker();
   private joy: Joystick;
@@ -361,10 +368,33 @@ export class Game {
       if (gf && Math.hypot(g.x - k.x, g.z - k.z) < 40) this.rig.frameField(true, gf.cx, gf.cz, gf.radius, CAM.introBlend);
       else this.rig.frameField(false);
     } else this.rig.frameField(false);
-    this.rig.update(dt, k.x - sn * back, k.z - cs * back, sn * k.speed, cs * k.speed, v.camDist, k.speed, w.width);
+    const held = this.joy.active || ctx.input.throttle > MOVE.steerFrom;
+    this.rig.update(dt, k.x - sn * back, k.z - cs * back, sn * k.speed, cs * k.speed, v.camDist, k.speed, w.width, held);
+    if (this.rig.pending.on) ctx.fx.anchors.set('peek', this.rig.pending.x, 2, this.rig.pending.z);
+    moment.driving = held || k.speed > 0.5;
+    this.placeCenter(dt, sn, cs, k.speed);
     occludeUniforms.uPlayer.value.set(k.x - sn * back, 1.4, k.z - cs * back);
     occludeUniforms.uCam.value.copy(this.camera.position);
     this.lights.follow(this.rig.look.x, this.rig.look.z);
+  }
+
+  /**
+   * Banners, stamps and tips sit at the top, unless the machine drives up the screen:
+   * then they move to the bottom (behind it) so they never cover where it is heading.
+   * The side only flips while nothing is showing (no jump mid-banner).
+   */
+  private placeCenter(dt: number, sn: number, cs: number, speed: number): void {
+    if (!this.centerEl || !this.centerEl.isConnected) this.centerEl = document.querySelector<HTMLElement>('.slot-center');
+    const el = this.centerEl;
+    if (!el) return;
+    // screen-up in world is (-sin yaw, -cos yaw)
+    const up = -(sn * Math.sin(CAMERA_YAW) + cs * Math.cos(CAMERA_YAW));
+    const want = speed > 1 && up > 0.35 ? true : speed > 1 && up < -0.2 ? false : this.centerLow;
+    this.centerWantT = want !== this.centerLow ? this.centerWantT + dt : 0;
+    if (this.centerWantT < 0.25 || el.querySelector(CENTER_ITEMS)) return;
+    this.centerLow = want;
+    this.centerWantT = 0;
+    el.classList.toggle('slot-center-low', want);
   }
 
   dispose(): void {

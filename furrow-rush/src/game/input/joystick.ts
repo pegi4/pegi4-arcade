@@ -1,6 +1,11 @@
 // Floating virtual joystick (copied from back-stack input.ts): touch/drag anywhere
 // that isn't UI. Mouse drag and WASD/arrow keys on desktop.
 
+/** HUD buttons where a thumb rests: a drag that starts on one drives (a tap still taps). */
+const DRAG_THROUGH = '.slot-bottomDock [data-ui], .slot-aboveDock [data-ui], .slot-rightEdge [data-ui], .meta-dock [data-ui]';
+/** A press that moves this far (px) is a drag. */
+const DRAG_PX = 8;
+
 export class Joystick {
   /** Screen-space direction, x right / y down, magnitude 0..1. */
   x = 0;
@@ -27,6 +32,10 @@ export class Joystick {
   /** Seconds the keys have pointed off the settled direction. */
   private keyOff = 0;
   private el: HTMLElement;
+  /** A press on a HUD button in the thumb zone: a tap stays a tap, a drag past DRAG_PX becomes the stick. */
+  private press: { id: number; x: number; y: number } | null = null;
+  /** The press turned into a drag: swallow the click its release would send to the button. */
+  private eatClick = false;
   onFirstInput: (() => void) | null = null;
 
   constructor(el: HTMLElement) {
@@ -39,6 +48,8 @@ export class Joystick {
     el.appendChild(this.base);
 
     el.addEventListener('pointerdown', this.down, { passive: false });
+    window.addEventListener('pointerdown', this.downUi, true);
+    window.addEventListener('click', this.click, true);
     el.addEventListener('contextmenu', this.noMenu);
     window.addEventListener('pointermove', this.move, { passive: false });
     window.addEventListener('pointerup', this.up);
@@ -57,17 +68,50 @@ export class Joystick {
     if (this.pointerId !== null || this.isUi(e.target)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    this.pointerId = e.pointerId;
-    this.ox = e.clientX;
-    this.oy = e.clientY;
+    this.begin(e.pointerId, e.clientX, e.clientY);
+  };
+
+  /** Pointer down on a HUD button where the thumb rests (the dock, the side gauges). */
+  private downUi = (e: PointerEvent) => {
+    this.eatClick = false;
+    if (this.pointerId !== null || !(e.target instanceof Element) || !e.target.closest(DRAG_THROUGH)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    this.press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+
+  private click = (e: MouseEvent) => {
+    if (!this.eatClick) return;
+    this.eatClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  };
+
+  /** Start the stick at (x, y) for this pointer. */
+  private begin(id: number, x: number, y: number): void {
+    this.pointerId = id;
+    this.ox = x;
+    this.oy = y;
     this.active = true;
     this.x = this.y = 0;
     this.base.style.display = 'block';
     this.base.style.transform = `translate3d(${this.ox}px, ${this.oy}px, 0) translate(-50%, -50%)`;
     this.knob.style.transform = 'translate(-50%, -50%)';
-  };
+  }
 
   private move = (e: PointerEvent) => {
+    const pr = this.press;
+    if (pr && e.pointerId === pr.id && this.pointerId === null) {
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        this.press = null;
+        return;
+      }
+      // dragged off a dock button: that is the stick, not a tap
+      if (Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < DRAG_PX) return;
+      this.press = null;
+      this.eatClick = true;
+      this.onFirstInput?.();
+      this.begin(pr.id, pr.x, pr.y);
+    }
     if (e.pointerId !== this.pointerId) return;
     if (e.pointerType === 'mouse' && e.buttons === 0) {
       this.release();
@@ -95,6 +139,7 @@ export class Joystick {
   };
 
   private up = (e: PointerEvent) => {
+    if (this.press && e.pointerId === this.press.id) this.press = null;
     if (e.pointerId !== this.pointerId) return;
     this.release();
   };
@@ -113,6 +158,7 @@ export class Joystick {
   }
 
   private reset = () => {
+    this.press = null;
     this.release();
     this.keys.clear();
   };
@@ -203,6 +249,8 @@ export class Joystick {
 
   dispose(): void {
     this.el.removeEventListener('pointerdown', this.down);
+    window.removeEventListener('pointerdown', this.downUi, true);
+    window.removeEventListener('click', this.click, true);
     this.el.removeEventListener('contextmenu', this.noMenu);
     window.removeEventListener('pointermove', this.move);
     window.removeEventListener('pointerup', this.up);

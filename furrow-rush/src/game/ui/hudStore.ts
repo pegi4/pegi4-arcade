@@ -178,11 +178,17 @@ export class HudStore {
   private dirty = false;
   private seq = 1;
   private queue: Array<{ lane: 'banner' | 'stamp' | 'toast'; run: () => void; at: number }> = [];
+  /** A tip is on screen (big cards wait for it). */
+  tipShowing(): boolean {
+    return this.draft.toasts.length > 0;
+  }
   /** Seconds since start (queue ages). */
   private clock = 0;
   private gapT = 0;
   private bannerT = 0;
   private stampT = 0;
+  /** Queue clock when the last tip left the screen. */
+  private toastEnd = -99;
 
   subscribe = (fn: Listener): (() => void) => {
     this.listeners.add(fn);
@@ -230,11 +236,13 @@ export class HudStore {
       at: this.clock,
       run: () => {
         const t = { id: this.nextId(), icon, text };
-        // two on screen at most: M2 levels unlock several things at once, the rest wait
-        this.draft.toasts = [...this.draft.toasts.slice(-1), t];
+        // one tip on screen at a time: M2 levels unlock several things at once, the rest wait
+        this.draft.toasts = [t];
         this.flush(true);
         setTimeout(() => {
+          const n = this.draft.toasts.length;
           this.draft.toasts = this.draft.toasts.filter((x) => x.id !== t.id);
+          if (this.draft.toasts.length !== n) this.toastEnd = this.clock;
           this.flush(true);
         }, 3200);
       },
@@ -251,6 +259,15 @@ export class HudStore {
         this.flush(true);
       },
     });
+  }
+
+  /**
+   * A tip may show: none on screen and no big moment (banner, trophy card) on, and while
+   * the machine is driven a few seconds since the last one (the rest wait for a stop, or the gap).
+   */
+  private tipFree(): boolean {
+    if (this.draft.toasts.length || !moment.free()) return false;
+    return !moment.driving || this.clock - this.toastEnd > TIP_DRIVE_GAP;
   }
 
   /** Release queued banners/stamps/toasts: one every QUEUE_GAP s, one banner and one stamp on screen at a time. */
@@ -270,7 +287,7 @@ export class HudStore {
     if (this.gapT > 0 || !this.queue.length) return;
     for (let i = 0; i < this.queue.length; i++) {
       const it = this.queue[i];
-      if ((it.lane === 'banner' && (this.bannerT > 0 || !moment.free())) || (it.lane === 'stamp' && this.stampT > 0) || (it.lane === 'toast' && this.draft.toasts.length >= 2)) continue;
+      if ((it.lane === 'banner' && (this.bannerT > 0 || !moment.free())) || (it.lane === 'stamp' && this.stampT > 0) || (it.lane === 'toast' && !this.tipFree())) continue;
       this.queue.splice(i, 1);
       this.gapT = QUEUE_GAP;
       it.run();
@@ -283,4 +300,6 @@ export class HudStore {
 export const QUEUE_GAP = 0.4;
 /** A queued banner older than this is dropped (s). */
 const BANNER_STALE = 10;
-const TOAST_STALE = 15;
+const TOAST_STALE = 30;
+/** While driving, tips are this far apart (s): never a stack over where you are heading. */
+const TIP_DRIVE_GAP = 5;

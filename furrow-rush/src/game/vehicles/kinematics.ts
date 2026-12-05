@@ -52,9 +52,15 @@ export function stepKin(s: KinState, p: KinParams, target: number, throttle: num
   // a near-exact reversal keeps turning the way it already turns (no dithering at 180°)
   if (Math.abs(diff) > MOVE.flipHold && Math.abs(s.yawRate) > 0.5 && Math.sign(diff) !== Math.sign(s.yawRate)) diff += Math.sign(s.yawRate) * Math.PI * 2;
   const ad = Math.abs(diff);
+  // near standstill the machine pivots on the spot first (Back Stack: you go where the
+  // thumb points at once); `low` fades that out between pivotFrom and pivotTo m/s
+  const low = 1 - smooth(MOVE.pivotFrom, MOVE.pivotTo, s.speed);
+  // a reversal also swings round faster (it is braking hard: Back Stack turns on the spot)
+  const flip = steering ? smooth(MOVE.flipFrom, MOVE.flipTo, ad) : 0;
+  const maxYaw = Math.max(p.maxYaw, Math.min(MOVE.pivotYaw, Math.max(p.maxYaw * (1 + MOVE.flipYaw * flip), p.maxYaw + (MOVE.pivotYaw - p.maxYaw) * low)));
   // exponential approach (Back Stack's angleLerp with damp(turn)), capped at maxYaw
   const ease = 1 - Math.exp(-p.turn * dt);
-  const dh = clamp(diff * ease, -p.maxYaw * dt, p.maxYaw * dt);
+  const dh = clamp(diff * ease, -maxYaw * dt, maxYaw * dt);
   const ph = s.heading;
   s.heading = wrapAngle(s.heading + dh);
   s.yawRate = dh / dt;
@@ -65,12 +71,19 @@ export function stepKin(s: KinState, p: KinParams, target: number, throttle: num
     s.x = cx - Math.sin(s.heading) * p.pivot;
     s.z = cz - Math.cos(s.heading) * p.pivot;
   }
-  // speed eases toward the stick; a hard turn only takes a little off so it stays tight
-  const want = steering ? p.topSpeed * throttle * (1 - MOVE.turnSlow * smooth(MOVE.slowFrom, MOVE.slowTo, ad)) : 0;
+  // speed eases toward the stick; a hard turn takes some off so it stays tight, a
+  // near-reversal more; slow, it asks only for the share of speed that already points
+  // the right way (cos of the error), so a restart never bulges off along the old heading
+  let want = 0;
+  if (steering) {
+    const cut = MOVE.turnSlow * smooth(MOVE.slowFrom, MOVE.slowTo, ad) + MOVE.flipSlow * flip;
+    want = p.topSpeed * throttle * (1 - cut) * (1 - low * (1 - Math.max(0, Math.cos(ad))));
+  }
   const prev = s.speed;
   if (want >= s.speed) s.speed += (want - s.speed) * (1 - Math.exp(-MOVE.accel * dt));
   else {
-    const rate = steering ? MOVE.slow : MOVE.release;
+    // a reversal brakes as hard as letting go, so the U-turn stays tight
+    const rate = steering ? MOVE.slow + (MOVE.release - MOVE.slow) * flip : MOVE.release;
     // exponential plus a small linear term so it really reaches zero
     s.speed = Math.max(want, s.speed + (want - s.speed) * (1 - Math.exp(-rate * dt)) - MOVE.stopLinear * dt);
   }
@@ -79,6 +92,9 @@ export function stepKin(s: KinState, p: KinParams, target: number, throttle: num
   s.x += Math.sin(s.heading) * s.speed * dt;
   s.z += Math.cos(s.heading) * s.speed * dt;
 }
+
+/** Largest yaw rate stepKin may use for these params (the slow pivot may beat `maxYaw`). */
+export const yawCap = (p: KinParams): number => Math.max(p.maxYaw, MOVE.pivotYaw);
 
 /** KinParams for a machine's move config at a given top speed. */
 export function kinParams(m: { turn: number; maxYaw: number; pivot: number }, topSpeed: number): KinParams {

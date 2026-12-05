@@ -1961,3 +1961,98 @@ button {
     translate: 0 36px;
   }
 }
+
+/* ---- waiting camera peek: a small marker toward the spot (tap to look) ---- */
+.peek-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2px solid var(--gold-deep);
+  box-shadow: var(--shadow);
+  font-size: 17px;
+  cursor: pointer;
+  animation: peek-pop 0.25s ease-out;
+}
+.peek-arrow {
+  display: none;
+}
+.anchor[data-off] .peek-arrow {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -6px 0 0 -6px;
+  border: 6px solid transparent;
+  border-left: 9px solid var(--gold-deep);
+  transform: rotate(var(--a, 0rad)) translateX(25px);
+  transform-origin: 6px 6px;
+}
+@keyframes peek-pop {
+  from {
+    scale: 0.4;
+    opacity: 0;
+  }
+}
+
+/* ---- parked at a menu place: a small "tap to open" bubble (never a sheet by itself) ---- */
+.park-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -100%;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  padding: 6px 12px 6px 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 2px solid var(--gold-deep);
+  box-shadow: var(--shadow);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  animation: peek-pop 0.25s ease-out;
+}
+.park-ico {
+  grid-row: span 2;
+  font-size: 22px;
+}
+.park-txt {
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.1;
+}
+.park-tap {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.7;
+  line-height: 1.1;
+}
+
+/* the machine drives up the screen: banners and tips drop below it (Game.placeCenter) */
+.slot-center.slot-center-low,
+.hud .slot-center.slot-center-low {
+  top: auto;
+  bottom: calc(var(--safe-bottom) + 150px);
+  flex-direction: column-reverse;
+  /* the par chip / crop strip push-down only applies at the top */
+  translate: none !important;
+}
+@media (max-height: 500px) {
+  .slot-center.slot-center-low,
+  .hud .slot-center.slot-center-low {
+    bottom: calc(var(--safe-bottom) + 70px);
+  }
+}

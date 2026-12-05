@@ -16,6 +16,8 @@ export class Steer {
   /** Seconds of real driving so far (tutorial ghost thumb). */
   driven = 0;
   touched = false;
+  /** Seconds the stick has been (nearly) let go: below 0.3. Pads only take money then. */
+  released = 99;
   readonly joy: Joystick;
 
   constructor(joy: Joystick) {
@@ -43,6 +45,7 @@ export class Steer {
         this.wz = wz / l;
       }
     }
+    this.released = this.throttle < 0.3 ? this.released + dt : 0;
     if (this.throttle > 0.2) {
       this.driven += dt;
       this.touched = true;

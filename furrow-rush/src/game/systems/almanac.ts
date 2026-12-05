@@ -16,6 +16,7 @@ import { MAT } from '../render/materials';
 import type { System } from '../registry';
 import type { CropId } from '../state';
 import { closestOnSpan } from '../vehicles/kinematics';
+import { parkPrompt } from '../ui/parkPrompt';
 
 const UNLOCK_ID = 'meta:almanac';
 const MAX_BURST = 14;
@@ -188,12 +189,24 @@ export function almanacSystem(): System<AlmanacSlice> {
       onPad = false;
       opened = false;
       park = 0;
+      parkPrompt.hide('almanac');
       return;
     }
     onPad = true;
     if (opened || !unlocked()) return;
     park = k.speed < ALMANAC.parkSpeed ? park + dt : 0;
     if (park < ALMANAC.parkSecs) return;
+    if (metaHud.draft.open) {
+      parkPrompt.hide('almanac');
+      return;
+    }
+    // parked: a "tap to open" bubble (the book sliding up by itself would sit under the thumb)
+    ctx.fx.anchors.set('park', pad.x, 3, pad.z);
+    parkPrompt.show({ id: 'almanac', icon: '📖', text: 'Almanac', open: openBook });
+  }
+
+  function openBook(): void {
+    if (opened || !onPad) return;
     opened = true;
     if (!st.visited) {
       st.visited = true;
@@ -249,6 +262,7 @@ export function almanacSystem(): System<AlmanacSlice> {
     init(c, s) {
       ctx = c;
       st = s;
+      parkPrompt.hide('almanac');
       sfx = new MetaSfx(ctx.sfx);
       ctx.unlocks.add({ level: ALMANAC.level, id: UNLOCK_ID, label: 'Crop Almanac 📖' });
       if (st.fresh) {

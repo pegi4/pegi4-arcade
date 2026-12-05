@@ -152,7 +152,7 @@ export function metaSystem(): System<MetaSlice> {
     // for the centre of the screen (banners and weather alerts go first)
     if (!queue.length || metaHud.draft.open) return;
     const big = queue[0].kind === 'trophy' || queue[0].kind === 'chest';
-    if (big && !moment.free()) return;
+    if (big && (!moment.free() || moment.driving || ctx.hud.tipShowing())) return;
     // a fresh farm's first field is all about learning to drive: the cards (and the
     // trophy-button tip that comes with the first one) wait until it is done
     if (big && !(st.stats.fieldsWorked ?? 0) && ctx.unlocks.level < 2) return;

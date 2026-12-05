@@ -2,6 +2,7 @@
 // pure config/model tests, a save fuzz, the repaint speed, a pacing bound with the
 // meta bonuses switched on, and an integration run of the real meta + almanac
 // systems on a headless GameCtx (three.js scene, no DOM, no renderer).
+import { parkPrompt } from '../../src/game/ui/parkPrompt.ts';
 import { register } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -409,7 +410,10 @@ async function integration(): Promise<void> {
     comb.kin.z = plot.pads[0].z;
     comb.kin.speed = 0;
     g.step(1);
-    assert(metaHud.getState().open && metaHud.getState().tab === 'almanac', 'parking on the pad opens the Almanac');
+    assert(!metaHud.getState().open, 'parking never slides the book up by itself (it would sit under the thumb)');
+    assert(parkPrompt.get()?.id === 'almanac', 'parking on the pad shows the tap-to-open bubble');
+    parkPrompt.tap();
+    assert(metaHud.getState().open && metaHud.getState().tab === 'almanac', 'tapping the bubble opens the Almanac');
     assert((g.reg.collect({}).almanac as any).visited, 'visit remembered');
     comb.kin.x = 0;
     comb.kin.z = 30;

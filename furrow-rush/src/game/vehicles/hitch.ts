@@ -35,6 +35,19 @@ export function limitFold(t: TrailerState, hx: number, hz: number, len: number, 
   return true;
 }
 
+/**
+ * A stiff drawbar: on top of the tractrix, ease the tool's heading toward the towing
+ * heading at `rate` (1/s), so a towed tool lines up behind the machine within a
+ * metre or two after a turn instead of trailing off for a whole tool length.
+ */
+export function stiffen(t: TrailerState, hx: number, hz: number, len: number, tow: number, rate: number, dt: number): void {
+  const d = wrapAngle(tow - t.heading);
+  if (d === 0 || !(dt > 0)) return;
+  t.heading = wrapAngle(t.heading + d * (1 - Math.exp(-rate * dt)));
+  t.x = hx - Math.sin(t.heading) * len;
+  t.z = hz - Math.cos(t.heading) * len;
+}
+
 /** Place a trailer straight behind a hitch. */
 export function alignTrailer(t: TrailerState, hx: number, hz: number, heading: number, len: number): void {
   t.heading = heading;

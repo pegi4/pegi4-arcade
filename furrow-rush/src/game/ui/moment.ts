@@ -10,6 +10,8 @@ export const MOMENT_GAP = 1.2;
 export const moment = {
   /** Seconds the current big moment (plus the breather) still holds the centre. */
   busy: 0,
+  /** The machine is being driven (stick held or rolling): tips and trophy cards wait for a stop. */
+  driving: false,
   free(): boolean {
     return this.busy <= 0;
   },
@@ -22,5 +24,6 @@ export const moment = {
   },
   reset(): void {
     this.busy = 0;
+    this.driving = false;
   },
 };

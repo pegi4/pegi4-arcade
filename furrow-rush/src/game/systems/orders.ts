@@ -19,6 +19,7 @@ import { fmt, mmss } from '../util';
 import { merge, paint, T } from '../vehicles/meshes/parts';
 import { BoardSlips, ContractTruck, boardGeo } from '../world/contractTruck';
 import { OrderBook, ribbonMult, sanitizeOrders, streakBonus, type MarketEnv, type Order, type OrdersState } from './marketModel';
+import { parkPrompt } from '../ui/parkPrompt';
 
 /** Hint bits in the slice's `seen`. */
 const SEEN = { opened: 1, intro: 2, taken: 4, deliver: 8, daily: 16, big: 32 };
@@ -368,6 +369,7 @@ export function ordersSystem(): System<OrdersState> {
     init(c, s) {
       ctx = c;
       st = s;
+      parkPrompt.hide('orders');
       book = new OrderBook(st);
       store = marketStore(ctx);
       msfx = new MarketSfx(ctx.sfx);
@@ -472,16 +474,26 @@ export function ordersSystem(): System<OrdersState> {
           crateAcc = 0;
         }
       }
-      // parking on the board's pad opens the board; driving off closes it again
+      // parked on the board's pad: a "tap to open" bubble (a sheet that slid up by itself
+      // would land under the thumb); driving off takes it down and closes a board it opened
       const k = ctx.garage.active().kin;
       const dPad = Math.hypot(k.x - padAt.x, k.z - padAt.z);
       if (store.draft.ordersOn && dPad < PAD_R && k.speed < 1.6) {
         padT += dt;
         if (padT > 0.35 && !store.draft.open) {
-          autoOpen = true;
-          toggle(true);
+          ctx.fx.anchors.set('park', padAt.x, 3.2, padAt.z);
+          parkPrompt.show({
+            id: 'orders',
+            icon: '📋',
+            text: 'Order Board',
+            open: () => {
+              autoOpen = true;
+              toggle(true);
+            },
+          });
         }
       } else padT = 0;
+      if (store.draft.open || dPad > PAD_R + 1) parkPrompt.hide('orders');
       if (autoOpen && dPad > PAD_R + 3) toggle(false);
     },
     late(dt) {

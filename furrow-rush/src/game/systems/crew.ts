@@ -20,6 +20,7 @@ import { newKin, type KinState } from '../vehicles/kinematics';
 import { buildBunkhouse, CABIN, setBunkLights, type BunkRig } from '../vehicles/meshes/bunkhouse';
 import { CombineView, TractorView, type ViewInput } from '../vehicles/Vehicle';
 import { Wheels } from '../vehicles/wheels';
+import { parkPrompt } from '../ui/parkPrompt';
 import {
   acrossLen, alongLen, crewDefault, handFromSave, handPose, handStatus, handToSave, newHand, newOut, nextCrop, pickField, pushCrop, sanitizeCrew,
   stepHand, type CrewSlice, type Hand, type HandEnv, type HandPose,
@@ -603,6 +604,7 @@ export function crewSystem(): System<CrewSlice> {
       ctx = c;
       st = state;
       crewStore.reset();
+      parkPrompt.hide('crew');
       ctx.unlocks.add({ level: CREW.level, id: 'crew:hands', label: 'Farmhands 👷 + offline pay' });
       for (let l = 1; l <= CREW.offline.maxLevel; l++) {
         if (nightGate(l) > CREW.level) ctx.unlocks.add({ level: nightGate(l), id: `crew:night${l}`, label: `Night Shift ${offlineHours(l)} h 🌙` });
@@ -838,10 +840,15 @@ export function crewSystem(): System<CrewSlice> {
       const near = unlocked() && Math.hypot(k.x - bx, k.z - (bz - 4)) < 9;
       const sh = crewStore.draft.sheet;
       if (!near) autoBlock = false;
+      // parked there: a "tap to open" bubble, never a sheet sliding up under the thumb
       if (near && k.speed < 0.6 && !sh && !autoBlock) {
         autoT += dt;
-        if (autoT > 0.7) openSheet('list', null, true);
+        if (autoT > 0.7) {
+          ctx.fx.anchors.set('park', k.x, 5, k.z);
+          parkPrompt.show({ id: 'crew', icon: '👷', text: 'Bunkhouse', open: () => openSheet('list', null, true) });
+        }
       } else autoT = 0;
+      if (!near || sh) parkPrompt.hide('crew');
       if (sh && (k.speed > 2.5 || (sh.auto && !near))) {
         crewStore.draft.sheet = null;
         publish();
