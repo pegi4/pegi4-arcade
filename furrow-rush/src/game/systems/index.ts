@@ -25,6 +25,8 @@ import { marketSystem } from './market';
 import { ordersSystem } from './orders';
 import { skySystem } from './sky';
 import { crowsSystem } from './crows';
+import { almanacSystem } from './almanac';
+import { metaSystem } from './meta';
 
 export const SYSTEMS: SystemFactory[] = [
   worldSystem,
@@ -49,5 +51,7 @@ export const SYSTEMS: SystemFactory[] = [
   ordersSystem,
   skySystem,
   crowsSystem,
+  almanacSystem,
+  metaSystem,
   // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

@@ -21,6 +21,8 @@ import { LevelPill, MoneyRoller } from './TopBar';
 import { MarketLabels, OrderSheet, OrdersButton } from './OrderBoard';
 import { PriceArrows } from './PriceArrows';
 import { Forecast, SkyAlert, SkyMarks, SkyTint } from './Forecast';
+import { AlmanacLabel } from './AlmanacSheet';
+import { MetaSheet, TrophyButton, UnlockCard } from './Trophies';
 
 export type Slot = 'topLeft' | 'topCenter' | 'topRight' | 'rightEdge' | 'bottomDock' | 'aboveDock' | 'center' | 'sheet' | 'modal' | 'worldOverlay';
 
@@ -69,4 +71,8 @@ export const PANELS: Panel[] = [
   { id: 'skyMarks', slot: 'worldOverlay', Component: SkyMarks },
   { id: 'forecast', slot: 'rightEdge', Component: Forecast },
   { id: 'skyAlert', slot: 'center', Component: SkyAlert },
+  { id: 'almanacLabel', slot: 'worldOverlay', Component: AlmanacLabel },
+  { id: 'metaCard', slot: 'center', Component: UnlockCard },
+  { id: 'metaButton', slot: 'modal', Component: TrophyButton },
+  { id: 'metaSheet', slot: 'modal', Component: MetaSheet },
 ];
