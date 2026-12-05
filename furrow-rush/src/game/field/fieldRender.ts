@@ -28,6 +28,7 @@ uniform float uGlow;
 uniform float uGlowOp;
 uniform float uTime;
 uniform float uCropHidden;
+uniform float uRainWet;
 uniform vec3 uCropCol;
 uniform vec3 uFloor;
 uniform float uFloorAmt;
@@ -79,6 +80,7 @@ const GROUND_FRAG = `
   float edge = min(min(vLocal.x, uSize.x - vLocal.x), min(vLocal.y, uSize.y - vLocal.y));
   c *= 0.86 + 0.14 * smoothstep(0.0, 0.35, edge);
   c = mix(uGrass, c, inField);
+  c *= 1.0 - uRainWet * mix(0.08, 0.2, inField);
   // the last unworked cells glow once a field is nearly done
   float need = uGlowOp < 1.5 ? 1.0 - step(0.5, R) : uGlowOp < 2.5 ? step(0.7, R) * (1.0 - step(0.86, R)) : 0.0;
   c = mix(c, vec3(1.0, 0.93, 0.5), need * inField * uGlow * (0.4 + 0.25 * sin(uTime * 7.0)));
@@ -122,7 +124,10 @@ const CROP_VERT = `
   float s = g < 0.0 ? 0.0 : mix(0.15, 1.0, smoothstep(0.0, 0.85, g));
   s *= 1.0 + 0.25 * exp(-g * uGrow * 0.9) * step(0.0, g);
   float ripe = step(1.0, g);
-  float bump = aFlag * ripe;
+  // aFlag: bumper 1 + crow-eaten 2 + storm-flattened 4 (M2 sky)
+  float flatC = step(3.5, aFlag);
+  float eaten = step(1.5, aFlag - flatC * 4.0);
+  float bump = step(0.5, aFlag - flatC * 4.0 - eaten * 2.0) * ripe;
   s *= 1.0 + bump * (0.18 + 0.06 * sin(uTime * 6.0 + aSow));
   transformed.y *= s;
   // no plant: collapse to a point (a flattened tuft would still show on the ground)
@@ -145,6 +150,13 @@ const CROP_VERT = `
   float front = (1.0 - smoothstep(0.0, 0.08, abs(diag - uReveal))) * step(0.0, uReveal) * step(uReveal, 1.05);
   c = mix(c, vec3(1.0, 0.84, 0.25), front);
   transformed.y *= 1.0 + front * 0.35;
+  // crow-eaten: a thin, stunted patch; storm-flattened: the tuft lies over, bruised
+  float gone = eaten * step(0.45, fract(sin(dot(ip, vec2(12.9898, 78.233))) * 43758.5453));
+  transformed *= 1.0 - gone;
+  transformed.y *= 1.0 - 0.3 * eaten;
+  transformed.x += transformed.y * 1.25 * flatC;
+  transformed.y *= 1.0 - 0.74 * flatC;
+  c *= 1.0 - 0.2 * flatC;
   transformed.x += sin(uTime * 2.0 + ip.x * 0.3 + ip.y * 0.1) * 0.06 * position.y;
   transformed.z += cos(uTime * 1.7 + ip.y * 0.3) * 0.03 * position.y;
   vCropCol = c;
@@ -191,6 +203,7 @@ export class FieldRender {
       uGlow: { value: 0 },
       uGlowOp: { value: 0 },
       uTime: GLOBAL.uTime,
+      uRainWet: GLOBAL.uRainWet,
       uCropHidden: { value: 0 },
       uCropCol: { value: col(PAL.wheatRipe) },
       uFloor: { value: col(PAL.wheatRipe) },
@@ -341,7 +354,8 @@ export class FieldRender {
       for (let k = f.instMin; k <= f.instMax; k++) {
         const i = f.cellOf[k];
         sow[k] = f.sow[i];
-        flag[k] = f.flags[i] & FLAG.BUMPER ? 1 : 0;
+        const fl = f.flags[i];
+        flag[k] = (fl & FLAG.BUMPER ? 1 : 0) + (fl & FLAG.EATEN ? 2 : 0) + (fl & FLAG.FLAT ? 4 : 0);
       }
       this.aSow.clearUpdateRanges();
       this.aSow.addUpdateRange(f.instMin, f.instMax - f.instMin + 1);

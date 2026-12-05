@@ -561,7 +561,7 @@ export function garageSystem(): System<GarageSlice> {
     const inp = ctx.input;
     const eng = engineMult(ctx.shop.level('engine'));
     const w = c.rec.worker;
-    c.params.topSpeed = (w.down ? c.move.workSpeed : c.move.roadSpeed) * eng;
+    c.params.topSpeed = (w.down ? c.move.workSpeed : c.move.roadSpeed) * eng * ctx.garage.speedMult(c.rec);
     let target = inp.heading;
     const throttle = inp.throttle;
     const f = fieldUnder(k.x, k.z) ?? (w.field && w.field.contains(k.x, k.z, 6) ? w.field : null);

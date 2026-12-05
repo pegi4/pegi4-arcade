@@ -20,6 +20,7 @@ import { Toasts } from './Toasts';
 import { LevelPill, MoneyRoller } from './TopBar';
 import { MarketLabels, OrderSheet, OrdersButton } from './OrderBoard';
 import { PriceArrows } from './PriceArrows';
+import { Forecast, SkyAlert, SkyMarks, SkyTint } from './Forecast';
 
 export type Slot = 'topLeft' | 'topCenter' | 'topRight' | 'rightEdge' | 'bottomDock' | 'aboveDock' | 'center' | 'sheet' | 'modal' | 'worldOverlay';
 
@@ -64,4 +65,8 @@ export const PANELS: Panel[] = [
   { id: 'orders', slot: 'rightEdge', Component: OrdersButton },
   { id: 'orderSheet', slot: 'sheet', Component: OrderSheet },
   { id: 'prices', slot: 'aboveDock', Component: PriceArrows },
+  { id: 'skyTint', slot: 'worldOverlay', Component: SkyTint },
+  { id: 'skyMarks', slot: 'worldOverlay', Component: SkyMarks },
+  { id: 'forecast', slot: 'rightEdge', Component: Forecast },
+  { id: 'skyAlert', slot: 'center', Component: SkyAlert },
 ];
