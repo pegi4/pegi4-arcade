@@ -1,0 +1,10 @@
+{
+  "name": "Back Stack",
+  "short_name": "Back Stack",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#9fdcff",
+  "theme_color": "#7fd65a",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
