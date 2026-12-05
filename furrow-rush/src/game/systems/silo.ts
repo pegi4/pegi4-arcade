@@ -337,7 +337,7 @@ export function siloSystem(): System<SiloSlice> {
       ctx.economy.earn(m, 'sale');
       st.soldUnits += units;
       st.soldMoney += m;
-      const r: OfflineReport = { lines: [{ icon: '🌾', text: `Your silo sold ${fmt(units)} units` }], coins: Math.round(m), xp: 0 };
+      const r: OfflineReport = { lines: [{ icon: '🌾', text: `Your silo sold ${fmt(units)} units: +$${fmt(m)}` }], coins: Math.round(m), xp: 0 };
       return r;
     },
     save: () => {
