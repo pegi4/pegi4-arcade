@@ -1359,9 +1359,13 @@ button {
 .ghost-text {
   position: absolute;
   left: 0;
-  top: -98px;
+  bottom: 72px;
   transform: translateX(-50%);
-  white-space: nowrap;
+  width: max-content;
+  /* wraps on narrow phones instead of running under the tank/combo column */
+  max-width: calc(100vw - 170px);
+  text-align: center;
+  line-height: 1.15;
   font-weight: 800;
   font-size: 20px;
   color: #fff;
@@ -1393,14 +1397,14 @@ button {
 /* desktop: the keyboard line is the bigger news */
 .ghost-fine .ghost-text {
   font-size: 24px;
-  top: -104px;
+  bottom: 78px;
 }
 /* one-time U-turn hint: drag up, then flick back down */
 .ghost-flick .ghost-hand {
   animation: ghost-flick 1.6s ease-in-out infinite;
 }
 .ghost-flick .ghost-text {
-  top: -110px;
+  bottom: 84px;
   font-size: 22px;
 }
 @keyframes ghost-flick {
