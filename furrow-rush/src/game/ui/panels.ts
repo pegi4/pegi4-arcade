@@ -9,7 +9,8 @@ import { Dock } from './Dock';
 import { FieldRings, PadLabels } from './FieldRings';
 import { GoalCard } from './GoalCard';
 import { Hints } from './Hints';
-import { OfflineCard } from './OfflineCard';
+import { CrewPill, CrewSheet, CrewTags } from './CrewSheet';
+import { OfflineEarnings } from './OfflineEarnings';
 import { Settings } from './Settings';
 import { TankCapsule } from './TankCapsule';
 import { Toasts } from './Toasts';
@@ -43,5 +44,8 @@ export const PANELS: Panel[] = [
   { id: 'hints', slot: 'center', Component: Hints },
   { id: 'toasts', slot: 'center', Component: Toasts },
   { id: 'settings', slot: 'modal', Component: Settings },
-  { id: 'offline', slot: 'modal', Component: OfflineCard },
+  { id: 'offline', slot: 'modal', Component: OfflineEarnings },
+  { id: 'crewTags', slot: 'worldOverlay', Component: CrewTags },
+  { id: 'crewPill', slot: 'topLeft', Component: CrewPill },
+  { id: 'crewSheet', slot: 'sheet', Component: CrewSheet },
 ];

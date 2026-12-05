@@ -29,7 +29,7 @@ function Ring({ r, ctx }: { r: RingView; ctx: GameCtx }) {
   }
   // the anchor wrapper only moves; the ring inside may pulse/scale without shifting it
   return (
-    <div ref={ref} className="anchor">
+    <div ref={ref} className="anchor" data-field={r.id}>
       <div className={`ring ring-${r.kind}`}>
         <svg viewBox="0 0 40 40" className="ring-svg">
           <circle cx="20" cy="20" r={R} className="ring-bg" />

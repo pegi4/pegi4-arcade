@@ -67,6 +67,8 @@ export class FieldsApi {
   readonly workers: Worker[] = [];
   readonly growthRates: Array<(f: Field) => number> = [];
   readonly yieldMods: Array<(f: Field, i: number) => number> = [];
+  /** Fields an AI crew is running: dock nags skip them. */
+  readonly claimed = new Set<FieldId>();
   /** Tutorial: U-turn ghost arcs left to show (first 3 fields). */
   tutorialArcs = 3;
   /** Wheel-track segments written by the garage each frame: (x0, z0, x1, z1)*. */

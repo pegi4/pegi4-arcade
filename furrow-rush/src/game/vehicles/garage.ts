@@ -790,7 +790,7 @@ export function garageSystem(): System<GarageSlice> {
     let spoil = 0;
     let tractorWork: string | null = null;
     for (const f of ctx.fields.list) {
-      if (!f.owned) continue;
+      if (!f.owned || ctx.fields.claimed.has(f.id)) continue;
       if (f.ripeCount > 0) anyRipe = true;
       if (f.overCount > 0 && f.ripeCount > 0) spoil = Math.max(spoil, f.spoilLoss());
       const ph = f.phase();
