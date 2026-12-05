@@ -14,6 +14,8 @@ import { Settings } from './Settings';
 import { TankCapsule } from './TankCapsule';
 import { Toasts } from './Toasts';
 import { LevelPill, MoneyRoller } from './TopBar';
+import { AlmanacLabel } from './AlmanacSheet';
+import { MetaSheet, TrophyButton, UnlockCard } from './Trophies';
 
 export type Slot = 'topLeft' | 'topCenter' | 'topRight' | 'rightEdge' | 'bottomDock' | 'aboveDock' | 'center' | 'sheet' | 'modal' | 'worldOverlay';
 
@@ -44,4 +46,8 @@ export const PANELS: Panel[] = [
   { id: 'toasts', slot: 'center', Component: Toasts },
   { id: 'settings', slot: 'modal', Component: Settings },
   { id: 'offline', slot: 'modal', Component: OfflineCard },
+  { id: 'almanacLabel', slot: 'worldOverlay', Component: AlmanacLabel },
+  { id: 'metaCard', slot: 'center', Component: UnlockCard },
+  { id: 'metaButton', slot: 'modal', Component: TrophyButton },
+  { id: 'metaSheet', slot: 'modal', Component: MetaSheet },
 ];

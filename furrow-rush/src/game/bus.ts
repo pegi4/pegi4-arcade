@@ -89,6 +89,18 @@ export interface Earned {
   amount: number;
   src: string;
 }
+/** A pass that earned PERFECT ROW (any op). */
+export interface PerfectRow {
+  field: FieldId;
+  op: OpId;
+}
+/** Crop Almanac: a crop reached a new mastery star. */
+export interface Mastery {
+  crop: CropId;
+  stars: number;
+  /** Stars over all crops. */
+  total: number;
+}
 
 export interface Events {
   cellsChanged: CellsChanged;
@@ -109,6 +121,8 @@ export interface Events {
   comboStep: ComboStep;
   comboBreak: ComboBreak;
   goalDone: GoalDone;
+  perfectRow: PerfectRow;
+  mastery: Mastery;
 }
 
 type Listener<K extends keyof Events> = (p: Events[K]) => void;

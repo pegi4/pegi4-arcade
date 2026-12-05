@@ -71,6 +71,7 @@ export function fieldsSystem(): System<FieldsSlice> {
   const batches: Batch[] = [];
   const evt: CellsChanged = { field: 'F1', op: 'harvest', vehicle: 'combine', cells: 0, units: 0, bumpers: 0, finish: false, x: 0, z: 0 };
   const doneEvt: FieldDone = { field: 'F1', op: 'harvest', grade: 'B', efficiency: 1, crop: null };
+  const perfEvt = { field: 'F1' as FieldId, op: 'harvest' as OpId };
   let waveWorker: Array<Worker | null> = [];
   /** Purchase sweep: haze front per field (-0.1 locked .. 1.2 open). */
   let reveal: Float32Array;
@@ -262,6 +263,9 @@ export function fieldsSystem(): System<FieldsSlice> {
       ctx.fx.particles.emit('sparkle', mx, 0.8, mz, 10);
       if (w.op === 'harvest') bonusUnits(w, PERFECT_ROW.units);
       else ctx.economy.earn(PERFECT_ROW.cash, 'perfect');
+      perfEvt.field = f.id;
+      perfEvt.op = w.op;
+      ctx.bus.emit('perfectRow', perfEvt);
     }
   }
 
