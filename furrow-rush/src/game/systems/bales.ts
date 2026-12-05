@@ -596,7 +596,8 @@ export function balesSystem(): System<BalesSlice> {
     d.baler = active && tool === 'baler';
     d.chamber = chamber.cells / BALES.cellsPerBale;
     d.made = st.made;
-    d.gauge = on && ((active && (tool === 'baler' || tool === 'baleTrailer')) || stackN > 0);
+    // only while the tractor is driven: the right edge also carries the tank, orders and weather
+    d.gauge = on && active && (tool === 'baler' || tool === 'baleTrailer');
     d.wobble = clamp(sway.w, -1.2, 1.2);
     d.warn = d.stack >= SWAY.minTip && Math.abs(sway.w) > SWAY.warn;
     d.selling = selling;

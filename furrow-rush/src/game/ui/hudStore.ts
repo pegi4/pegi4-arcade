@@ -215,7 +215,8 @@ export class HudStore {
       lane: 'toast',
       run: () => {
         const t = { id: this.nextId(), icon, text };
-        this.draft.toasts = [...this.draft.toasts.slice(-2), t];
+        // two on screen at most: M2 levels unlock several things at once, the rest wait
+        this.draft.toasts = [...this.draft.toasts.slice(-1), t];
         this.flush(true);
         setTimeout(() => {
           this.draft.toasts = this.draft.toasts.filter((x) => x.id !== t.id);
@@ -244,7 +245,7 @@ export class HudStore {
     if (this.gapT > 0 || !this.queue.length) return;
     for (let i = 0; i < this.queue.length; i++) {
       const it = this.queue[i];
-      if ((it.lane === 'banner' && this.bannerT > 0) || (it.lane === 'stamp' && this.stampT > 0)) continue;
+      if ((it.lane === 'banner' && this.bannerT > 0) || (it.lane === 'stamp' && this.stampT > 0) || (it.lane === 'toast' && this.draft.toasts.length >= 2)) continue;
       this.queue.splice(i, 1);
       this.gapT = QUEUE_GAP;
       it.run();

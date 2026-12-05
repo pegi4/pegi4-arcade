@@ -544,3 +544,20 @@
     scale: 1.35;
   }
 }
+
+/* M2 integration: four crops (+ a hot-crop timer) must fit a 390 px phone */
+@media (max-width: 440px) {
+  .mk-prices {
+    flex-wrap: wrap;
+    width: max-content;
+    max-width: calc(100vw - 16px);
+    gap: 4px;
+  }
+  .mk-price {
+    padding: 2px 7px 0 4px;
+    gap: 2px;
+  }
+  .mk-price-ico {
+    font-size: 14px;
+  }
+}

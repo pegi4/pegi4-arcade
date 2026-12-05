@@ -1814,3 +1814,32 @@ button {
     scale: 1.35;
   }
 }
+
+/* ---- M2 integration: the right edge carries up to six panels (tank, combo, bales,
+   trailer, orders, forecast). On phones it scales down as it fills so it never
+   runs into the goal card or the dock. */
+@media (max-width: 720px) and (min-height: 501px) {
+  .slot-rightEdge {
+    top: calc(50% + 30px);
+  }
+  .slot-rightEdge:has(> :nth-child(3)) {
+    zoom: 0.86;
+  }
+  .slot-rightEdge:has(> :nth-child(4)) {
+    zoom: 0.74;
+  }
+  .slot-rightEdge:has(> :nth-child(5)) {
+    zoom: 0.64;
+  }
+}
+@media (max-height: 500px) {
+  .slot-rightEdge:has(> :nth-child(3)) {
+    zoom: 0.8;
+  }
+  .slot-rightEdge:has(> :nth-child(4)) {
+    zoom: 0.66;
+  }
+  .slot-rightEdge:has(> :nth-child(5)) {
+    zoom: 0.56;
+  }
+}

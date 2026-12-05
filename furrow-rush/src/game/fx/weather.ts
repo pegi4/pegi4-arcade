@@ -127,7 +127,7 @@ function cloudGeo(): THREE.BufferGeometry {
     const p = g.getAttribute('position');
     // squash the underside flat, the classic storm-cloud base
     for (let i = 0; i < p.count; i++) if (p.getY(i) < -r * 0.35) p.setY(i, -r * 0.35);
-    const ng = g.toNonIndexed();
+    const ng = g.index ? g.toNonIndexed() : g.clone();
     g.dispose();
     ng.deleteAttribute('uv');
     ng.deleteAttribute('normal');

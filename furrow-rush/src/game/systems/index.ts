@@ -46,12 +46,13 @@ export const SYSTEMS: SystemFactory[] = [
   chaserSystem,
   balesSystem,
   agronomySystem,
-  haulSystem, siloSystem, depotSystem,
+  haulSystem,
+  siloSystem,
+  depotSystem,
   marketSystem,
   ordersSystem,
   skySystem,
   crowsSystem,
   almanacSystem,
   metaSystem,
-  // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

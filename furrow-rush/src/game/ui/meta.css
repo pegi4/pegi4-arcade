@@ -6,7 +6,8 @@
   right: calc(var(--safe-right) + 12px);
   bottom: calc(var(--safe-bottom) + 14px);
   display: flex;
-  flex-direction: row-reverse;
+  /* the intro bubble sits on the inner side of the button, its arrow pointing at it */
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   pointer-events: none;
@@ -142,7 +143,7 @@
     bottom: auto;
     left: calc(var(--safe-left) + 10px);
     top: 58%;
-    flex-direction: row;
+    flex-direction: row-reverse;
   }
   .meta-btn {
     width: 54px;
@@ -1105,4 +1106,11 @@
   .al-label {
     scale: 1.3;
   }
+}
+
+/* M2 integration: an open bottom sheet (orders, crew) owns the screen edge: the trophy button steps away */
+.hud:has(.slot-sheet > *) .meta-dock {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
 }
