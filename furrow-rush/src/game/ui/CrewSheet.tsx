@@ -4,6 +4,7 @@
 import { useCallback, useSyncExternalStore, type CSSProperties } from 'react';
 import type { GameCtx } from '../ctx';
 import type { AnchorMode } from '../fx/anchors';
+import { CREW } from '../config/crew';
 import { fmt } from '../util';
 import { crewStore, type CrewState, type HandView } from './crewStore';
 import type { PanelProps } from './panels';
@@ -155,7 +156,7 @@ export function CrewSheet() {
       )}
       <div className="crew-foot">
         <span>
-          🌙 {c.hours} h night shift · 50% pay{c.night < c.nightMax ? ' · upgrade at the Bunkhouse' : ' · MAX'}
+          🌙 {c.hours} h night shift · {Math.round(CREW.offline.share * 100)}% pay{c.night < c.nightMax ? ' · upgrade at the Bunkhouse' : ' · MAX'}
         </span>
         {c.chaser.owned && (
           <span>
@@ -165,7 +166,7 @@ export function CrewSheet() {
         {sh.mode === 'list' && c.hands.length > 0 && (
           <span>{c.nextCost === null ? 'Crew complete!' : c.hands.length >= c.cap ? 'Buy a field to hire more' : `Next hand $${fmt(c.nextCost)} at the Bunkhouse`}</span>
         )}
-        {c.hands.length > 0 && <span className="crew-tip">Tip: hold a field ring to choose who runs it</span>}
+        {c.hands.length > 0 && <span className="crew-tip">Tip: hands earn most on fast crops (wheat) · hold a field ring to choose who runs it</span>}
       </div>
     </div>
   );

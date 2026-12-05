@@ -85,10 +85,10 @@ export async function suite(t: Suite): Promise<void> {
     assert(ids.size === 6 && !ids.has('factory'), 'six swatches');
   });
 
-  await t.test('almanac: stars at 1k/10k/100k/1M/10M, +10% price each', () => {
+  await t.test('almanac: stars at 1k/10k/100k/1M/10M, +5% price each', () => {
     assert(masteryStars(0) === 0 && masteryStars(999) === 0 && masteryStars(1000) === 1, 'first star at 1k');
     assert(masteryStars(9999) === 1 && masteryStars(1e4) === 2 && masteryStars(1e5) === 3 && masteryStars(1e6) === 4 && masteryStars(1e7) === 5 && masteryStars(1e12) === 5, 'star thresholds');
-    assert(Math.abs(masteryMult(3) - 1.3) < 1e-9 && masteryMult(0) === 1, 'price mult');
+    assert(Math.abs(masteryMult(3) - (1 + 3 * ALMANAC.bonus)) < 1e-9 && ALMANAC.bonus === 0.05 && masteryMult(0) === 1, 'price mult');
     assert(ALMANAC.level === 3, 'Almanac at L3');
   });
 
@@ -303,7 +303,7 @@ function stub(fields: Record<string, unknown> = {}): any {
 
 async function integration(): Promise<void> {
   hook();
-  const [{ createCtx, newWorker, newPlan }, { Registry }, { HudStore }, { emptySave }, { almanacSystem }, { metaSystem }, { economySystem }, { levelsSystem }, { shopSystem }, { metaHud }, { buildTractor }, { buildCombine, headerGeo }, { newKin }] = await Promise.all([
+  const [{ createCtx, newWorker, newPlan }, { Registry }, { HudStore }, { emptySave }, { almanacSystem }, { metaSystem }, { economySystem }, { levelsSystem }, { shopSystem }, { metaHud }, { buildTractor }, { buildCombine, headerGeo }, { newKin }, { moment }] = await Promise.all([
     imp('ctx.ts'),
     imp('registry.ts'),
     imp('ui/hudStore.ts'),
@@ -317,6 +317,7 @@ async function integration(): Promise<void> {
     imp('vehicles/meshes/tractor.ts'),
     imp('vehicles/meshes/combine.ts'),
     imp('vehicles/kinematics.ts'),
+    imp('ui/moment.ts'),
   ]);
   let now = Date.UTC(2026, 5, 10, 12);
   const realNow = Date.now;
@@ -354,11 +355,14 @@ async function integration(): Promise<void> {
       ctx.fields.byId.F1.owned = true;
       ctx.fields.byId.F1.crop = 'wheat';
       const reg = new Registry([shopSystem, economySystem, levelsSystem, almanacSystem, metaSystem]);
+      moment.reset();
       reg.init(ctx, slices);
       const step = (sec: number) => {
         for (let k = 0; k < sec * 30; k++) {
           ctx.clock.time += 1 / 30;
           ctx.clock.real += 1 / 30;
+          // no fx system here: tick the shared HUD moment gate the way HudStore.pump does
+          moment.tick(1 / 30);
           reg.update(1 / 30);
           reg.late(1 / 30);
         }
@@ -395,7 +399,7 @@ async function integration(): Promise<void> {
     g.step(4);
     const alm = g.reg.collect({}).almanac as any;
     assert(alm.stars.wheat === 1, `wheat mastery star: ${JSON.stringify(alm.stars)}`);
-    assert(Math.abs(ctx.economy.price('wheat') - CROPS.wheat.price * 1.1) < 1e-9, `wheat price ${ctx.economy.price('wheat')}`);
+    assert(Math.abs(ctx.economy.price('wheat') - CROPS.wheat.price * (1 + ALMANAC.bonus)) < 1e-9, `wheat price ${ctx.economy.price('wheat')}`);
     assert(st().got.includes('scholar'), 'Almanac star trophy');
     assert(metaHud.getState().almanac.unlocked && metaHud.getState().almanacLabel.fresh, 'almanac view + NEW label');
     // the reading pad opens the book when parked on it
@@ -510,7 +514,7 @@ async function integration(): Promise<void> {
     assert(st3.got.includes('pocket') && st3.got.includes('tinkerer') && st3.got.includes('grain_heap') && st3.got.includes('growing'), `retro trophies: ${st3.got}`);
     assert(a3.units.wheat === 8000 && a3.stars.wheat === 1 && a3.stars.canola === 1, `retro almanac ${JSON.stringify(a3)}`);
     assert(metaHud.getState().popup === null, 'retro trophies come without cards');
-    assert(Math.abs(g3.ctx.economy.price('canola') - CROPS.canola.price * 1.1) < 1e-9, 'retro canola bonus');
+    assert(Math.abs(g3.ctx.economy.price('canola') - CROPS.canola.price * (1 + ALMANAC.bonus)) < 1e-9, 'retro canola bonus');
     g3.reg.dispose();
   } finally {
     Date.now = realNow;

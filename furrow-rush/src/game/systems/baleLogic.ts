@@ -160,6 +160,10 @@ export interface BalesSlice {
   chamber: number;
   /** Loose bales in the world: flat [x, z, yaw, ...]. */
   loose: number[];
+  /** $ value of each loose bale (same order as `loose`); missing (older saves): BALES.price. */
+  looseVal: number[];
+  /** $ value of the whole stack on the trailer; missing (older saves): stack x BALES.price. */
+  stackValue: number;
   /** Trailer capacity upgrade level. */
   trailerLv: number;
   /** Lifetime bales made / sold, and straw money earned. */
@@ -172,13 +176,15 @@ export interface BalesSlice {
   hints: number;
 }
 
-export const defBales = (): BalesSlice => ({ stack: 0, chamber: 0, loose: [], trailerLv: 0, made: 0, sold: 0, earned: 0, skip: [], hints: 0 });
+export const defBales = (): BalesSlice => ({ stack: 0, chamber: 0, loose: [], looseVal: [], stackValue: 0, trailerLv: 0, made: 0, sold: 0, earned: 0, skip: [], hints: 0 });
 
 const FIELD_IDS = new Set(['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8']);
 
 export function sanitizeBales(raw: unknown, mapHalf: number): BalesSlice {
   const o = isObj(raw) ? raw : {};
   const loose: number[] = [];
+  const looseVal: number[] = [];
+  const vals: unknown[] = Array.isArray(o.looseVal) ? o.looseVal : [];
   if (Array.isArray(o.loose)) {
     const n = Math.min(BALES.maxLoose, Math.floor(o.loose.length / 3));
     for (let k = 0; k < n; k++) {
@@ -187,14 +193,18 @@ export function sanitizeBales(raw: unknown, mapHalf: number): BalesSlice {
       const y = o.loose[k * 3 + 2];
       if (typeof x !== 'number' || typeof z !== 'number' || !Number.isFinite(x) || !Number.isFinite(z)) continue;
       loose.push(clampNum(x, -mapHalf + 1, mapHalf - 1, false, 0), clampNum(z, -mapHalf + 1, mapHalf - 1, false, 0), clampNum(y, -10, 10, false, 0));
+      looseVal.push(clampNum(vals[k], 0, 1e6, false, BALES.price));
     }
   }
+  const stack = clampNum(o.stack, 0, 64, true, 0);
   const skip: string[] = [];
   if (Array.isArray(o.skip)) for (const s of o.skip) if (typeof s === 'string' && FIELD_IDS.has(s) && !skip.includes(s)) skip.push(s);
   return {
-    stack: clampNum(o.stack, 0, 64, true, 0),
+    stack,
     chamber: clampNum(o.chamber, 0, BALES.cellsPerBale - 1, true, 0),
     loose,
+    looseVal,
+    stackValue: clampNum(o.stackValue, 0, 64 * 1e6, false, stack * BALES.price),
     trailerLv: clampNum(o.trailerLv, 0, 7, true, 0),
     made: clampNum(o.made, 0, 1e12, true, 0),
     sold: clampNum(o.sold, 0, 1e12, true, 0),

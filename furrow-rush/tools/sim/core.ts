@@ -191,11 +191,65 @@ export async function suite(t: Suite): Promise<void> {
     const d = emptySave();
     d.farm = 1234.5;
     d.slices = { economy: { money: 42 } };
-    assert(writeSave(st, d), 'write refused');
+    d.fields = { F1: { crop: null, sel: 'wheat', last: 'wheat', clock: 0, cycle: 0, gt: 0, gs: 0, gb: 0, cells: '' } };
+    assert(writeSave(st, d) === 'ok', 'write refused');
     const l = loadSave(st);
     assert(l.status === 'ok' && !l.readonly, `status ${l.status}`);
     assert(l.data.farm === 1234.5 && (l.data.slices.economy as { money: number }).money === 42, 'data lost');
-    assert(st.getItem('furrowrush.save.bak') !== null, 'no backup written on load');
+    assert(st.getItem('furrowrush.save.bak') === null, 'a load must not touch the backup');
+    assert(writeSave(st, d) === 'ok' && st.getItem('furrowrush.save.bak') !== null, 'the previous good save did not become the backup');
+  });
+
+  const farmSave = (farm: number) => {
+    const d = emptySave();
+    d.farm = farm;
+    d.slices = { economy: { money: 5, lifetime: 5 } };
+    d.fields = { F1: { crop: null, sel: 'wheat', last: 'wheat', clock: 0, cycle: 0, gt: 0, gs: 0, gb: 0, cells: '' } };
+    return d;
+  };
+
+  await t.test('save: a main save that reads as an empty shell falls back to the backup; damaged text is kept', () => {
+    const st = new MemStore();
+    writeSave(st, farmSave(77));
+    writeSave(st, farmSave(78));
+    st.setItem(SAVE_KEY, '{}');
+    let l = loadSave(st);
+    assert(l.status === 'bak' && l.data.farm === 77, `empty main: status ${l.status} farm ${l.data.farm}`);
+    assert(st.getItem('furrowrush.save.corrupt') === '{}', 'damaged main not kept');
+    // an empty shell never rotates into the backup
+    writeSave(st, emptySave());
+    writeSave(st, farmSave(80));
+    assert(loadSave(st).data.farm === 80, 'good save lost');
+    st.setItem(SAVE_KEY, '{"v":1,"slices":"oops","fields":7}');
+    l = loadSave(st);
+    assert(l.status === 'bak', `junk main: status ${l.status}`);
+  });
+
+  await t.test('save: an unreadable save with no backup starts fresh but keeps a copy', () => {
+    const st = new MemStore();
+    const bad = '{"v":1,"slices":{"economy":{"money":123456';
+    st.setItem(SAVE_KEY, bad);
+    const l = loadSave(st);
+    assert(l.status === 'reset' && !l.readonly, `status ${l.status}`);
+    assert(st.getItem('furrowrush.save.corrupt') === bad, 'no recoverable copy');
+  });
+
+  await t.test('save: crop ids that are Object.prototype keys never pass a crop check', async () => {
+    const { siloSanitize, siloTotal, haulSanitize } = await import('../../src/game/systems/haulCore.ts');
+    const { sanitizeCrew } = await import('../../src/game/systems/crewModel.ts');
+    const bad = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'];
+    for (const k of bad) assert(!CROPS[k], `CROPS['${k}'] is truthy`);
+    const silo = siloSanitize(JSON.parse('{"built":true,"level":0,"stock":{"wheat":{"u":10,"v":30},"__proto__":{"u":5,"v":5},"constructor":{"u":5,"v":5}}}'));
+    assert(Object.keys(silo.stock).join() === 'wheat' && siloTotal(silo) === 10, `silo stock ${JSON.stringify(silo.stock)}`);
+    assert(haulSanitize({ owned: true, units: 10, value: 30, crop: 'constructor' }).crop === null, 'haul crop kept');
+    const crew = sanitizeCrew({ hands: [{ crop: 'toString', sowCrop: 'constructor' }], hist: { F1: ['valueOf', 'wheat'] } }, 8);
+    assert(crew.hands[0].crop === null && crew.hands[0].sowCrop === 'wheat' && crew.hist.F1?.join() === 'wheat', `crew ${JSON.stringify(crew)}`);
+  });
+
+  await t.test('save: a storage error is reported, not swallowed', () => {
+    const st = new MemStore();
+    const full: StorageLike = { getItem: (k) => st.getItem(k), setItem: () => { throw new Error('QuotaExceededError'); } };
+    assert(writeSave(full, farmSave(1)) === 'fail', 'quota failure not reported');
   });
 
   await t.test('save: 1000 junk inputs never throw and always sanitize', () => {
@@ -231,16 +285,14 @@ export async function suite(t: Suite): Promise<void> {
     st.setItem(SAVE_KEY, newer);
     const l = loadSave(st);
     assert(l.status === 'newer' && l.readonly, `status ${l.status}`);
-    assert(!writeSave(st, emptySave()), 'write was allowed');
+    assert(writeSave(st, emptySave()) === 'newer', 'write was allowed');
     assert(st.getItem(SAVE_KEY) === newer, 'newer save changed');
   });
 
   await t.test('save: a damaged main save falls back to the backup', () => {
     const st = new MemStore();
-    const d = emptySave();
-    d.farm = 77;
-    writeSave(st, d);
-    loadSave(st); // copies to .bak
+    writeSave(st, farmSave(77));
+    writeSave(st, farmSave(78)); // 77 becomes the backup
     st.setItem(SAVE_KEY, '{"v":1,"farm":');
     const l = loadSave(st);
     assert(l.status === 'bak' && l.data.farm === 77, `status ${l.status}`);

@@ -44,6 +44,8 @@ export interface Worker {
   field: Field | null;
   /** Units the receiving tank can still take (harvest). */
   room: number;
+  /** Harvest only this crop (the part-full tank holds it); null: any. */
+  lock: CropId | null;
   crop: CropId;
   /** This frame's results. */
   cells: number;
@@ -58,7 +60,7 @@ export interface Worker {
 
 export const newWorker = (vehicle: VehicleId): Worker => ({
   vehicle, op: null, down: false, width: 4, ax: 0, az: 0, bx: 0, bz: 0, pax: 0, paz: 0, pbx: 0, pbz: 0, hasPrev: false,
-  field: null, room: 0, crop: 'wheat', cells: 0, units: 0, bumpers: 0, passCells: 0, passSwept: 0, passMin: 1e9, passMax: -1e9,
+  field: null, room: 0, lock: null, crop: 'wheat', cells: 0, units: 0, bumpers: 0, passCells: 0, passSwept: 0, passMin: 1e9, passMax: -1e9,
 });
 
 export class FieldsApi {
@@ -74,14 +76,15 @@ export class FieldsApi {
   /** Wheel-track segments written by the garage each frame: (x0, z0, x1, z1)*. */
   readonly tracks = new Float32Array(4 * 24);
   trackN = 0;
-  private probeCtx: OpCtx = { room: 0, crop: 'wheat', units: 0, bumpers: 0, lost: 0, seedCost: 0, yieldMod: () => 1 };
+  private probeCtx: OpCtx = { room: 0, lock: null, crop: 'wheat', units: 0, bumpers: 0, lost: 0, seedCost: 0, yieldMod: () => 1 };
 
   /** Would `op` change any cell under the line a-b? (implements lower only then) */
-  probe(op: OpId, ax: number, az: number, bx: number, bz: number, room: number): Field | null {
+  probe(op: OpId, ax: number, az: number, bx: number, bz: number, room: number, lock: CropId | null = null): Field | null {
     const o = OPS.get(op);
     if (!o) return null;
     const c = this.probeCtx;
     c.room = room;
+    c.lock = lock;
     const len = Math.hypot(bx - ax, bz - az);
     const n = Math.max(2, Math.ceil(len / 0.7) + 1);
     for (let k = 0; k < n; k++) {
@@ -312,6 +315,10 @@ export class EconomyApi {
   comboMult = 1;
   readonly saleMods: Array<(value: number, crop: CropId | null) => number> = [];
   readonly priceMods: Array<(crop: CropId) => number> = [];
+  /** Per price mod: part of the market (demand, hot crop: the silo re-applies it at sale). */
+  private readonly modMarket: boolean[] = [];
+  /** Per price mod: short-lived (golden hour, hot crop): offline earnings skip it. */
+  private readonly modTransient: boolean[] = [];
   private bus: Bus;
   private evt = { amount: 0, src: '' };
 
@@ -324,13 +331,32 @@ export class EconomyApi {
   addSaleMod(fn: (value: number, crop: CropId | null) => number): void {
     this.saleMods.push(fn);
   }
-  addPriceMod(fn: (crop: CropId) => number): void {
+  /**
+   * `market`: a market factor (demand, hot crop) the silo strips at intake and
+   * re-applies at sale. `transient`: lasts seconds or minutes (golden hour, hot
+   * crop), so offline earnings over hours never use it.
+   */
+  addPriceMod(fn: (crop: CropId) => number, opts?: { market?: boolean; transient?: boolean }): void {
     this.priceMods.push(fn);
+    this.modMarket.push(!!opts?.market);
+    this.modTransient.push(!!opts?.transient);
   }
   price(crop: CropId): number {
     let p = CROPS[crop]?.price ?? 0;
     for (let i = 0; i < this.priceMods.length; i++) p *= this.priceMods[i](crop);
     return p;
+  }
+  /** The price without short-lived mods (offline earnings over hours). */
+  steadyPrice(crop: CropId): number {
+    let p = CROPS[crop]?.price ?? 0;
+    for (let i = 0; i < this.priceMods.length; i++) if (!this.modTransient[i]) p *= this.priceMods[i](crop);
+    return p;
+  }
+  /** The market part of the price multiplier (demand x hot crop); `steady` skips the hot crop. */
+  marketMult(crop: CropId, steady = false): number {
+    let m = 1;
+    for (let i = 0; i < this.priceMods.length; i++) if (this.modMarket[i] && !(steady && this.modTransient[i])) m *= this.priceMods[i](crop);
+    return m;
   }
   saleValue(value: number, crop: CropId | null): number {
     for (let i = 0; i < this.saleMods.length; i++) value *= this.saleMods[i](value, crop);
@@ -402,6 +428,8 @@ export class WorldApi {
 export interface Tank {
   units: number;
   value: number;
+  /** The same grain's value with the market (demand x hot) taken out: what the silo stores. */
+  neutral: number;
   cap: number;
   crop: CropId | null;
   unloading: boolean;
@@ -421,8 +449,11 @@ export interface Sink {
   active(): boolean;
   /** Units of `crop` it can take right now (omitted: no limit). A tank never pours more. */
   room?(crop: CropId | null): number;
-  /** Receive grain; called every frame while pouring. */
-  accept(units: number, value: number, crop: CropId | null, vehicle: VehicleId, done: boolean): void;
+  /**
+   * Receive grain; called every frame while pouring. `neutral` is the grain's
+   * value with the market factor of harvest time taken out (omitted: work it out now).
+   */
+  accept(units: number, value: number, crop: CropId | null, vehicle: VehicleId, done: boolean, neutral?: number): void;
 }
 
 export class StorageApi {
@@ -463,7 +494,8 @@ export interface GameCtx {
   renderer: THREE.WebGLRenderer;
   root: HTMLElement;
   input: Steer;
-  clock: { farm: number; real: number; time: number; away: number };
+  /** `away`: capped offline seconds for module reports (0 below 90 s); `awayRaw`: the real absence at load. */
+  clock: { farm: number; real: number; time: number; away: number; awayRaw: number };
   rng: () => number;
   bus: Bus;
   hud: HudStore;
@@ -509,7 +541,7 @@ export function createCtx(d: CtxDeps): GameCtx {
   const noop = () => {};
   return {
     ...d,
-    clock: { farm: d.save.farm, real: 0, time: 0, away: 0 },
+    clock: { farm: d.save.farm, real: 0, time: 0, away: 0, awayRaw: 0 },
     bus,
     fields: new FieldsApi(),
     garage: new GarageApi(),

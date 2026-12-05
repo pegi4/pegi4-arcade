@@ -215,6 +215,10 @@ button {
 .slot-topLeft {
   top: calc(var(--safe-top) + var(--pad));
   left: calc(var(--safe-left) + var(--pad));
+  /* the money pill keeps its own width (the crew pill under it never stretches it) */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 .slot-topRight {
   top: calc(var(--safe-top) + var(--pad));
@@ -272,6 +276,15 @@ button {
   }
   .slot-center {
     top: calc(var(--safe-top) + 132px);
+  }
+}
+/* portrait phones with the crew pill under the money: the goal card moves below it */
+@media (max-width: 720px) and (min-height: 501px) {
+  .hud:has(.crew-pill) .slot-topCenter {
+    top: calc(var(--safe-top) + 106px);
+  }
+  .hud:has(.crew-pill) .slot-center {
+    top: calc(var(--safe-top) + 176px);
   }
 }
 
@@ -887,8 +900,13 @@ button {
   stroke-linecap: round;
   transition: stroke-dasharray 0.25s;
 }
-.ring-work .ring-fg {
+.ring-work .ring-fg,
+.ring-crew .ring-fg {
   stroke: #4a8fd1;
+}
+.ring-crew {
+  opacity: 0.85;
+  scale: 0.86;
 }
 .ring-grow .ring-fg {
   stroke: var(--green);
@@ -1156,10 +1174,16 @@ button {
   }
 }
 .stamp {
+  --stamp-max: 26px;
   padding: 4px 18px 2px;
   border-radius: 14px;
   font-weight: 800;
-  font-size: 26px;
+  /* one line always: long upgrade stamps shrink to fit the screen (--stamp-len: characters) */
+  font-size: min(var(--stamp-max), calc((100vw - 76px) / (var(--stamp-len, 10) * 0.64)));
+  white-space: nowrap;
+  text-align: center;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
   letter-spacing: 1px;
   color: #fff;
   border: 3px solid #fff;
@@ -1185,8 +1209,8 @@ button {
   background: linear-gradient(#fff3a8, #ffb300);
 }
 .stamp-upgrade {
+  --stamp-max: 28px;
   background: linear-gradient(#b7a6ff, #6f55d8);
-  font-size: 28px;
 }
 @keyframes stamp-in {
   from {
@@ -1541,7 +1565,7 @@ button {
   }
   .stamp,
   .stamp-upgrade {
-    font-size: 19px;
+    --stamp-max: 19px;
     padding: 2px 14px 1px;
   }
   .ghost-thumb {
@@ -1584,7 +1608,7 @@ button {
     font-size: 22px;
   }
   .stamp {
-    font-size: 34px;
+    --stamp-max: 34px;
   }
   .toast {
     font-size: 18px;
@@ -1833,13 +1857,23 @@ button {
   }
 }
 @media (max-height: 500px) {
-  .slot-rightEdge:has(> :nth-child(3)) {
+  /* pinned between the top-right pills and the trophy button (bottom right), never under it */
+  .slot-rightEdge {
+    top: calc(var(--safe-top) + 54px);
+    bottom: calc(var(--safe-bottom) + 76px);
+    transform: none;
+    justify-content: center;
+  }
+  .slot-rightEdge:has(> :nth-child(3)) > * {
     zoom: 0.8;
   }
-  .slot-rightEdge:has(> :nth-child(4)) {
-    zoom: 0.66;
+  .slot-rightEdge:has(> :nth-child(4)) > * {
+    zoom: 0.64;
   }
-  .slot-rightEdge:has(> :nth-child(5)) {
-    zoom: 0.56;
+  .slot-rightEdge:has(> :nth-child(5)) > * {
+    zoom: 0.52;
+  }
+  .slot-rightEdge:has(> :nth-child(6)) > * {
+    zoom: 0.45;
   }
 }

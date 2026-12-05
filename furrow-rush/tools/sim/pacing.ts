@@ -45,6 +45,8 @@ export interface PacingLog {
   boughtAt: Record<string, number>;
   upgrades: Array<{ t: number; id: TrackId; level: number }>;
   incomeAt: Record<number, number>;
+  /** Lifetime earnings trace: flat [t, lifetime, ...] at every bot step (idle waits included). */
+  trace: number[];
   snapshots: Array<{ t: number; level: number; money: number; lifetime: number; fields: number; header: number; tank: number }>;
 }
 
@@ -95,7 +97,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
   let cornSown = false;
   const pos = { combine: { x: -3, z: 8 }, tractor: { x: -16.5, z: 22 } };
   let active: 'combine' | 'tractor' = 'combine';
-  const log: PacingLog = { firstSale: null, levelAt: { 1: 0 }, boughtAt: {}, upgrades: [], incomeAt: {}, snapshots: [] };
+  const log: PacingLog = { firstSale: null, levelAt: { 1: 0 }, boughtAt: {}, upgrades: [], incomeAt: {}, trace: [], snapshots: [] };
   const end = minutes * 60;
   let lastSnap = 0;
 
@@ -242,10 +244,12 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     travel('tractor', L.rack.x, L.rack.z);
     toField('tractor', f);
     const width = WIDTHS[lv.toolbar];
-    // the most valuable unlocked crop the player can pay the seed for (wheat is free)
+    // the most valuable unlocked crop the player can pay the seed for (wheat is free),
+    // at today's prices when a module moves them (the player reads the price arrows)
+    const pm = (c: CropDef) => (hooks.price ? hooks.price(c.id, t, view()) : 1);
     const best = Object.values(CROPS)
       .filter((c) => c.level <= level && c.seed * f.cells <= money)
-      .sort((a, b) => b.yield * b.price - b.seed - (a.yield * a.price - a.seed))[0] ?? CROPS.wheat;
+      .sort((a, b) => b.yield * b.price * pm(b) - b.seed - (a.yield * a.price * pm(a) - a.seed))[0] ?? CROPS.wheat;
     if (f.phase === 'stubble') {
       t += SWAP;
       work(f, width, TRACTOR.move.workSpeed, f.cells);
@@ -313,6 +317,7 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     }
     checkLevel();
     goals();
+    log.trace.push(t, lifetime);
     if (t - lastSnap >= 60) {
       lastSnap = t;
       log.snapshots.push({ t, level, money, lifetime, fields: fields.filter((f) => f.owned).length, header: WIDTHS[lv.header], tank: tankCap(lv.tank) });
@@ -338,15 +343,33 @@ export function runPacing(minutes = 60, hooks: PacingHooks = {}): PacingLog {
     const nextRipe = Math.min(...fields.filter((f) => f.owned && f.phase === 'sown').map(ripeAt));
     t = Math.max(t + 1, Math.min(end, nextRipe));
   }
-  // income per minute around each checkpoint
-  for (const m of [6, 10, 30, 60]) {
-    const a = log.snapshots.find((s) => s.t >= (m - 3) * 60);
-    const b = log.snapshots.filter((s) => s.t <= m * 60).pop();
-    if (a && b && b.t > a.t) log.incomeAt[m] = ((b.lifetime - a.lifetime) / (b.t - a.t)) * 60;
-  }
+  log.trace.push(t, lifetime);
+  for (const m of [6, 10, 30, 60]) log.incomeAt[m] = incomeAt(log.trace, m);
   void ripeHoldSecs;
   return log;
 }
+
+/** Lifetime earned at second T, from a [t, lifetime, ...] trace (a step function). */
+export function lifetimeAt(trace: number[], T: number): number {
+  let v = 0;
+  for (let k = 0; k + 1 < trace.length && trace[k] <= T; k += 2) v = trace[k + 1];
+  return v;
+}
+
+/**
+ * Income per minute up to minute m, from the lifetime trace (idle waits count as time):
+ * a 5-minute window early on, 10 minutes from 30 min (one big field sale is ~$10k there).
+ */
+export function incomeAt(trace: number[], m: number): number {
+  const a = Math.max(0, m - (m >= 30 ? 10 : 5)) * 60;
+  return ((lifetimeAt(trace, m * 60) - lifetimeAt(trace, a)) / (m * 60 - a)) * 60;
+}
+
+/**
+ * §6.5 income targets ($/min). They follow the XP table: L8 at 30:00 is 75k lifetime and
+ * L10 at 60:00 is 230k, so the farm makes ~$4.5k/min at 30 min and ~$7.5k at 60 min.
+ */
+export const INCOME_TARGETS: Record<number, number> = { 6: 1100, 10: 1400, 30: 4500, 60: 7500 };
 
 export async function suite(t: Suite): Promise<void> {
   const log = runPacing(62);
@@ -370,4 +393,7 @@ export async function suite(t: Suite): Promise<void> {
   await t.test('L5 at ≈ 10:00', () => near(lv(5), 600, 0.2, 'L5 s'));
   await t.test('L8 at ≈ 30:00', () => near(lv(8), 1800, 0.2, 'L8 s'));
   await t.test('L10 at ≈ 60:00', () => near(lv(10), 3600, 0.2, 'L10 s'));
+  await t.test('income/min at 6, 10, 30 and 60 min (±25%)', () => {
+    for (const m of [6, 10, 30, 60]) near(log.incomeAt[m] ?? 0, INCOME_TARGETS[m], 0.25, `income at ${m} min`);
+  });
 }

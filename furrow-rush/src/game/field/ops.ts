@@ -10,6 +10,8 @@ import type { Field } from './Field.ts';
 export interface OpCtx {
   /** Units the receiving tank can still take (harvest). */
   room: number;
+  /** Harvest only this crop (the tank already holds it); null: any. */
+  lock?: CropId | null;
   /** Crop the seeder sows when the field has none yet. */
   crop: CropId;
   /** Running totals for this frame (written by ops). */
@@ -75,7 +77,7 @@ export const sow: CellOp = {
 
 export const harvest: CellOp = {
   id: 'harvest',
-  accepts: (f, i, ctx) => f.owned && ctx.room > 0 && f.stage[i] === STAGE.SOWN && f.growth(i) >= 1,
+  accepts: (f, i, ctx) => f.owned && ctx.room > 0 && (!ctx.lock || ctx.lock === f.crop) && f.stage[i] === STAGE.SOWN && f.growth(i) >= 1,
   apply(f, i, ctx) {
     const c = f.cropDef;
     const bumper = (f.flags[i] & FLAG.BUMPER) !== 0;

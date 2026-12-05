@@ -58,18 +58,28 @@ export function padsSystem(): System {
     const v = ctx.garage.active();
     const vp = v.kin;
     const span = ASSIST.padSpan[v.id];
+    // the closest pad in reach wins (a buyable one over a locked/maxed one); the pad
+    // being paid keeps it unless another is clearly closer
     let near: PadHandle | null = null;
+    let best = Infinity;
+    let activeD = Infinity;
     for (const p of ctx.pads.list) {
       p.near = false;
       if (!p.visible()) continue;
       // any part of the body over the pad counts (not one hidden reference point)
       closestOnSpan(vp, span, p.x, p.z, pos);
       const r = (p.radius ?? PAD.radius) + 0.6;
-      if ((pos.x - p.x) ** 2 + (pos.z - p.z) ** 2 < r * r) {
+      const d2 = (pos.x - p.x) ** 2 + (pos.z - p.z) ** 2;
+      if (d2 >= r * r) continue;
+      const d = Math.sqrt(d2) + (p.price() === null || p.locked() ? 3 : 0);
+      if (p === active) activeD = d;
+      if (d < best) {
+        best = d;
         near = p;
-        p.near = true;
       }
     }
+    if (active && activeD < Infinity && near !== active && activeD - best < 1) near = active;
+    if (near) near.near = true;
     if (active && active !== near) {
       // left early: the drained money comes back
       if (paid > 0) ctx.economy.s.money += paid;

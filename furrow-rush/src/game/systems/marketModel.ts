@@ -57,7 +57,8 @@ export class Demand {
       if (was < DEMAND.shortageSecs && un >= DEMAND.shortageSecs) this.onShortage(c);
       const target = un >= DEMAND.shortageSecs ? DEMAND.max : 1;
       const d = s.demand[c] ?? 1;
-      const step = DEMAND.recover * dt;
+      // back toward 1 slowly (a slump lingers); a shortage climbs at its own pace
+      const step = (d < target && target > 1 && d >= 1 ? DEMAND.rise : DEMAND.recover) * dt;
       s.demand[c] = d < target ? Math.min(target, d + step) : Math.max(target, d - step);
     }
     if (!hotOk) {
@@ -297,7 +298,8 @@ export class OrderBook {
         o.state = 'empty';
         o.wait = 0;
       }
-      if (!env.has(ORDER_DEFS[o.kind].unlock)) {
+      // a slot whose unlock is not (or no longer) open: an order already taken still runs out
+      if (!env.has(ORDER_DEFS[o.kind].unlock) && o.state !== 'active') {
         o.state = 'empty';
         o.wait = 0;
         continue;

@@ -259,12 +259,14 @@ export function chaserSystem(): System<ChaserSlice> {
     let val = tank.value * frac;
     tank.units -= out;
     tank.value -= val;
+    tank.neutral -= tank.neutral * frac;
     unloadUnits += out;
     if (tank.units <= 0.01) {
       // bonus value with no grain rides along with the last pour
       val += tank.value;
       tank.units = 0;
       tank.value = 0;
+      tank.neutral = 0;
     }
     unloadValue += val;
     c.units += out;
@@ -426,7 +428,8 @@ export function chaserSystem(): System<ChaserSlice> {
     }
     if (c.state !== 'follow') c.dockT = 0;
     // the combine's auger swings out over the cart and pours while you keep cutting
-    const pour = c.state === 'follow' && docked && c.dockT > 0.35 && !!tank && tank.units > 0.01 && c.units < cap() - 0.5;
+    // one crop per cart: a load of another crop waits until the cart is tipped
+    const pour = c.state === 'follow' && docked && c.dockT > 0.35 && !!tank && tank.units > 0.01 && c.units < cap() - 0.5 && (c.units <= 0.01 || !c.crop || c.crop === tank.crop);
     if (tank && (pour || aug > 0.01)) {
       if (tank.auger < 0.05 && pour) tank.side = c.side;
       aug += ((pour ? 1 : 0) - aug) * damp(pour ? 7 : 4, dt);
@@ -594,6 +597,8 @@ export function chaserSystem(): System<ChaserSlice> {
       }
       const d = crewStore.draft;
       d.chaser.owned = st.owned;
+      // not bought yet: its wheel pool stays hidden (8 identity matrices would sit at the origin)
+      wheels.mesh.visible = st.owned;
       if (!st.owned) return;
       if (pouring) ctx.fx.juice.pouring = true;
       pouring = false;

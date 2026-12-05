@@ -168,7 +168,7 @@ function TruckLabel({ ctx, m }: { ctx: GameCtx; m: MarketView }) {
   const t = m.tracker;
   // the tank holds what an order wants: the truck pins to the screen edge
   const ref = useAnchor(ctx, 'mk:truck', m.deliverable ? 'edge' : 'free');
-  if (!t || !m.truckHere) return null;
+  if (!t || !m.truckHere || m.atTruck) return null;
   return (
     <div ref={ref} className="anchor">
       <div className={`mk-label truck ${m.deliverable ? 'ready' : ''}`}>

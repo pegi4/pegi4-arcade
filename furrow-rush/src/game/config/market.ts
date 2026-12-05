@@ -6,21 +6,22 @@ export const MARKET_UNLOCKS = [
   { level: 2, id: 'orders:quick', label: '📋 Order Board' },
   { level: 5, id: 'market:prices', label: '📈 Market prices' },
   { level: 5, id: 'orders:daily', label: '📋 Daily orders' },
-  { level: 10, id: 'orders:big', label: '🎀 Big orders' },
+  { level: 11, id: 'orders:big', label: '🎀 Big orders' },
 ];
 
 /**
  * Demand d per crop multiplies its price. Selling `fieldMult` x your biggest
  * field's expected yield of a crop lowers its d by `drop`; d drifts back toward
- * 1 at `recover` per second (+0.01 every 10 s), and toward `max` once the crop
- * has gone unsold for `shortageSecs` ("Shortage!").
+ * 1 at `recover` per second (+0.01 every 20 s), and climbs toward `max` at `rise`
+ * once the crop has gone unsold for `shortageSecs` ("Shortage!").
  */
 export const DEMAND = {
   min: 0.55,
   max: 1.3,
   drop: 0.25,
-  fieldMult: 4,
-  recover: 0.001,
+  fieldMult: 1.5,
+  recover: 0.0005,
+  rise: 0.001,
   shortageSecs: 600,
   /** Arrows show ▲/▼ beyond this distance from 1. */
   arrowAt: 0.03,
@@ -58,9 +59,9 @@ export interface OrderKindDef {
 }
 
 export const ORDER_DEFS: Record<OrderKind, OrderKindDef> = {
-  quick: { kind: 'quick', name: 'Quick', unlock: 'orders:quick', minSecs: 240, maxSecs: 480, mult: 1.8, sizeMin: 0.15, sizeMax: 0.3, reroll: 60, cooldown: 300, extra: null, icon: '⚡' },
-  daily: { kind: 'daily', name: 'Daily', unlock: 'orders:daily', minSecs: 900, maxSecs: 1500, mult: 2.5, sizeMin: 0.4, sizeMax: 0.6, reroll: 600, cooldown: 1500, extra: 'crate', icon: '📅' },
-  big: { kind: 'big', name: 'Big', unlock: 'orders:big', minSecs: 2700, maxSecs: 3600, mult: 3.5, sizeMin: 1.5, sizeMax: 2.5, reroll: 0, cooldown: 1800, extra: 'ribbon', icon: '🏆' },
+  quick: { kind: 'quick', name: 'Quick', unlock: 'orders:quick', minSecs: 240, maxSecs: 480, mult: 1.5, sizeMin: 0.15, sizeMax: 0.3, reroll: 60, cooldown: 300, extra: null, icon: '⚡' },
+  daily: { kind: 'daily', name: 'Daily', unlock: 'orders:daily', minSecs: 900, maxSecs: 1500, mult: 2.0, sizeMin: 0.4, sizeMax: 0.6, reroll: 600, cooldown: 1500, extra: 'crate', icon: '📅' },
+  big: { kind: 'big', name: 'Big', unlock: 'orders:big', minSecs: 2700, maxSecs: 3600, mult: 2.75, sizeMin: 1.5, sizeMax: 2.5, reroll: 0, cooldown: 1800, extra: 'ribbon', icon: '🏆' },
 };
 
 /** Quick orders that ask for a crop nobody is growing get time to sow and grow it. */

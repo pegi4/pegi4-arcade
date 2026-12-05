@@ -25,9 +25,12 @@ import { occludeUniforms } from './render/materials';
 import { PerfTracker, shadowSize } from './render/quality';
 import { SaveOwner } from './save/owner';
 import { emptySave, type SaveData } from './save/schema';
+import { BAK_KEY } from './save/schema';
 import { loadSave, writeSave } from './save/store';
+import { OFFLINE } from './systems/offline';
 import { SYSTEMS } from './systems/index';
 import type { HudStore } from './ui/hudStore';
+import { moment } from './ui/moment';
 
 const AUTOSAVE_SECS = 10;
 const MIN_SAVE_GAP_MS = 2000;
@@ -53,6 +56,12 @@ export class Game {
   private leaving = false;
   private saveT = 0;
   private lastSaveAt = 0;
+  /** False until every system is initialised and the offline pass ran: saves wait. */
+  private booted = false;
+  /** A write failed (storage full): the player was told once. */
+  private saveFailed = false;
+  /** Date.now() when the tab was hidden (0: visible). */
+  private hiddenAt = 0;
   private perfPanel: PerfPanel | null = null;
   /** JS ms spent in update+late this frame (bench, ?fps). */
   updateMs = 0;
@@ -90,9 +99,12 @@ export class Game {
       const loaded = loadSave(this.storage());
       this.saveData = loaded.data;
       this.readonly = loaded.readonly;
-      flags.fresh = loaded.status === 'fresh' || loaded.status === 'reset' || loaded.status === 'newer';
-      if (loaded.status === 'newer') hud.draft.newer = true;
-      this.owner = new SaveOwner(() => this.lose());
+      flags.fresh = loaded.status === 'fresh' || loaded.status === 'reset' || loaded.status === 'newer' || loaded.status === 'stuck';
+      if (loaded.status === 'newer' || loaded.status === 'stuck') hud.draft.newer = true;
+      // a read-only tab never claims the save: it must not stop the tab that can write
+      if (!loaded.readonly) this.owner = new SaveOwner(() => this.lose());
+      if (loaded.status === 'bak') setTimeout(() => hud.toast('🛟', 'Restored your farm from a backup'), 900);
+      if (loaded.status === 'reset') setTimeout(() => hud.toast('⚠️', 'Your save could not be read: a copy was kept. Starting a new farm.'), 900);
     }
 
     const sfx = new Sfx();
@@ -119,10 +131,14 @@ export class Game {
       flags,
       saveNow: () => this.persist(false),
     });
+    moment.reset();
     this.registry = new Registry([() => steerSystem(steer), ...SYSTEMS]);
     this.registry.init(this.ctx, this.saveData.slices);
     const reports = this.registry.offline(this.ctx.clock.away);
     if (reports.length) hud.draft.offline = reports;
+    // only now may anything write the save (a save during init would store half-built
+    // slices and reset savedAt before the offline pass read it)
+    this.booted = true;
     this.ctx.actions.dismissOffline = () => {
       hud.draft.offline = null;
       hud.flush(true);
@@ -180,6 +196,11 @@ export class Game {
   /** Write the save (throttled to once per 2 s unless forced). */
   persist(force: boolean): void {
     if (this.leaving || this.readonly) return;
+    if (!this.booted) {
+      // asked during start-up: save soon after instead
+      this.saveT = Math.max(this.saveT, AUTOSAVE_SECS - 2);
+      return;
+    }
     const now = performance.now();
     if (!force && now - this.lastSaveAt < MIN_SAVE_GAP_MS) {
       this.saveT = Math.max(this.saveT, AUTOSAVE_SECS - 2);
@@ -194,17 +215,50 @@ export class Game {
     d.farm = this.ctx.clock.farm;
     d.slices = this.registry.collect(d.slices);
     this.registry.writeExtra(d);
-    writeSave(this.storage(), d);
+    const store = this.storage();
+    let r = writeSave(store, d);
+    if (r === 'fail' && store) {
+      // storage full (the arcade's games share one origin): drop our backup and retry
+      try {
+        store.removeItem(BAK_KEY);
+      } catch {
+        /* ignore */
+      }
+      r = writeSave(store, d, false);
+    }
+    if (r === 'fail' && !this.saveFailed) {
+      this.saveFailed = true;
+      this.hud.toast('⚠️', "Can't save: browser storage is full");
+    } else if (r === 'ok') this.saveFailed = false;
+  }
+
+  /** A hidden tab is back after `away` s: fields catch up, and a real absence runs the offline pass. */
+  private resume(away: number): void {
+    if (!(away > 0) || this.leaving) return;
+    const ctx = this.ctx;
+    ctx.bus.emit('resumed', { secs: away });
+    if (away < OFFLINE.minSecs || ctx.flags.bench) return;
+    ctx.clock.away = Math.min(OFFLINE.capSecs, away);
+    ctx.clock.awayRaw = away;
+    const reports = this.registry.offline(ctx.clock.away);
+    ctx.clock.away = 0;
+    if (reports.length) this.hud.draft.offline = reports;
+    this.persist(true);
+    this.hud.flush(true);
   }
 
   private onVisibility = () => {
     if (document.visibilityState === 'hidden') {
+      this.hiddenAt = Date.now();
       this.persist(true);
       this.ctx.sfx.suspend();
       this.joy.cancel();
     } else {
       this.ctx.sfx.resume();
       this.last = performance.now();
+      const away = this.hiddenAt ? (Date.now() - this.hiddenAt) / 1000 : 0;
+      this.hiddenAt = 0;
+      this.resume(away);
     }
   };
 

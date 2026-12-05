@@ -544,13 +544,63 @@
     font-size: 14px;
   }
   .crew-sheet {
-    max-height: 88vh;
+    max-height: calc(100vh - 56px);
     width: min(470px, 62%);
     margin: 0 0 0 auto;
     margin-right: calc(var(--safe-right) + 8px);
+    padding-bottom: calc(var(--safe-bottom) + 6px);
+  }
+  .crew-grip {
+    margin-bottom: 3px;
+  }
+  .crew-head {
+    padding-bottom: 3px;
+  }
+  .crew-title {
+    font-size: 18px;
+  }
+  .crew-x {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+  /* rows: denser, and a fade at the bottom says the list scrolls */
+  .crew-list {
+    mask-image: linear-gradient(#000 82%, transparent);
+    padding-bottom: 14px;
   }
   .crew-row {
-    padding: 4px 0;
+    padding: 3px 0;
+    gap: 8px;
+  }
+  .crew-ava {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    border-width: 2px;
+  }
+  .crew-move {
+    min-height: 40px;
+  }
+  .crew-earn small:last-child {
+    display: none;
+  }
+  /* the footer: one line */
+  .crew-foot {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 12px;
+    padding-top: 4px;
+    gap: 10px;
+  }
+  .crew-foot > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .crew-tip {
+    display: none;
   }
   .offl-moon {
     display: none;

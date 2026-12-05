@@ -14,15 +14,24 @@ export function levelsSystem(): System<LevelSlice> {
   let ctx: GameCtx;
   let st: LevelSlice;
 
+  const sanitize = (raw: unknown): LevelSlice => {
+    const o = isObj(raw) ? raw : {};
+    return { bonusXp: clampNum(o.bonusXp, 0, 1e15, false, 0), level: clampNum(o.level, 1, 30, true, 1) };
+  };
+
   return {
     id: 'levels',
     order: 500,
-    slice: {
-      def: () => ({ bonusXp: 0, level: 1 }),
-      sanitize(raw) {
-        const o = isObj(raw) ? raw : {};
-        return { bonusXp: clampNum(o.bonusXp, 0, 1e15, false, 0), level: clampNum(o.level, 1, 30, true, 1) };
-      },
+    slice: { def: () => ({ bonusXp: 0, level: 1 }), sanitize },
+    // systems before order 500 (market, silo, depot, orders...) read the level in
+    // their init and offline hooks: give them the saved one, not level 1
+    boot(c, slices) {
+      const s = sanitize(slices.levels);
+      const eco = slices.economy;
+      const life = isObj(eco) ? clampNum(eco.lifetime, 0, 1e15, false, 0) : 0;
+      c.unlocks.bonusXp = s.bonusXp;
+      c.unlocks.xp = life + s.bonusXp;
+      c.unlocks.level = Math.max(s.level, levelFor(c.unlocks.xp));
     },
     init(c, s) {
       ctx = c;

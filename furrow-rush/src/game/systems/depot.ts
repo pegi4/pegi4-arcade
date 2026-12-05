@@ -36,7 +36,7 @@ export function depotSystem(): System<DepotSlice> {
   let departFill = 0;
   const heap = new Spring();
   const pos = new THREE.Vector3();
-  const sold = { money: 0, units: 0, crop: null as CropId | null, x: D.grate.x, z: D.grate.z, done: false };
+  const sold = { money: 0, units: 0, crop: null as CropId | null, x: D.grate.x, z: D.grate.z, done: false, src: 'depot' };
   let saleMoney = 0;
   let coinAcc = 0;
   let spoutT = 0;
@@ -64,7 +64,7 @@ export function depotSystem(): System<DepotSlice> {
 
   /** Track, hut and hopper appear (with their colliders) from the teaser level on. */
   function showSite(): void {
-    if (siteShown || !teaser()) return;
+    if (siteShown || !(teaser() || st.built)) return;
     siteShown = true;
     site = new THREE.Mesh(merge(depotGeos(ctx.world.colliders)), MAT.occl);
     site.castShadow = true;
@@ -238,6 +238,8 @@ export function depotSystem(): System<DepotSlice> {
       if (unlocked() && !st.built && !st.hinted) hintT = 6;
     },
     update(dt) {
+      // init order safety: the site also appears on the first frame after a load
+      if (!siteShown) showSite();
       if (pendingBonus > 0) {
         const b = pendingBonus;
         pendingBonus = 0;

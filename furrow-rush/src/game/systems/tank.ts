@@ -12,6 +12,8 @@ import { damp } from '../util';
 interface TankSlice {
   units: number;
   value: number;
+  /** Value with the market factor taken out (M2; old saves: = value). */
+  neutral?: number;
   crop: CropId | null;
 }
 
@@ -20,21 +22,23 @@ export function tankSystem(): System<TankSlice> {
   let tank: Tank;
   let wasFull = false;
   let pouring = false;
+  let mixT = 0;
 
   return {
     id: 'tank',
     order: 350,
     slice: {
-      def: () => ({ units: 0, value: 0, crop: null }),
+      def: () => ({ units: 0, value: 0, neutral: 0, crop: null }),
       sanitize(raw) {
         const o = isObj(raw) ? raw : {};
         const crop = typeof o.crop === 'string' && CROPS[o.crop] ? o.crop : null;
-        return { units: clampNum(o.units, 0, 1e9, false, 0), value: clampNum(o.value, 0, 1e15, false, 0), crop };
+        const value = clampNum(o.value, 0, 1e15, false, 0);
+        return { units: clampNum(o.units, 0, 1e9, false, 0), value, neutral: clampNum(o.neutral, 0, 1e15, false, value), crop };
       },
     },
     init(c, st) {
       ctx = c;
-      tank = { units: st.units, value: st.value, cap: tankCap(ctx.shop.level('tank')), crop: st.crop, unloading: false, auger: 0, side: 1, tip: { x: 0, y: 3, z: 0 } };
+      tank = { units: st.units, value: st.value, neutral: st.neutral ?? st.value, cap: tankCap(ctx.shop.level('tank')), crop: st.crop, unloading: false, auger: 0, side: 1, tip: { x: 0, y: 3, z: 0 } };
       tank.units = Math.min(tank.units, tank.cap);
       wasFull = tank.units >= tank.cap - 0.01;
       ctx.storage.addTank('combine', tank);
@@ -47,11 +51,12 @@ export function tankSystem(): System<TankSlice> {
         if (e.op !== 'harvest' || e.vehicle !== 'combine' || e.units <= 0) return;
         const f = ctx.fields.byId[e.field];
         const crop = f.crop ?? f.lastCrop;
-        // a tank holds one crop's value; mixing simply keeps the value-weighted sum
-        tank.crop = crop;
+        // a tank holds one crop (the header stays up over another crop until it is empty)
+        if (tank.units <= 0.01 || !tank.crop) tank.crop = crop;
         const value = e.units * ctx.economy.price(crop) * ctx.economy.comboMult * (1 + f.gradeBonus);
         tank.units = Math.min(tank.cap, tank.units + e.units);
         tank.value += value;
+        tank.neutral += value / Math.max(0.05, ctx.economy.marketMult(crop));
         f.cycleValue += value;
         ctx.economy.s.harvested += e.units;
         if (!wasFull && tank.units >= tank.cap - 0.01) {
@@ -68,6 +73,20 @@ export function tankSystem(): System<TankSlice> {
       const v = ctx.garage.get('combine');
       if (!v) return;
       const k = v.kin;
+      // drained by anything (chaser, a partial pour): the next fill calls TANK FULL again
+      if (wasFull && tank.units < tank.cap * 0.95) wasFull = false;
+      if (tank.units <= 0.01) tank.neutral = 0;
+      // a ripe field of another crop under a part-full tank: say why the header stays up
+      mixT -= dt;
+      if (mixT <= 0 && tank.units > 0.01 && tank.crop && v.fieldId && ctx.garage.activeId === 'combine') {
+        const f = ctx.fields.byId[v.fieldId];
+        if (f && f.owned && f.crop && f.crop !== tank.crop && f.ripeCount > 0) {
+          mixT = 25;
+          const have = CROPS[tank.crop];
+          const cut = CROPS[f.crop];
+          ctx.hud.toast(have?.icon ?? '🌾', `Tank holds ${have?.name.toLowerCase() ?? 'grain'}: unload it before cutting ${cut?.name.toLowerCase() ?? 'this field'}`);
+        }
+      }
       // anywhere along the body (header tip to tail) counts as "at" the sink
       const fx = Math.sin(k.heading);
       const fz = Math.cos(k.heading);
@@ -97,17 +116,20 @@ export function tankSystem(): System<TankSlice> {
         const out = Math.min(tank.units, rate * dt, sink.room ? sink.room(tank.crop) : Infinity);
         const frac = tank.units > 0 ? out / tank.units : 1;
         const val = tank.value * frac;
+        const nv = tank.neutral * frac;
         tank.units -= out;
         tank.value -= val;
+        tank.neutral -= nv;
         const done = tank.units <= 0.01;
         if (done) {
           tank.units = 0;
           // bonus value with no grain rides along with the last pour
-          sink.accept(out, val + tank.value, tank.crop, 'combine', true);
+          sink.accept(out, val + tank.value, tank.crop, 'combine', true, nv + tank.neutral);
           tank.value = 0;
+          tank.neutral = 0;
           ctx.bus.emit('unloaded', { vehicle: 'combine', sink: sink.id, units: out, value: val, crop: tank.crop });
           wasFull = false;
-        } else sink.accept(out, val, tank.crop, 'combine', false);
+        } else sink.accept(out, val, tank.crop, 'combine', false, nv);
         // grain lands where the pipe points, kept inside the sink
         let tx = tank.tip.x - sink.x;
         let tz = tank.tip.z - sink.z;
@@ -126,6 +148,6 @@ export function tankSystem(): System<TankSlice> {
     late() {
       ctx.fx.juice.pouring = pouring;
     },
-    save: () => ({ units: Math.round(tank.units * 100) / 100, value: Math.round(tank.value * 100) / 100, crop: tank.crop }),
+    save: () => ({ units: Math.round(tank.units * 100) / 100, value: Math.round(tank.value * 100) / 100, neutral: Math.round(tank.neutral * 100) / 100, crop: tank.crop }),
   };
 }

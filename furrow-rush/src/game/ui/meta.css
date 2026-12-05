@@ -110,8 +110,7 @@
   font-size: 14px;
   line-height: 1.2;
   text-align: left;
-  cursor: pointer;
-  pointer-events: auto;
+  pointer-events: none;
   animation: meta-intro-in 0.4s cubic-bezier(0.2, 1.6, 0.4, 1), meta-nudge 1.4s ease-in-out 0.6s infinite;
 }
 .meta-intro::after {
@@ -1038,6 +1037,27 @@
 }
 .pt-sw.on .pt-cost {
   color: var(--green-deep);
+}
+.pt-sw.afford {
+  border-color: #4cb04a;
+  animation: pt-afford 1.6s ease-in-out infinite;
+}
+.pt-sw.afford .pt-cost {
+  padding: 1px 7px 0;
+  border-radius: 8px;
+  background: #4cb04a;
+  color: #fff;
+}
+@keyframes pt-afford {
+  50% {
+    box-shadow: 0 0 0 4px rgba(76, 176, 74, 0.35), 0 3px 0 #3a8a38;
+  }
+}
+.pt-sw.locked {
+  opacity: 0.55;
+}
+.pt-sw.locked .pt-cost {
+  color: var(--ink-soft);
 }
 
 /* ---- short landscape phones ------------------------------------------------- */

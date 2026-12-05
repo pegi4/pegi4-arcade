@@ -97,6 +97,7 @@ export function goalsSystem(): System<GoalSlice> {
         const f = ctx.fields.byId[g.field];
         const e = FIELD_ECON.find((x) => x.id === g.field)!;
         if (f.owned) return [1, ''];
+        if (ctx.unlocks.level < e.level) return [Math.min(0.99, ctx.economy.money / e.price), `Opens at L${e.level}`];
         // enough saved: the bar stops at the price and says where to go
         if (ctx.economy.money >= e.price) return [0.99, 'Drive to the pad!'];
         return [Math.min(0.99, ctx.economy.money / e.price), `$${fmt(ctx.economy.money)} / $${fmt(e.price)}`];
@@ -377,6 +378,14 @@ export function goalsSystem(): System<GoalSlice> {
     return { index: st.idx, text: def.text, icon: def.icon, progress: p, count, reward: def.reward, vehicle: def.vehicle ?? null };
   }
 
+  /** The chain goal is a field buy the player can't make soon (L gate, or < half the price saved). */
+  function farOff(): boolean {
+    const g = def.goal;
+    if (g.k !== 'buyField' || ctx.fields.byId[g.field]?.owned) return false;
+    const e = FIELD_ECON.find((x) => x.id === g.field);
+    return !!e && (ctx.unlocks.level < e.level || ctx.economy.money * 2 < e.price);
+  }
+
   return {
     id: 'goals',
     order: 510,
@@ -397,7 +406,8 @@ export function goalsSystem(): System<GoalSlice> {
       if (base) st.genBase = base;
       buildMeshes();
       ctx.bus.on('sold', (e) => {
-        if (def.goal.k === 'sell' && e.done) st.hit = 1;
+        // the tutorial's sale is the player's own (not a farmhand, the silo or the depot)
+        if (def.goal.k === 'sell' && e.done && !e.src) st.hit = 1;
       });
       ctx.bus.on('fieldDone', (e) => {
         const g = def.goal;
@@ -418,11 +428,13 @@ export function goalsSystem(): System<GoalSlice> {
       void comboStep;
     },
     update(dt) {
-      if (ctx.goals.provider && st.idx >= GOAL_CHAIN.length) {
+      const [p, count] = st.idx < GOAL_CHAIN.length ? progress(def.goal) : [0, ''];
+      // past the chain, or a field buy that is still far off (level-locked, or under half
+      // its price saved): the Order Board / generated goals drive the card meanwhile
+      if (ctx.goals.provider && (st.idx >= GOAL_CHAIN.length || (p < 1 && doneT < 0 && farOff()))) {
         ctx.goals.current = ctx.goals.provider();
         return;
       }
-      const [p, count] = progress(def.goal);
       if (p >= 1 && doneT < 0) doneT = 0.6;
       if (doneT >= 0) {
         doneT -= dt;
@@ -442,7 +454,7 @@ export function goalsSystem(): System<GoalSlice> {
     late(dt) {
       const v = ctx.garage.active();
       const k = v.kin;
-      const tg = st.idx < GOAL_CHAIN.length || !ctx.goals.provider ? target(def.goal) : null;
+      const tg = !ctx.goals.provider || (st.idx < GOAL_CHAIN.length && !farOff()) ? target(def.goal) : null;
       const t = ctx.clock.time;
       // the goal wants another machine: the dock chip pulses instead
       const wrongVehicle = def.vehicle && def.vehicle !== v.id;

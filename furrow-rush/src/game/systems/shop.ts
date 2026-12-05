@@ -22,7 +22,7 @@ export function shopSystem(): System<ShopSlice> {
       icon: t.icon,
       title: () => {
         const l = ctx.shop.level(t.id);
-        return l >= t.max ? `${t.name} MAX` : `${t.name} Lv${l + 1}`;
+        return l >= t.max ? t.name : `${t.name} Lv${l + 1}`;
       },
       price: () => {
         const l = ctx.shop.level(t.id);

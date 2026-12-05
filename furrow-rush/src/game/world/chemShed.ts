@@ -25,7 +25,8 @@ export function shedLayout(p: Plot): ShedLayout {
   // sale parked behind its pad (east of the shed, so the shed never hides them)
   const pads = [
     { x: p.x + 1.5, z: p.z - p.d / 2 - 2.5 },
-    { x: p.x + 6.5, z: p.z - p.d / 2 - 2.5 },
+    // 7 m apart: two pads in reach of one long machine never fight over it
+    { x: p.x + 8.5, z: p.z - p.d / 2 - 2.5 },
   ];
   return { x: p.x - 3, z: p.z + 1.5, hw: 2, hd: 3, pads, shows: pads.map((q) => ({ x: q.x, z: q.z + 4.4 })) };
 }

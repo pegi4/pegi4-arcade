@@ -325,7 +325,7 @@ export async function suite(t: Suite): Promise<void> {
     const all = FIELDS.reduce((a, l, i) => a + (FIELD_ECON[i].level <= SPREADER.level ? new Field(l, i).cells : 0), 0);
     const spreaderCycles = SPREADER.price / (gain * all);
     console.log(`    spreader: +$${gain.toFixed(2)}/cell (sunflower), pays back in ${spreaderCycles.toFixed(1)} farm cycles (${all} cells)`);
-    assert(gain > SPREADER.costPerCell * 5, 'fertilizer barely pays');
+    assert(gain > SPREADER.costPerCell * 3, 'fertilizer barely pays');
     assert(spreaderCycles > 0.5 && spreaderCycles < 4, 'spreader payback out of range');
   });
 

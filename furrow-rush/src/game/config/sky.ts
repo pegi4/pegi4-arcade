@@ -69,7 +69,7 @@ export const WEATHER_DEFS: Record<WeatherKind, WeatherDef> = {
     kind: 'rain',
     name: 'Rain',
     icon: '🌧️',
-    weight: 0.4,
+    weight: 0.35,
     secs: 90,
     effect: 'Growth ×1.5',
     hint: 'Crops grow ×1.5 in the rain. Fields get muddy: −25% speed.',
@@ -83,7 +83,7 @@ export const WEATHER_DEFS: Record<WeatherKind, WeatherDef> = {
     kind: 'heat',
     name: 'Heatwave',
     icon: '🌡️',
-    weight: 0.25,
+    weight: 0.2,
     secs: 120,
     effect: 'Growth ×0.7',
     hint: 'Heat slows growing crops to ×0.7. Fertilized fields shrug it off.',
@@ -111,10 +111,10 @@ export const WEATHER_DEFS: Record<WeatherKind, WeatherDef> = {
     kind: 'storm',
     name: 'Storm',
     icon: '⛈️',
-    weight: 0.15,
+    weight: 0.25,
     secs: 12,
     effect: 'Hail: ripe −50%',
-    hint: 'Hail flattens ripe crop to half its yield. Harvest the field under the cloud first!',
+    hint: 'Hail flattens ripe crop and cuts its yield. Harvest the field under the cloud first!',
     sun: 0x9aa4c4,
     sunI: 1.0,
     hemi: 0x949fbd,
@@ -130,6 +130,9 @@ export const STORM = {
   /** Hail sweeps across the field for this long; light rain lingers after. */
   hailSecs: 6,
   flatYield: 0.5,
+  /** From this farm level hail hits harder: flattened cells keep only hardYield (balance review). */
+  hardLevel: 10,
+  hardYield: 0.35,
   /** Cells at risk needed for "CROP SAVED!" when nothing gets flattened. */
   minRisk: 12,
   /** Saved bonus: share of the value that was at risk (with a floor). */
@@ -189,3 +192,9 @@ export const SKY_PAL = {
   stone: 0xb8b2a6,
   mud: 0x6b4029,
 };
+
+/** Yield a flattened cell keeps at a farm level. */
+export const flatYieldAt = (level: number): number => (level >= STORM.hardLevel ? STORM.hardYield : STORM.flatYield);
+/** Forecast effect text of a weather kind at a farm level (storm loss grows from STORM.hardLevel). */
+export const effectAt = (kind: WeatherKind, level: number): string =>
+  kind === 'storm' ? `Hail: ripe −${Math.round((1 - flatYieldAt(level)) * 100)}%` : WEATHER_DEFS[kind].effect;

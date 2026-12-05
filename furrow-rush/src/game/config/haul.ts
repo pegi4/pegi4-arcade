@@ -27,7 +27,7 @@ export const HAUL_PAL = {
 } as const;
 
 /** Farm levels that unlock each part. The pads show (locked) two levels before. */
-export const HAUL_UNLOCK = { truck: 7, silo: 7, depot: 12, teaser: 2 };
+export const HAUL_UNLOCK = { truck: 7, silo: 7, depot: 13, teaser: 2 };
 
 export const TRUCK = {
   price: 15000,
@@ -92,11 +92,17 @@ export const SILO = {
   /** Upgrade levels after the build: capacity 2,000 x 2^L. */
   max: 4,
   costs: [20000, 45000, 100000, 220000],
+  /** Farm level each upgrade needs (index = the level bought): the last two wait for L13/L15. */
+  gate: [0, 0, 0, 13, 15],
   /** A full silo sells out in about this long (never slower than `minRate` units/s). */
   sellSecs: 60,
   minRate: 25,
-  /** Stock sells only while the price is at least base (x this, for rounding). */
+  /** A selling run starts only while the market factor (demand x hot) is at least base (x this, for rounding)... */
   baseEps: 0.999,
+  /** ...and keeps going until it drops below this (a real slump), so its own sales never stall it. */
+  holdAt: 0.9,
+  /** Silo sales move market demand at this weight (a full silo must not floor a crop for minutes). */
+  demandWeight: 0.25,
   intakeRadius: 2.2,
   /** Bin height for level L: tall and getting taller. */
   binH: (level: number) => 7 + 2.4 * level,
@@ -104,6 +110,8 @@ export const SILO = {
 };
 export const siloCap = (level: number) => Math.round(2000 * Math.pow(2, level));
 export const siloCost = (level: number) => SILO.costs[Math.min(level, SILO.costs.length - 1)];
+/** Farm level needed to buy silo upgrade `level` (1..max). */
+export const siloGate = (level: number) => SILO.gate[Math.max(0, Math.min(level, SILO.gate.length - 1))];
 
 export const DEPOT = {
   buildPrice: 120000,

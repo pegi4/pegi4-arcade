@@ -7,7 +7,8 @@
 // and the bales fling over the fence one by one into the barn, $25 each.
 import * as THREE from 'three';
 import { BaleSfx } from '../audio/baleSfx';
-import { BALE_TRAILER, BALER, BALES, BARN_SALE, HINT, SWAY, stackCap, trailerCost } from '../config/bales';
+import { BALE_TRAILER, BALER, BALES, BARN_SALE, HINT, SWAY, baleValue, stackCap, trailerCost } from '../config/bales';
+import { CROPS } from '../config/crops';
 import { PAL } from '../config/palette';
 import { FIELD_ECON } from '../config/economy';
 import { COMBINE, TRACTOR, WIDTHS } from '../config/vehicles';
@@ -42,6 +43,8 @@ export function balesSystem(): System<BalesSlice> {
   let st: BalesSlice;
   const chamber = newChamber();
   let pool: BalePool;
+  /** $ value of each pooled bale (priced by the crop it came from when it was made). */
+  const val = new Float32Array(BALES.pool);
   let sfx: BaleSfx;
   const sway = new Sway();
   /** Fore/aft lean of the stack (visual only). */
@@ -287,6 +290,8 @@ export function balesSystem(): System<BalesSlice> {
       const out = side * (2.4 + Math.random() * 1.6);
       pool.setLoose(i, pose.x, pose.y, pose.z, rx * out + motion.vx * 0.6 + (Math.random() - 0.5), 1.5 + Math.random() * 1.5, rz * out + motion.vz * 0.6 + (Math.random() - 0.5), tr.heading + (Math.random() - 0.5) * 0.8);
       pool.bounces[i] = 0;
+      const sf = ctx.fields.at(tr.x, tr.z, 2);
+      if (sf) keepIn(i, sf);
     }
     if (!lost) return;
     wasFull = stackN >= capNow();
@@ -314,7 +319,13 @@ export function balesSystem(): System<BalesSlice> {
     }
     if (i < 0) return -1;
     pool.setLoose(i, x, y, z, vx, vy, vz, yaw);
+    val[i] = BALES.price;
     return i;
+  }
+
+  /** A loose bale stays on its field (plus a 1 m margin). */
+  function keepIn(i: number, f: Field): void {
+    pool.setHome(i, f.x0 - 1, f.z0 - 1, f.x0 + f.w + 1, f.z0 + f.h + 1);
   }
 
   function eject(t: VehicleRec): void {
@@ -336,6 +347,9 @@ export function balesSystem(): System<BalesSlice> {
     ctx.fx.particles.emit('chaff', x, 1.2, z, 8, -fx * 2, -fz * 2, PAL.straw);
     ctx.fx.overlay.text(x, 2.6, z, '+1 BALE', 'gold');
     const f = chamber.field ? ctx.fields.byId[chamber.field] : null;
+    const home = fieldNear(t) ?? f;
+    if (i >= 0) val[i] = chamberValue();
+    if (i >= 0 && home) keepIn(i, home);
     if (i >= 0) {
       ctx.bus.emit('baleMade', { field: f ? f.id : 'F1', x, z, total: st.made });
       if (!(st.hints & HINT.firstBale)) {
@@ -346,12 +360,26 @@ export function balesSystem(): System<BalesSlice> {
     }
   }
 
+  /**
+   * One bale from the chamber's field: a share of that crop's value with its steady,
+   * non-market mods (Almanac stars, ribbons). The market moves it at the barn ('straw').
+   */
+  function chamberValue(): number {
+    const f = chamber.field ? ctx.fields.byId[chamber.field] : null;
+    const crop = f?.crop ?? f?.lastCrop ?? 'wheat';
+    const c = CROPS[crop];
+    if (!c) return BALES.price;
+    const m = ctx.economy.marketMult(crop, true);
+    return baleValue(ctx.economy.steadyPrice(crop) / (m > 0 ? m : 1), c.yield);
+  }
+
   function updateBaler(dt: number, t: VehicleRec, on: boolean): void {
     baler.visible = on;
     ejectCD -= dt;
     shakeT -= dt;
     if (doorT > 0) doorT = Math.max(0, doorT - dt);
-    if (on && chamber.ready > 0 && ejectCD <= 0) eject(t);
+    // the backlog waits in the chamber off the field: bales never land on the road
+    if (on && chamber.ready > 0 && ejectCD <= 0 && fieldNear(t)) eject(t);
     if (!on) return;
     const tr = ctx.garage.trailer;
     baler.position.set(tr.x, 0, tr.z);
@@ -495,7 +523,7 @@ export function balesSystem(): System<BalesSlice> {
     }
     pool.fly(i, B.TO_PILE, ps, BARN_SALE.flySecs + Math.random() * 0.12, 3.5 + Math.random() * 1.5);
     // 'straw' lets the market (when on) move the bale price with grain demand
-    const m = ctx.economy.saleValue(BALES.price, 'straw');
+    const m = ctx.economy.saleValue(val[i] > 0 ? val[i] : BALES.price, 'straw');
     ctx.economy.earn(m, 'straw');
     st.sold++;
     st.earned += m;
@@ -560,7 +588,7 @@ export function balesSystem(): System<BalesSlice> {
       x: BARN_SALE.padX,
       z: BARN_SALE.padZ,
       icon: '🌾',
-      title: () => (st.trailerLv >= BALE_TRAILER.maxLevel ? 'Bale Trailer MAX' : `Bale Trailer Lv${st.trailerLv + 1}`),
+      title: () => (st.trailerLv >= BALE_TRAILER.maxLevel ? 'Bale Trailer' : `Bale Trailer Lv${st.trailerLv + 1}`),
       price: () => (st.trailerLv >= BALE_TRAILER.maxLevel ? null : trailerCost(st.trailerLv)),
       locked: () => (unlocked() ? null : `L${BALES.level}`),
       visible: () => unlocked(),
@@ -607,7 +635,7 @@ export function balesSystem(): System<BalesSlice> {
       const f = fieldNear(t);
       if (f && (tool === 'baler' ? wantsBaler(f) : wantsTrailer(f)) && !t.worker.down) d.skip = tool === 'baler' ? 'Skip straw → Till' : 'Leave bales → Till';
     }
-    d.barn = on ? (selling ? 'Selling bales…' : `Bale Barn • $${BALES.price} a bale`) : `Bale Barn • Lv ${BALES.level}`;
+    d.barn = on ? (selling ? 'Selling bales…' : stackN > 0 ? `Bale Barn • ~$${Math.round(stackAvg())} a bale` : 'Bale Barn • straw pays by crop') : `Bale Barn • Lv ${BALES.level}`;
     d.barnLocked = !on;
     d.zone = on && stackN > 0 && !selling;
     // field tags: straw to bale / bales to collect (not on the field the tractor is in)
@@ -640,7 +668,8 @@ export function balesSystem(): System<BalesSlice> {
       const x = pool.x[i];
       const z = pool.z[i];
       for (let k = 0; k < list.length; k++)
-        if (list[k].contains(x, z, 1.5)) {
+        // strays just off the edge still count for that field's "N bales" tag
+        if (list[k].contains(x, z, 8)) {
           looseOn[k]++;
           break;
         }
@@ -650,6 +679,18 @@ export function balesSystem(): System<BalesSlice> {
   }
 
   // ---------------------------------------------------------------- save/load
+
+  function stackAvg(): number {
+    let s = 0;
+    let n = 0;
+    for (let k = 0; k < stackN; k++) {
+      const i = stackIdx[k];
+      if (i < 0) continue;
+      s += val[i];
+      n++;
+    }
+    return n > 0 ? s / n : 0;
+  }
 
   function restore(): void {
     // barn pile (visual) and loose bales
@@ -662,11 +703,15 @@ export function balesSystem(): System<BalesSlice> {
       pileIdx[k] = i;
       pileN++;
     }
-    for (let k = 0; k + 2 < st.loose.length; k += 3) spawnLoose(st.loose[k], BALES.r, st.loose[k + 1], 0, 0, 0, st.loose[k + 2]);
+    for (let k = 0; k + 2 < st.loose.length; k += 3) {
+      const i = spawnLoose(st.loose[k], BALES.r, st.loose[k + 1], 0, 0, 0, st.loose[k + 2]);
+      if (i >= 0) val[i] = st.looseVal[k / 3] ?? BALES.price;
+    }
     for (let i = 0; i < pool.n; i++) if (pool.state[i] === B.LOOSE) pool.awake[i] = 0;
     // the stack: only on a hitched trailer, otherwise it is unloaded beside the tractor
     const t = tractor();
     const n = Math.min(st.stack, MAX_STACK);
+    const each = n > 0 ? st.stackValue / n : 0;
     if (t && t.tool === 'baleTrailer') {
       for (let s = 0; s < n; s++) {
         const i = pool.alloc();
@@ -674,10 +719,14 @@ export function balesSystem(): System<BalesSlice> {
         pool.state[i] = B.STACK;
         pool.slot[i] = s;
         stackIdx[s] = i;
+        val[i] = each;
         stackN++;
       }
     } else if (t && n > 0) {
-      for (let s = 0; s < n; s++) spawnLoose(t.kin.x + 3 + (s % 4) * 1.4, BALES.r, t.kin.z + 3 + Math.floor(s / 4) * 1.4, 0, 0, 0, 0);
+      for (let s = 0; s < n; s++) {
+        const i = spawnLoose(t.kin.x + 3 + (s % 4) * 1.4, BALES.r, t.kin.z + 3 + Math.floor(s / 4) * 1.4, 0, 0, 0, 0);
+        if (i >= 0) val[i] = each;
+      }
     }
     chamber.cells = st.chamber;
     wasFull = stackN >= capNow();
@@ -685,15 +734,24 @@ export function balesSystem(): System<BalesSlice> {
 
   function snapshot(): BalesSlice {
     const loose: number[] = [];
+    const looseVal: number[] = [];
+    const r2 = (v: number) => Math.round(v * 100) / 100;
     for (let i = 0; i < pool.n; i++) {
       const s = pool.state[i];
       if (s !== B.LOOSE) continue;
-      loose.push(Math.round(pool.x[i] * 100) / 100, Math.round(pool.z[i] * 100) / 100, Math.round(pool.yaw[i] * 100) / 100);
+      loose.push(r2(pool.x[i]), r2(pool.z[i]), r2(pool.yaw[i]));
+      looseVal.push(r2(val[i]));
     }
     // bales waiting at the door are kept as loose bales behind the baler
     const tr = ctx.garage.trailer;
-    for (let k = 0; k < chamber.ready; k++) loose.push(Math.round(tr.x * 100) / 100 + k * 1.3, Math.round(tr.z * 100) / 100, 0);
-    return { ...st, stack: stackN, chamber: chamber.cells, loose: loose.slice(0, BALES.maxLoose * 3) };
+    const ready = chamber.ready > 0 ? r2(chamberValue()) : 0;
+    for (let k = 0; k < chamber.ready; k++) {
+      loose.push(r2(tr.x) + k * 1.3, r2(tr.z), 0);
+      looseVal.push(ready);
+    }
+    let stackValue = 0;
+    for (let k = 0; k < stackN; k++) if (stackIdx[k] >= 0) stackValue += val[stackIdx[k]];
+    return { ...st, stack: stackN, stackValue: r2(stackValue), chamber: chamber.cells, loose: loose.slice(0, BALES.maxLoose * 3), looseVal: looseVal.slice(0, BALES.maxLoose) };
   }
 
   return {

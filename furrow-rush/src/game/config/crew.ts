@@ -8,7 +8,8 @@ export const CREW = {
   /** Farm level that opens the Bunkhouse (first farmhand + offline earnings). */
   level: 6,
   /** Hire cost of hand n (0-based). Hands are capped by the fields you own. */
-  hire: [1500, 6000, 25000, 90000, 300000, 900000, 2500000, 7000000],
+  /** Each about 10-120 min of that hand's own pay on the field it takes (balance review). */
+  hire: [3000, 12000, 30000, 70000, 150000, 300000, 600000, 1200000],
   /** Hands drive at 70% of your machines' speed, never combo, and keep 8% of each sale. */
   speed: 0.7,
   combo: 1.0,
@@ -22,10 +23,12 @@ export const CREW = {
   /** Hold a field ring this long to reassign its farmhand. */
   holdSecs: 0.55,
   /** Offline: hands earn this share for up to baseHours, +hoursPer per Night Shift level. */
-  offline: { share: 0.5, baseHours: 4, hoursPer: 2, maxLevel: 4, minSecs: 90 },
-  /** Night Shift track cost: 5k x 3^L. */
+  offline: { share: 0.35, baseHours: 3, hoursPer: 1.5, maxLevel: 4, minSecs: 90 },
+  /** Farm level each Night Shift level needs (index = the level bought): 3 and 4 wait for L14/L16. */
+  nightGate: [0, 0, 0, 14, 16],
+  /** Night Shift track cost: 5k x 3.5^L. */
   nightBase: 5000,
-  nightGrowth: 3,
+  nightGrowth: 3.5,
 };
 
 /** The eight farmhands (original names), in hire order. Tint colours the ghost machine. */
@@ -44,10 +47,10 @@ export const HANDS: Array<{ name: string; avatar: string; tint: number; css: str
 export const BUNK = {
   /** Cabin footprint centre and size. */
   house: { dx: -1, dz: 2.5, w: 7, d: 5 },
-  /** Pay pads in a row in front of the cabin. */
+  /** Pay pads in a row in front of the cabin, 8 m apart (a parked combine reaches one only). */
   hirePad: { dx: -1, dz: -6.5 },
-  nightPad: { dx: 4, dz: -6.5 },
-  chaserPad: { dx: -6, dz: -6.5 },
+  nightPad: { dx: 7, dz: -6.5 },
+  chaserPad: { dx: -9, dz: -6.5 },
   /** The Chaser cart parks east of the cabin, nose to the road. */
   park: { dx: 8, dz: 1, heading: 0 },
 };
@@ -84,6 +87,8 @@ export const CHASER = {
 export const hireCost = (n: number): number | null => (n >= 0 && n < CREW.hire.length ? CREW.hire[n] : null);
 export const nightCost = (level: number): number => Math.round(CREW.nightBase * Math.pow(CREW.nightGrowth, level));
 /** Hours of offline work at a Night Shift level (4 -> 12). */
+/** Farm level needed to buy Night Shift level `level` (1..maxLevel). */
+export const nightGate = (level: number): number => CREW.nightGate[Math.max(0, Math.min(level, CREW.nightGate.length - 1))];
 export const offlineHours = (level: number): number => CREW.offline.baseHours + CREW.offline.hoursPer * Math.max(0, Math.min(CREW.offline.maxLevel, level));
 
 /** Upgrade levels that set a hand's machines (shared with the player's). */

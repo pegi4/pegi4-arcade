@@ -3,6 +3,7 @@
 // system publishes a snapshot at most 10 times a second. Kept apart from the M1
 // HudState so the module never edits a shared store.
 import type { WeatherKind } from '../config/sky';
+import { moment } from './moment';
 
 export interface ForecastView {
   /** 'mud': fields still drying after the weather. */
@@ -65,6 +66,9 @@ export class SkyHud {
   private seq = 1;
   private queue: SkyAlertView[] = [];
   private alertT = 0;
+  private urgent = new Set<number>();
+  /** Set by the sky system: a tap on the forecast pill shows its hint again. */
+  onPillTap: () => void = () => {};
 
   subscribe = (fn: Listener): (() => void) => {
     this.listeners.add(fn);
@@ -82,6 +86,7 @@ export class SkyHud {
     d.tint.rain = d.tint.heat = d.tint.golden = d.tint.storm = 0;
     d.alert = null;
     this.queue.length = 0;
+    this.urgent.clear();
     this.alertT = 0;
   }
 
@@ -93,6 +98,7 @@ export class SkyHud {
   alert(icon: string, title: string, sub: string, kind: SkyAlertView['kind'], urgent = false): void {
     const a = { id: this.nextId(), icon, title, sub, kind };
     if (urgent) {
+      this.urgent.add(a.id);
       this.queue.unshift(a);
       this.alertT = Math.min(this.alertT, 0.25);
     } else this.queue.push(a);
@@ -103,10 +109,15 @@ export class SkyHud {
     this.alertT -= dt;
     if (this.alertT > 0) return;
     if (this.draft.alert) this.draft.alert = null;
-    const a = this.queue.shift();
+    const a = this.queue[0];
     if (!a) return;
+    // one big centre moment at a time (urgent weather goes first and does not wait)
+    if (!moment.free() && !this.urgent.has(a.id)) return;
+    this.queue.shift();
+    this.urgent.delete(a.id);
     this.draft.alert = a;
     this.alertT = ALERT_SECS;
+    moment.claim(ALERT_SECS);
   }
 
   private snapshot(): SkyView {

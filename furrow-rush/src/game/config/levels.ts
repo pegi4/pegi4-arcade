@@ -1,6 +1,8 @@
 // Farm Level: XP = lifetime coins earned + small bonuses (DESIGN §6.4).
 
-const TABLE = [0, 400, 1500, 4000, 9000, 18000, 35000, 65000, 115000, 200000, 340000, 560000, 900000, 1400000, 2200000];
+// x1.15 from L5 on: tuned for the full M2 stack (market, orders, Almanac, agronomy,
+// weather, daily chest all on) so it lands on the §6.5 targets (tools/sim pacingAll)
+const TABLE = [0, 400, 1500, 4000, 10500, 20500, 40500, 75000, 132500, 230000, 391000, 644000, 1035000, 1610000, 2530000];
 export const MAX_LEVEL = 30;
 
 /** Cumulative XP needed to reach `level` (level 1 = 0). */

@@ -72,6 +72,8 @@ export interface MarketView {
   /** The combine's tank holds grain an active order wants. */
   deliverable: boolean;
   truckHere: boolean;
+  /** The driven machine is right at the truck (its label hides: the bed tally says it all). */
+  atTruck: boolean;
   tracker: TrackerView | null;
 }
 
@@ -95,6 +97,7 @@ export class MarketStore {
     discover: false,
     deliverable: false,
     truckHere: true,
+    atTruck: false,
     tracker: null,
   };
   state: MarketView = { ...this.draft };

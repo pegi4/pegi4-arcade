@@ -3,13 +3,15 @@
 // intake grate, the truck tips in. Its stock sells (at Sell Pit prices, with all
 // sale mods) only while the price is at or above base, so with a Market it holds
 // grain through a slump; with no price below base it simply sells at once.
+// Stock is kept at its market-neutral value (Tank.neutral, booked at harvest), so
+// only the market moves between storing and selling.
 import * as THREE from 'three';
 import { haulAudio, type HaulAudio } from '../audio/haulSfx';
 import { CROPS } from '../config/crops';
-import { HAUL_SITES, HAUL_UNLOCK, SILO, siloCap, siloCost } from '../config/haul';
+import { HAUL_SITES, HAUL_UNLOCK, SILO, siloCap, siloCost, siloGate } from '../config/haul';
 import type { GameCtx, PadHandle, Sink } from '../ctx';
 import { Beacon, Spring } from '../fx/haulFx';
-import { MAT } from '../render/materials';
+import { MAT, occlFade } from '../render/materials';
 import type { OfflineReport, System } from '../registry';
 import type { CropId } from '../state';
 import { haulHud } from '../ui/haulStore';
@@ -33,8 +35,9 @@ export function siloSystem(): System<SiloSlice> {
   let colliders = false;
   let grow = 1;
   const fillS = new Spring();
+  const binMat = occlFade(2.5);
   const take: Take = { units: 0, money: 0, empty: true };
-  const sold = { money: 0, units: 0, crop: null as CropId | null, x: S.bin.x, z: S.bin.z, done: false };
+  const sold = { money: 0, units: 0, crop: null as CropId | null, x: S.bin.x, z: S.bin.z, done: false, src: 'silo' };
   const pos = new THREE.Vector3();
   let total = 0;
   let intakeT = 0;
@@ -49,10 +52,11 @@ export function siloSystem(): System<SiloSlice> {
   let hintT = -1;
   let hudT = 0;
   let pad: PadHandle;
-  const ratioOf = (crop: CropId) => {
-    const base = CROPS[crop]?.price ?? 0;
-    return base > 0 ? ctx.economy.price(crop) / base : 1;
-  };
+  /** The market factor (demand x hot crop) the stock sells at now. */
+  const ratioOf = (crop: CropId) => ctx.economy.marketMult(crop);
+  /** Offline: the steady market factor (no hot crop over hours). */
+  const steadyOf = (crop: CropId) => ctx.economy.marketMult(crop, true);
+  let runCrop: CropId | null = null;
   const cap = () => siloCap(st.level);
   const unlocked = () => ctx.unlocks.level >= HAUL_UNLOCK.silo;
 
@@ -65,7 +69,8 @@ export function siloSystem(): System<SiloSlice> {
     bin = new THREE.Group();
     bin.position.set(S.bin.x, 0, S.bin.z);
     ctx.scene.add(bin);
-    binMesh = new THREE.Mesh(siloGeo(st.level), MAT.occl);
+    // the bin turns see-through while you park at its pad (it stands beside the camera line)
+    binMesh = new THREE.Mesh(siloGeo(st.level), binMat.mat);
     binMesh.castShadow = true;
     binMesh.receiveShadow = true;
     bin.add(binMesh);
@@ -142,9 +147,9 @@ export function siloSystem(): System<SiloSlice> {
       z: S.grate.z,
       radius: SILO.intakeRadius,
       active: () => st.built && total < cap() - 0.01,
-      accept(units, value, crop) {
+      accept(units, value, crop, _veh, _done, neutral) {
         if (!crop) return;
-        siloStore(st, units, value, crop, ratioOf(crop));
+        siloStore(st, units, neutral ?? value / Math.max(0.05, ratioOf(crop)), crop);
         total += units;
         intakeT = 0.35;
         intakeAcc += units;
@@ -162,7 +167,8 @@ export function siloSystem(): System<SiloSlice> {
   /** Sell what the price allows; returns true while selling. */
   function sell(dt: number): boolean {
     if (!st.built || total <= 0.01) return false;
-    const crop = siloSellable(st, ratioOf);
+    const crop = siloSellable(st, ratioOf, runCrop);
+    runCrop = crop;
     if (!crop) return false;
     siloTake(st, crop, siloRate(st.level) * dt, ratioOf(crop), take);
     if (take.units <= 0) return false;
@@ -235,6 +241,11 @@ export function siloSystem(): System<SiloSlice> {
       const e = Math.max(0.02, easeOutBack(grow));
       bin.scale.set(1, e, 1);
     }
+    // fade the bin while the driven machine is at the pad or the grate
+    const v = ctx.garage.active().kin;
+    const dn = Math.min(Math.hypot(v.x - S.pad.x, v.z - S.pad.z), Math.hypot(v.x - S.grate.x, v.z - S.grate.z));
+    const want = dn < 9 ? 1 : dn < 14 ? (14 - dn) / 5 : 0;
+    binMat.fade.value += (want - binMat.fade.value) * Math.min(1, dt * 4);
     const f = fillS.step(Math.min(1, total / cap()), 70, 10, dt);
     sight.scale.y = Math.max(0.01, f * sightH);
     sight.visible = f > 0.005;
@@ -276,6 +287,9 @@ export function siloSystem(): System<SiloSlice> {
       total = siloTotal(st);
       wasFull = total >= cap() - 0.01;
       ctx.unlocks.add({ level: HAUL_UNLOCK.silo, id: 'haul:silo', label: 'Grain Silo' });
+      for (let l = 1; l <= SILO.max; l++) {
+        if (siloGate(l) > HAUL_UNLOCK.silo) ctx.unlocks.add({ level: siloGate(l), id: `haul:silo${l}`, label: `Silo Lv${l + 1}: ${fmt(siloCap(l))} grain 🌾` });
+      }
       build();
       ctx.storage.addSink(makeSink());
       pad = ctx.pads.add({
@@ -283,9 +297,9 @@ export function siloSystem(): System<SiloSlice> {
         x: S.pad.x,
         z: S.pad.z,
         icon: st.built ? '🌾' : '🏗️',
-        title: () => (!st.built ? 'Grain Silo' : st.level >= SILO.max ? 'Silo MAX' : `Silo Lv${st.level + 2}`),
+        title: () => (!st.built || st.level >= SILO.max ? 'Grain Silo' : `Silo Lv${st.level + 2}`),
         price: () => (!st.built ? SILO.buildPrice : st.level >= SILO.max ? null : siloCost(st.level)),
-        locked: () => (unlocked() ? null : `L${HAUL_UNLOCK.silo}`),
+        locked: () => (!unlocked() ? `L${HAUL_UNLOCK.silo}` : st.built && st.level < SILO.max && ctx.unlocks.level < siloGate(st.level + 1) ? `L${siloGate(st.level + 1)}` : null),
         visible: () => ctx.unlocks.level >= HAUL_UNLOCK.silo - HAUL_UNLOCK.teaser,
         onBuy,
       });
@@ -316,15 +330,15 @@ export function siloSystem(): System<SiloSlice> {
       }
     },
     offline(seconds) {
-      // the silo keeps selling while you are away (at today's prices, only when at or above base)
+      // the silo keeps selling while you are away (at steady market prices, only when at or above base)
       if (!st.built || seconds <= 0) return null;
       let units = 0;
       let m = 0;
       let budget = siloRate(st.level) * seconds;
       for (let guard = 0; guard < 16 && budget > 0.01; guard++) {
-        const crop = siloSellable(st, ratioOf);
+        const crop = siloSellable(st, steadyOf);
         if (!crop) break;
-        siloTake(st, crop, budget, ratioOf(crop), take);
+        siloTake(st, crop, budget, steadyOf(crop), take);
         if (take.units <= 0) break;
         budget -= take.units;
         units += take.units;

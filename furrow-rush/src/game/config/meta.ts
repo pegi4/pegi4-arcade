@@ -138,7 +138,7 @@ export const ALMANAC = {
   /** Mastery stars at these lifetime units per crop. */
   stars: [1e3, 1e4, 1e5, 1e6, 1e7],
   /** Price bonus per star on that crop. */
-  bonus: 0.1,
+  bonus: 0.05,
   /** Pad radius and parked speed that opens the book. */
   padR: 2.4,
   parkSpeed: 1.2,

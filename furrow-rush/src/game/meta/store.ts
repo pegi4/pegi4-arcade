@@ -116,7 +116,8 @@ export interface MetaHud {
   /** Bumps on every star gained (button pop). */
   starHits: number;
   /** World label of the Almanac house. */
-  almanacLabel: { show: boolean; locked: boolean; level: number; stars: number; fresh: boolean };
+  /** `pin`: edge-pinned (only for a while after it opens, so it never sits on the HUD for good). */
+  almanacLabel: { show: boolean; locked: boolean; level: number; stars: number; fresh: boolean; pin: boolean };
 }
 
 export interface MetaActions {
@@ -149,7 +150,7 @@ const empty = (): MetaHud => ({
   intro: '',
   chest: { id: 0, coins: 0, stars: 0 },
   starHits: 0,
-  almanacLabel: { show: false, locked: true, level: 3, stars: 0, fresh: false },
+  almanacLabel: { show: false, locked: true, level: 3, stars: 0, fresh: false, pin: false },
 });
 
 export class MetaStore {

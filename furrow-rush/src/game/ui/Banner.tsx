@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { PanelProps } from './panels';
 
 export function Banner({ s }: PanelProps) {
@@ -29,7 +29,7 @@ export function Stamp({ s }: PanelProps) {
   }, [st]);
   if (!st || hidden === st.id) return null;
   return (
-    <div key={st.id} className={`stamp stamp-${st.kind}`}>
+    <div key={st.id} className={`stamp stamp-${st.kind}`} style={{ '--stamp-len': [...st.text].length } as CSSProperties}>
       {st.text}
     </div>
   );

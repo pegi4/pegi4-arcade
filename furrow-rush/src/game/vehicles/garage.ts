@@ -748,13 +748,14 @@ export function garageSystem(): System<GarageSlice> {
     const turning = c.rec.uturn > 0 && c.uturnT >= c.uturnRunT;
     if (has && w.op && !turning && k.speed > ASSIST.lowerSpeed && !(c.rec.id === 'tractor' && swapT >= 0)) {
       const room = w.op === 'harvest' ? w.room : 1e9;
-      let f = ctx.fields.probe(w.op, w.ax, w.az, w.bx, w.bz, room);
+      const lock = w.op === 'harvest' ? w.lock : null;
+      let f = ctx.fields.probe(w.op, w.ax, w.az, w.bx, w.bz, room, lock);
       if (!f) {
         // the line works a cell the moment it enters it: also look just ahead, or the
         // implement flickers up/down once per cell on a strip with no neighbours left
         const lx = Math.sin(k.heading) * ASSIST.lookAhead;
         const lz = Math.cos(k.heading) * ASSIST.lookAhead;
-        f = ctx.fields.probe(w.op, w.ax + lx, w.az + lz, w.bx + lx, w.bz + lz, room);
+        f = ctx.fields.probe(w.op, w.ax + lx, w.az + lz, w.bx + lx, w.bz + lz, room, lock);
       }
       // crossing the rows at an angle would paint blobs: lower only once lined up
       if (f && !c.magnet) {
@@ -1029,6 +1030,7 @@ export function garageSystem(): System<GarageSlice> {
         const active = c.rec.id === activeId;
         const tank = ctx.storage.tankOf(c.rec.id);
         c.rec.worker.room = tank ? tank.cap - tank.units : 1e9;
+        c.rec.worker.lock = tank && tank.units > 0.01 ? tank.crop : null;
         if (c.rec.uturn > 0) stepUturn(c, dt);
         else if (active) steer(c, dt);
         else stepKin(k, c.params, k.heading, 0, dt);

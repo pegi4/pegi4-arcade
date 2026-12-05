@@ -281,12 +281,15 @@ export function fieldsSystem(): System<FieldsSlice> {
     const f = w.field;
     if (!tank || !f) return;
     const crop = tank.crop ?? f.crop ?? f.lastCrop;
-    tank.value += units * ctx.economy.price(crop);
+    const v = units * ctx.economy.price(crop);
+    tank.value += v;
+    tank.neutral += v / Math.max(0.05, ctx.economy.marketMult(crop));
   }
 
   function startWave(f: Field, op: OpId, w: Worker): void {
     const o = OPS.get(op)!;
     opCtx.room = w.room;
+    opCtx.lock = w.op === 'harvest' ? w.lock : null;
     let n = 0;
     const cx = (w.ax + w.bx) / 2;
     const cz = (w.az + w.bz) / 2;
@@ -331,6 +334,7 @@ export function fieldsSystem(): System<FieldsSlice> {
     f.waveT += dt;
     const target = Math.min(f.waveLen, Math.ceil((f.waveLen * f.waveT) / FINISH.secs));
     opCtx.room = w.room;
+    opCtx.lock = w.op === 'harvest' ? w.lock : null;
     opCtx.crop = w.crop;
     opCtx.units = 0;
     opCtx.bumpers = 0;
@@ -350,7 +354,7 @@ export function fieldsSystem(): System<FieldsSlice> {
       if (cells < 3) ctx.fx.particles.emit('sparkle', lx, 0.4, lz, 1);
     }
     w.room = opCtx.room;
-    if (opCtx.seedCost > 0) ctx.economy.spendUpTo(opCtx.seedCost);
+    const seedCost = opCtx.seedCost;
     if (cells) {
       emitCells(f, op, w, cells, opCtx.units, opCtx.bumpers, true, lx, lz);
       const b = batchFor(ctx.fields.workers.indexOf(w));
@@ -359,6 +363,9 @@ export function fieldsSystem(): System<FieldsSlice> {
       b.units += opCtx.units;
       b.bumpers += opCtx.bumpers;
     }
+    // charged after the cells event, like the live path: a Seed Crate refund lands first
+    // and is taken straight back, so it is free seed, never cash
+    if (seedCost > 0) ctx.economy.spendUpTo(seedCost);
     if (f.waveIdx >= f.waveLen || (op === 'harvest' && w.room <= 0)) {
       f.waveOp = null;
       waveWorker[f.index] = null;
@@ -458,6 +465,7 @@ export function fieldsSystem(): System<FieldsSlice> {
     if (!op) return;
     const b = batchFor(k);
     opCtx.room = w.room;
+    opCtx.lock = w.op === 'harvest' ? w.lock : null;
     opCtx.crop = w.crop;
     opCtx.units = 0;
     opCtx.bumpers = 0;
@@ -617,6 +625,13 @@ export function fieldsSystem(): System<FieldsSlice> {
         continue;
       }
       const ph = f.phase();
+      if (ctx.fields.claimed.has(f.id) && !(ph === 'harvest' && f.overCount > 0)) {
+        // a farmhand runs it: its progress, never a TILL/SEED/RIPE call to the player
+        // (the crew tag under it names the hand; off screen it simply hides)
+        const p = f.progress(ph);
+        rings.push({ id: f.id, icon: ph === 'grow' || ph === 'harvest' ? f.cropDef.icon : ph === 'till' ? 'svg:tractor' : '🌱', text: ph === 'grow' ? mmss(f.ripeIn()) : `${Math.floor(p * 100)}%`, kind: 'crew', pct: p });
+        continue;
+      }
       const working = f.gradeOp !== null && f.progress(ph) > 0 && f.progress(ph) < 1;
       let text: string;
       let kind: 'work' | 'grow' | 'ripe' | 'over' | 'idle';
@@ -740,7 +755,11 @@ export function fieldsSystem(): System<FieldsSlice> {
     },
     save: () => ({ owned: st.owned, tutorialArcs: ctx.fields.tutorialArcs }),
     writeSave(data) {
+      // field ids this build does not know (a newer build or module) are kept untouched (DESIGN §14)
+      const prev = data.fields;
       data.fields = {};
+      let kept = 0;
+      for (const k in prev) if (!Object.hasOwn(ctx.fields.byId, k) && kept++ < 64) data.fields[k] = prev[k];
       for (const f of ctx.fields.list) {
         data.fields[f.id] = {
           crop: f.crop,

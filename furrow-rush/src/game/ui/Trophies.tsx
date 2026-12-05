@@ -29,9 +29,8 @@ export function TrophyButton() {
   return (
     <div className="meta-dock">
       {m.intro && !m.open && (
-        <button className="meta-intro" data-ui onClick={() => metaHud.actions.open()}>
-          {m.intro}
-        </button>
+        // a speech bubble only: drags pass through it to the joystick, the 🏆 takes taps
+        <div className="meta-intro">{m.intro}</div>
       )}
       <button key={pop} data-ui data-meta-btn className={`meta-btn ${pop ? 'meta-btn-pop' : ''} ${m.badge ? 'meta-btn-new' : ''}`} aria-label="Trophies" onClick={() => metaHud.actions.open()}>
         <span className="meta-btn-ico">🏆</span>

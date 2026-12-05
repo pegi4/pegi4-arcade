@@ -5,11 +5,11 @@
 //   Heat    unfertilized fields grow ×0.7
 //   Golden  harvest ×2 for 45 s (economy.addPriceMod, booked into the tank at harvest)
 //   Storm   a cloud locks onto the ripest field 45 s out; hail sweeps it and flattens
-//           standing ripe cells (FLAG.FLAT, yield ×0.5 via fields.addYieldMod)
+//           standing ripe cells (FLAG.FLAT, yield ×0.5, ×0.35 from L10, via fields.addYieldMod)
 import * as THREE from 'three';
 import { FIELD_ECON } from '../config/economy';
 import { PAL } from '../config/palette';
-import { DAY, STORM, WEATHER, WEATHER_DEFS, WEATHER_KINDS, type WeatherKind } from '../config/sky';
+import { DAY, STORM, WEATHER, WEATHER_DEFS, WEATHER_KINDS, effectAt, flatYieldAt, type WeatherKind } from '../config/sky';
 import { SKY_PAL } from '../config/sky';
 import type { GameCtx, VehicleRec } from '../ctx';
 import { SkySfx } from '../audio/skySfx';
@@ -20,12 +20,18 @@ import { GLOBAL } from '../render/materials';
 import type { System } from '../registry';
 import { mmss } from '../util';
 import { skyHud, type ForecastView, type MarkView } from '../ui/skyHud';
+import { moment } from '../ui/moment';
 import { cellYield, cleanFlags, dayPhase, fertShare, flattenCols, goldenAmount, growthFactor, nextGap, pickKind, pickStormTarget, sanitizeSky, SEEN, skyDefault, standingRipe, sweepCols, type SkySlice } from './skyModel';
 
 const SEEN_KIND: Record<WeatherKind, number> = { rain: SEEN.rain, heat: SEEN.heat, golden: SEEN.golden, storm: SEEN.storm };
 /** Wind drift direction (clouds come in from the far side of the view). */
 const WIND_X = 0.94;
 const WIND_Z = 0.34;
+
+/** The first-time forecast bubble shows this long, then folds into the pill. */
+const SKY_HINT_SECS = 6;
+/** An absence this long ends any weather on or coming (closing the app is never punished). */
+const CALM_SECS = 90;
 
 export function skySystem(): System<SkySlice> {
   let ctx: GameCtx;
@@ -70,6 +76,8 @@ export function skySystem(): System<SkySlice> {
   let boltT = 3;
   let standing = 0;
   let standT = 0;
+  /** Seconds the first-time forecast hint bubble stays up (then it folds into the pill). */
+  let hintT = 0;
   // golden hour tally
   let goldExtra = 0;
   let goldT = 0;
@@ -100,7 +108,7 @@ export function skySystem(): System<SkySlice> {
     return st.kind === 'golden' && st.phase === 2 ? WEATHER.goldenMult : 1;
   }
   function yieldMod(f: Field, i: number): number {
-    return cellYield(f.flags[i]);
+    return cellYield(f.flags[i], ctx.unlocks.level);
   }
   function inField(x: number, z: number): boolean {
     const list = ctx.fields.list;
@@ -132,12 +140,14 @@ export function skySystem(): System<SkySlice> {
     st.riskValue = 0;
     target = null;
     st.seen |= SEEN.weather;
+    // a first-time kind explains itself in a bubble for a few seconds (tap the pill for more)
+    hintT = st.seen & SEEN_KIND[kind] ? 0 : SKY_HINT_SECS;
     if (kind === 'storm') {
       snd.alarm();
       skyHud.alert('⛈️', 'STORM BREWING', `Hail in ${mmss(st.t)}: get your ripe crop in!`, 'storm');
     } else {
       snd.chime(kind);
-      skyHud.alert(d.icon, `${d.name.toUpperCase()} IN ${mmss(st.t)}`, d.effect + (kind === 'golden' ? ': have a ripe field ready!' : ''), kind);
+      skyHud.alert(d.icon, `${d.name.toUpperCase()} IN ${mmss(st.t)}`, effectAt(kind, ctx.unlocks.level) + (kind === 'golden' ? ': have a ripe field ready!' : ''), kind);
     }
     if (kind === 'heat') refreshFert();
   }
@@ -215,6 +225,26 @@ export function skySystem(): System<SkySlice> {
     st.next = nextGap(rnd);
   }
 
+  /** Long absence: whatever weather was on or coming simply passed (nothing flattened, no bonus). */
+  function calm(): void {
+    if (!st.phase) return;
+    st.phase = 0;
+    st.kind = '';
+    st.t = 0;
+    st.target = '';
+    st.riskCells = 0;
+    st.riskValue = 0;
+    target = null;
+    hailCol = 0;
+    flatNow = 0;
+    standing = 0;
+    cloudA = 0;
+    hintT = 0;
+    wet = 0;
+    for (const k in mix) mix[k as WeatherKind] = 0;
+    st.next = nextGap(rnd);
+  }
+
   function stormResult(): void {
     const f = target;
     if (!f) return;
@@ -236,10 +266,10 @@ export function skySystem(): System<SkySlice> {
       ctx.fx.overlay.text(f.cx, 3, f.cz, `+$${bonus}`, 'tier4', 0.3);
       ctx.fx.juice.haptic([30, 40, 60]);
     } else if (flatNow > 0) {
-      skyHud.alert('🧊', 'HAIL DAMAGE', `${flatNow} ripe cells flattened on ${fieldName(f)}: they yield half`, 'damage');
+      skyHud.alert('🧊', 'HAIL DAMAGE', `${flatNow} ripe cells flattened on ${fieldName(f)}: they yield ${Math.round(flatYieldAt(ctx.unlocks.level) * 100)}%`, 'damage');
       if (!(st.seen & SEEN.flat)) {
         st.seen |= SEEN.flat;
-        ctx.hud.toast('🌾', 'Flattened crop can still be harvested, at 50%');
+        ctx.hud.toast('🌾', `Flattened crop can still be harvested, at ${Math.round(flatYieldAt(ctx.unlocks.level) * 100)}%`);
       }
     } else ctx.hud.toast('⛈️', 'The storm passed: nothing ripe was hit');
   }
@@ -377,8 +407,8 @@ export function skySystem(): System<SkySlice> {
       const passing = k === 'storm' && st.phase === 2 && st.t < d.secs - STORM.hailSecs;
       forecast.secs = Math.ceil(k === 'storm' && st.phase === 2 && !passing ? st.t - (d.secs - STORM.hailSecs) : st.t);
       forecast.frac = st.phase === 1 ? st.t / WEATHER.warn : st.t / d.secs;
-      forecast.effect = passing ? 'Passing…' : d.effect;
-      forecast.hint = st.phase === 1 && !(st.seen & SEEN_KIND[k]) ? d.hint : '';
+      forecast.effect = passing ? 'Passing…' : effectAt(k, ctx.unlocks.level);
+      forecast.hint = st.phase === 1 && hintT > 0 && moment.free() ? d.hint : '';
       forecast.mud = mudOn;
       h.forecast = forecast;
     } else if (mudOn) {
@@ -450,7 +480,7 @@ export function skySystem(): System<SkySlice> {
       ctx.unlocks.add({ level: STORM.level, id: 'sky:storms', label: 'Storms ⛈️ hail flattens ripe crops' });
       ctx.fields.addGrowthRate(growthRate);
       ctx.fields.addYieldMod(yieldMod);
-      ctx.economy.addPriceMod(priceMod);
+      ctx.economy.addPriceMod(priceMod, { transient: true });
       ctx.garage.addSpeedMod(speedMod);
 
       if (st.target) target = ctx.fields.byId[st.target] ?? null;
@@ -486,6 +516,14 @@ export function skySystem(): System<SkySlice> {
         }
       });
 
+      skyHud.onPillTap = () => {
+        if (st.phase === 1 && st.kind) hintT = SKY_HINT_SECS;
+      };
+      // a long absence (load or a hidden tab coming back): the weather passed
+      ctx.bus.on('caughtUp', (e) => {
+        if (e.secs >= CALM_SECS) calm();
+      });
+
       // debug / tests: ?sky=rain|heat|golden|storm starts that weather now
       const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('sky');
       if (q && (WEATHER_KINDS as readonly string[]).includes(q)) pendingForce = q as WeatherKind;
@@ -500,6 +538,8 @@ export function skySystem(): System<SkySlice> {
     },
     update(dt) {
       st.day = (st.day + dt) % DAY.secs;
+      // the hint bubble waits while a banner or alert has the centre, then shows its full time
+      if (hintT > 0 && moment.free()) hintT -= dt;
       if (pendingForce && ctx.clock.real > 1.5) {
         const pk = pendingForce;
         pendingForce = null;
@@ -621,6 +661,10 @@ export function skySystem(): System<SkySlice> {
         hudT = 0;
         publishHud();
       }
+    },
+    offline(seconds) {
+      if (seconds >= CALM_SECS) calm();
+      return null;
     },
     save: () => st,
   };

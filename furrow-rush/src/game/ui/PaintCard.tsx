@@ -89,13 +89,18 @@ export function PaintTab({ m }: { m: MetaHud }) {
         </div>
       </div>
       <div className="pt-swatches">
-        {list.map((s) => (
-          <button key={s.id} className={`pt-sw ${s.id === pick ? 'sel' : ''} ${s.owned ? 'owned' : ''} ${s.id === on ? 'on' : ''}`} onClick={() => setPick(s.id)} aria-label={s.name}>
-            <span className="pt-chip" style={{ background: `linear-gradient(135deg, ${s.main} 0 58%, ${s.dark} 58%)` }} />
-            <span className="pt-sw-name">{s.name}</span>
-            <span className="pt-cost">{s.id === on ? '✓' : s.owned ? 'owned' : `★${s.cost}`}</span>
-          </button>
-        ))}
+        {list.map((s) => {
+          // can buy it now: glow + a green BUY pill; can't yet: dimmed
+          const can = !s.owned && s.cost <= m.stars;
+          const lock = !s.owned && !can;
+          return (
+            <button key={s.id} className={`pt-sw ${s.id === pick ? 'sel' : ''} ${s.owned ? 'owned' : ''} ${s.id === on ? 'on' : ''} ${can ? 'afford' : ''} ${lock ? 'locked' : ''}`} onClick={() => setPick(s.id)} aria-label={s.name}>
+              <span className="pt-chip" style={{ background: `linear-gradient(135deg, ${s.main} 0 58%, ${s.dark} 58%)` }} />
+              <span className="pt-sw-name">{s.name}</span>
+              <span className="pt-cost">{s.id === on ? '✓' : s.owned ? 'owned' : can ? `BUY ★${s.cost}` : `★${s.cost}`}</span>
+            </button>
+          );
+        })}
       </div>
       <div className="ms-hint">Stars come from trophies and daily chests. Paint is just for looks: your machine, your colours.</div>
     </div>

@@ -26,7 +26,7 @@ import { alignDrift, newDrift, stepDrift } from '../vehicles/trailerDrift';
 import { Wheels, type WheelSlot } from '../vehicles/wheels';
 import type { Hit } from '../world/colliders';
 import { MAP } from '../world/layout';
-import { HINT, addLoad, haulDef, haulSanitize, takeLoad, type HaulSlice } from './haulCore';
+import { HINT, addLoad, haulDef, haulSanitize, loadRoom, takeLoad, taken, type HaulSlice } from './haulCore';
 
 const G = HAUL_SITES.garage;
 const ID = 'truck';
@@ -203,7 +203,7 @@ export function haulSystem(): System<HaulSlice> {
       x: G.tipperPad.x,
       z: G.tipperPad.z,
       icon: '🧺',
-      title: () => (st.tipper >= TIPPER.max ? 'Tipper MAX' : `Tipper Lv${st.tipper + 1}`),
+      title: () => (st.tipper >= TIPPER.max ? 'Tipper' : `Tipper Lv${st.tipper + 1}`),
       price: () => (st.tipper >= TIPPER.max ? null : tipperCost(st.tipper)),
       locked: () => null,
       visible: () => st.owned,
@@ -220,8 +220,10 @@ export function haulSystem(): System<HaulSlice> {
       z: trailer.z,
       radius: TRAILER.sinkRadius,
       active: () => st.owned && tip < 0.02 && st.units < cap - 0.01 && kin.speed < TRAILER.receiveSpeed,
-      accept(units, value, crop) {
-        addLoad(st, units, value, crop);
+      // one crop per load: another crop waits until the trailer is tipped empty
+      room: (crop) => loadRoom(st, cap, crop),
+      accept(units, value, crop, _veh, _done, neutral) {
+        addLoad(st, units, value, crop, neutral ?? value / Math.max(0.05, ctx.economy.marketMult(crop ?? 'wheat')));
         recvT = 0.6;
         recvAcc += units;
         heap.v += 0.4;
@@ -367,6 +369,8 @@ export function haulSystem(): System<HaulSlice> {
     let bd = 1e9;
     for (const s of ctx.storage.sinks) {
       if (s === sink || !s.active()) continue;
+      // a sink with no room for this crop (an order for another crop, a full silo) is skipped
+      if (s.room && s.room(st.crop) <= 0.01) continue;
       bedNear(s.x, s.z);
       const d = Math.hypot(near.x - s.x, near.z - s.z);
       if (d <= s.radius + UNLOAD.radius && d < bd) {
@@ -389,9 +393,11 @@ export function haulSystem(): System<HaulSlice> {
     pouring = false;
     if (!target || tip < 1) return;
     pouring = true;
-    const out = Math.min(st.units, (cap / TRAILER.unloadSecs) * dt);
+    const out = Math.min(st.units, (cap / TRAILER.unloadSecs) * dt, target.room ? target.room(st.crop) : Infinity);
+    if (out <= 0) return;
     const crop = st.crop;
     const val = takeLoad(st, out);
+    const nv = taken.neutral;
     const done = st.units <= 0.01;
     if (pourSink !== target.id) {
       pourSink = target.id;
@@ -402,7 +408,7 @@ export function haulSystem(): System<HaulSlice> {
     pourValue += val;
     pourCrop = crop;
     st.hauled += out;
-    target.accept(out, val, crop, ID, done);
+    target.accept(out, val, crop, ID, done, nv);
     // grain streams from the tailgate into the sink
     const rx = trailer.x - Math.sin(trailer.heading) * 2.3;
     const rz = trailer.z - Math.cos(trailer.heading) * 2.3;

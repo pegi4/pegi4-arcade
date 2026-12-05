@@ -2,6 +2,8 @@
 export const SAVE_VERSION = 1;
 export const SAVE_KEY = 'furrowrush.save.v1';
 export const BAK_KEY = 'furrowrush.save.bak';
+/** The first main save that could not be read (kept for recovery, never overwritten). */
+export const CORRUPT_KEY = 'furrowrush.save.corrupt';
 
 export interface FieldSave {
   crop: string | null;

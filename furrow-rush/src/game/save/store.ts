@@ -1,14 +1,20 @@
 // Load / write / .bak / migrations / newer-version guard (DESIGN §14). The storage
 // is injected so tools/sim.ts can test it under node.
-import { BAK_KEY, SAVE_KEY, SAVE_VERSION, emptySave, type FieldSave, type SaveData } from './schema.ts';
+import { BAK_KEY, CORRUPT_KEY, SAVE_KEY, SAVE_VERSION, emptySave, type FieldSave, type SaveData } from './schema.ts';
 import { clampNum, isObj } from './sanitize.ts';
 
 export interface StorageLike {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
+  removeItem?(k: string): void;
 }
 
-export type LoadStatus = 'fresh' | 'ok' | 'bak' | 'newer' | 'reset';
+/**
+ * 'bak': the main save was damaged and the backup loaded; 'reset': neither could be
+ * read (the damaged text is kept under CORRUPT_KEY); 'stuck': no migration path from
+ * the stored version (read-only, never overwritten).
+ */
+export type LoadStatus = 'fresh' | 'ok' | 'bak' | 'newer' | 'reset' | 'stuck';
 
 export interface Loaded {
   data: SaveData;
@@ -68,6 +74,20 @@ function parse(str: string | null): Record<string, unknown> | null {
   }
 }
 
+/** A save worth keeping: it has a farm in it (money and fields), not just an empty shell. */
+export function plausible(d: SaveData | null): boolean {
+  return !!d && isObj(d.slices.economy) && Object.keys(d.fields).length > 0;
+}
+
+function keepCorrupt(st: StorageLike, str: string | null): void {
+  if (!str) return;
+  try {
+    if (st.getItem(CORRUPT_KEY) === null) st.setItem(CORRUPT_KEY, str);
+  } catch {
+    /* quota */
+  }
+}
+
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
   let v = clampNum(raw.v, 1, 1e6, true, 1);
   let cur = raw;
@@ -90,24 +110,20 @@ export function loadSave(st: StorageLike | null): Loaded {
     return { data: emptySave(), status: 'fresh', readonly: false };
   }
   if (mainStr === null) return { data: emptySave(), status: 'fresh', readonly: false };
-  const tryOne = (str: string | null): { data: SaveData | null; newer: boolean } => {
+  const tryOne = (str: string | null): { data: SaveData | null; newer: boolean; stuck: boolean } => {
     const raw = parse(str);
-    if (!raw) return { data: null, newer: false };
+    if (!raw) return { data: null, newer: false, stuck: false };
     const v = clampNum(raw.v, 1, 1e6, true, 1);
-    if (v > SAVE_VERSION) return { data: null, newer: true };
+    if (v > SAVE_VERSION) return { data: null, newer: true, stuck: false };
     const m = migrate(raw);
-    return { data: m ? sanitizeSave(m) : null, newer: false };
+    return { data: m ? sanitizeSave(m) : null, newer: false, stuck: !m };
   };
   const main = tryOne(mainStr);
   if (main.newer) return { data: emptySave(), status: 'newer', readonly: true };
-  if (main.data) {
-    try {
-      st.setItem(BAK_KEY, mainStr);
-    } catch {
-      /* quota */
-    }
-    return { data: main.data, status: 'ok', readonly: false };
-  }
+  // a gap in the migration chain must never wipe a save: play without writing
+  if (main.stuck) return { data: emptySave(), status: 'stuck', readonly: true };
+  // the main save is fine unless it reads as an empty shell while the backup has a farm
+  if (main.data && plausible(main.data)) return { data: main.data, status: 'ok', readonly: false };
   let bakStr: string | null = null;
   try {
     bakStr = st.getItem(BAK_KEY);
@@ -115,22 +131,38 @@ export function loadSave(st: StorageLike | null): Loaded {
     /* ignore */
   }
   const bak = tryOne(bakStr);
+  if (main.data && !(bak.data && plausible(bak.data))) return { data: main.data, status: 'ok', readonly: false };
+  keepCorrupt(st, mainStr);
   if (bak.newer) return { data: emptySave(), status: 'newer', readonly: true };
   if (bak.data) return { data: bak.data, status: 'bak', readonly: false };
   return { data: emptySave(), status: 'reset', readonly: false };
 }
 
-/** Writes unless a newer build owns the stored save. Returns true when written. */
-export function writeSave(st: StorageLike | null, data: SaveData): boolean {
-  if (!st) return false;
+export type WriteResult = 'ok' | 'newer' | 'fail';
+
+/**
+ * Writes unless a newer build owns the stored save. The save it replaces becomes
+ * the backup when it holds a real farm (so .bak is always the previous good write).
+ * Returns 'fail' on a storage error (quota): the caller tells the player.
+ */
+export function writeSave(st: StorageLike | null, data: SaveData, backup = true): WriteResult {
+  if (!st) return 'fail';
   try {
-    const cur = parse(st.getItem(SAVE_KEY));
-    if (cur && clampNum(cur.v, 1, 1e6, true, 1) > SAVE_VERSION) return false;
+    const curStr = st.getItem(SAVE_KEY);
+    const cur = parse(curStr);
+    if (cur && clampNum(cur.v, 1, 1e6, true, 1) > SAVE_VERSION) return 'newer';
+    if (backup && curStr && cur && plausible(sanitizeSave(cur))) {
+      try {
+        st.setItem(BAK_KEY, curStr);
+      } catch {
+        /* no room for the backup: the main save still goes through */
+      }
+    }
     data.v = SAVE_VERSION;
     data.savedAt = Date.now();
     st.setItem(SAVE_KEY, JSON.stringify(data));
-    return true;
+    return 'ok';
   } catch {
-    return false;
+    return 'fail';
   }
 }

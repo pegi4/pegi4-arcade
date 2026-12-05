@@ -104,7 +104,7 @@ export interface Plot {
   pads: Array<{ x: number; z: number }>;
 }
 
-const plot = (x: number, z: number, w: number, d: number): Plot => ({ x, z, w, d, pads: [{ x: x, z: z - d / 2 - 2.5 }, { x: x + 5, z: z - d / 2 - 2.5 }] });
+const plot = (x: number, z: number, w: number, d: number): Plot => ({ x, z, w, d, pads: [{ x: x, z: z - d / 2 - 2.5 }, { x: x + 7, z: z - d / 2 - 2.5 }] });
 
 export const PLOTS = {
   bunkhouse: plot(-30, 40, 10, 8),

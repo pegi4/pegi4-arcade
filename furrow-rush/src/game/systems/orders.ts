@@ -2,7 +2,7 @@
 // Daily L5, Big L10) hold offers; taking one starts its clock. Grain for an active
 // order goes to the contract truck at the yard gate (a sink that only takes what
 // the orders still need, so the rest stays in the tank for the pit). A shipped
-// order pays base price x 1.8 / 2.5 / 3.5 x the streak (+10% per success in a
+// order pays base price x 1.5 / 2.0 / 2.75 x the streak (+10% per success in a
 // row, up to +50%), Daily adds a Seed Crate and Big a Gold Ribbon. After the
 // tutorial chain the board drives the goal card (goals.setProvider).
 import * as THREE from 'three';
@@ -267,7 +267,10 @@ export function ordersSystem(): System<OrdersState> {
     d.crate = st.crate;
     d.discover = d.ordersOn && !!(st.seen & SEEN.intro) && !(st.seen & SEEN.opened);
     d.deliverable = deliverable();
+    // parked right at the truck: the bed's tally and the goal ring say it all, no label on top
+    const av = ctx.garage.active().kin;
     d.truckHere = truck.parked;
+    d.atTruck = Math.hypot(av.x - truck.x, av.z - truck.z) < 9;
     // the active order closest to its deadline
     let best: Order | null = null;
     for (const o of st.slots) if (o.state === 'active' && (!best || o.left < best.left)) best = o;
@@ -341,7 +344,7 @@ export function ordersSystem(): System<OrdersState> {
     introT += dt;
     if (introT < 2) return;
     st.seen |= SEEN.intro;
-    ctx.hud.toast('📋', 'The Order Board is open! Contracts pay up to 1.8× base. Tap 📋 or drive to the board.');
+    ctx.hud.toast('📋', `The Order Board is open! Contracts pay up to ${ORDER_DEFS.quick.mult}× base. Tap 📋 or drive to the board.`);
     msfx.paper();
     store.touch();
   }
@@ -350,11 +353,11 @@ export function ordersSystem(): System<OrdersState> {
     refreshEnv();
     if (level >= unlockLevel('orders:daily') && !(st.seen & SEEN.daily)) {
       st.seen |= SEEN.daily;
-      ctx.hud.toast('📅', 'Daily orders: 2.5× base and a 🌱 Seed Crate of free seed!');
+      ctx.hud.toast('📅', `Daily orders: ${ORDER_DEFS.daily.mult}× base and a 🌱 Seed Crate of free seed!`);
     }
     if (level >= unlockLevel('orders:big') && !(st.seen & SEEN.big)) {
       st.seen |= SEEN.big;
-      ctx.hud.toast('🏆', `Big orders: 3.5× base and a 🎀 Gold Ribbon (+${Math.round(RIBBON.price * 100)}% on every crop)`);
+      ctx.hud.toast('🏆', `Big orders: ${ORDER_DEFS.big.mult}× base and a 🎀 Gold Ribbon (+${Math.round(RIBBON.price * 100)}% on every crop)`);
     }
   }
 

@@ -81,7 +81,7 @@ function marketHooks(seed: number): { hooks: PacingHooks; stats: { done: number;
 }
 
 export async function suite(t: Suite): Promise<void> {
-  await t.test('demand: selling 4x the biggest field expected yield lowers d by 0.25', () => {
+  await t.test(`demand: selling ${DEMAND.fieldMult}x the biggest field expected yield lowers d by 0.25`, () => {
     const d = new Demand(newDemand());
     const expected = 320;
     d.sold('wheat', DEMAND.fieldMult * expected, expected);
@@ -90,14 +90,14 @@ export async function suite(t: Suite): Promise<void> {
     assert(d.d('wheat') === DEMAND.min, `floor ${d.d('wheat')}`);
   });
 
-  await t.test('demand: +0.01 per 10 s back to normal, shortage after 10 min unsold rises to 1.30', () => {
+  await t.test('demand: +0.005 per 10 s back to normal, shortage after 10 min unsold rises to 1.30', () => {
     const d = new Demand(newDemand());
     let short = 0;
     d.onShortage = () => short++;
-    d.sold('wheat', 1280, 320);
+    d.sold('wheat', 160, 320);
     const a = d.d('wheat');
     for (let i = 0; i < 100; i++) d.tick(0.1, ['wheat'], false, Math.random);
-    near(d.d('wheat') - a, 0.01, 0.02, 'recovery in 10 s');
+    near(d.d('wheat') - a, DEMAND.recover * 10, 0.02, 'recovery in 10 s');
     for (let i = 0; i < 600 * 10; i++) d.tick(0.1, ['wheat'], false, Math.random);
     assert(short === 1, `shortage fired ${short}x`);
     assert(d.shortage('wheat'), 'not in shortage');
@@ -105,8 +105,9 @@ export async function suite(t: Suite): Promise<void> {
     assert(Math.abs(d.d('wheat') - DEMAND.max) < 1e-9, `shortage cap ${d.d('wheat')}`);
     d.sold('wheat', 10, 320);
     assert(!d.shortage('wheat'), 'a sale ends the shortage');
-    for (let i = 0; i < 550 * 10; i++) d.tick(0.1, ['wheat'], false, Math.random);
-    assert(Math.abs(d.d('wheat') - 1) < 1e-9, `settles at 1 (${d.d('wheat')})`);
+    // back down at DEMAND.recover; checked just before the next 10-min shortage
+    for (let i = 0; i < 595 * 10; i++) d.tick(0.1, ['wheat'], false, Math.random);
+    assert(Math.abs(d.d('wheat') - 1) < 0.01, `settles at 1 (${d.d('wheat')})`);
   });
 
   await t.test('hot crop: x1.5 for 4 min every 4 min, never the same twice, never with one crop', () => {
@@ -135,7 +136,7 @@ export async function suite(t: Suite): Promise<void> {
 
   await t.test('orders: unlock per kind, offers sized to the farm, quick asks for what grows', () => {
     const rng = mulberry32(3);
-    for (const [lvl, open] of [[1, 0], [2, 1], [5, 2], [10, 3]] as const) {
+    for (const [lvl, open] of [[1, 0], [2, 1], [5, 2], [lvOf('orders:big'), 3]] as const) {
       const b = new OrderBook(newOrders());
       b.tick(0.1, env(lvl, 560, ['wheat']), rng);
       const n = b.s.slots.filter((o) => o.state === 'offer').length;
@@ -223,7 +224,7 @@ export async function suite(t: Suite): Promise<void> {
     }
     const s = newOrders();
     const book = new OrderBook(s);
-    book.tick(0.1, env(10, 500, ['corn']), mulberry32(1));
+    book.tick(0.1, env(lvOf('orders:big'), 500, ['corn']), mulberry32(1));
     book.take(1);
     s.ribbons = 3;
     const back = sanitizeOrders(JSON.parse(JSON.stringify(s)));
@@ -236,11 +237,11 @@ export async function suite(t: Suite): Promise<void> {
   });
 
   // pacing with the market on: same checkpoints, same ±20%
-  const base = runPacing(62);
+  const base = runPacing(75);
   const logs: Array<{ log: PacingLog; stats: ReturnType<typeof marketHooks>['stats'] }> = [];
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const m = marketHooks(seed);
-    logs.push({ log: runPacing(62, m.hooks), stats: m.stats });
+    logs.push({ log: runPacing(75, m.hooks), stats: m.stats });
   }
   const mm = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   for (const { log, stats } of logs) {

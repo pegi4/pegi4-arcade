@@ -22,6 +22,8 @@ export interface HaulSlice {
   th: number;
   units: number;
   value: number;
+  /** The load's value with the market factor of harvest time taken out (old saves: = value). */
+  neutral: number;
   crop: CropId | null;
   /** The truck was the driven machine at save time. */
   active: boolean;
@@ -35,7 +37,7 @@ export const HINT = { unlock: 1, bought: 2, firstLoad: 4, zone: 8 } as const;
 
 export function haulDef(): HaulSlice {
   const g = HAUL_SITES.garage.truck;
-  return { owned: false, tipper: 0, x: g.x, z: g.z, heading: g.heading, tx: g.x, tz: g.z + 4.75, th: g.heading, units: 0, value: 0, crop: null, active: false, hints: 0, hauled: 0 };
+  return { owned: false, tipper: 0, x: g.x, z: g.z, heading: g.heading, tx: g.x, tz: g.z + 4.75, th: g.heading, units: 0, value: 0, neutral: 0, crop: null, active: false, hints: 0, hauled: 0 };
 }
 
 const cropOrNull = (v: unknown): CropId | null => (typeof v === 'string' && CROPS[v] ? v : null);
@@ -61,6 +63,7 @@ export function haulSanitize(raw: unknown): HaulSlice {
   const units = clampNum(raw.units, 0, cap * 1.05, false, 0);
   const crop = units > 0 ? cropOrNull(raw.crop) : null;
   const value = units > 0 && crop ? clampNum(raw.value, 0, MAXV, false, 0) : 0;
+  const neutral = value > 0 ? clampNum(raw.neutral, 0, MAXV, false, value) : 0;
   return {
     owned,
     tipper,
@@ -72,6 +75,7 @@ export function haulSanitize(raw: unknown): HaulSlice {
     th,
     units: crop ? units : 0,
     value,
+    neutral,
     crop,
     active: owned && bool(raw.active, false),
     hints: clampNum(raw.hints, 0, 0xffff, true, 0),
@@ -82,35 +86,55 @@ export function haulSanitize(raw: unknown): HaulSlice {
 export interface Load {
   units: number;
   value: number;
+  /** Market-neutral value (see Tank.neutral); optional for callers that never feed a silo. */
+  neutral?: number;
   crop: CropId | null;
 }
 
-/** Pour into a load (the trailer): a load holds one crop's value; mixing keeps the value-weighted sum. */
-export function addLoad(l: Load, units: number, value: number, crop: CropId | null): void {
+/** Room a load has for `crop`: a load holds one crop, so another crop waits until it is empty. */
+export function loadRoom(l: Load, cap: number, crop: CropId | null): number {
+  if (l.units > 0.01 && l.crop && crop && crop !== l.crop) return 0;
+  return Math.max(0, cap - l.units);
+}
+
+/** Pour into a load (the trailer). `neutral` defaults to `value` (no market factor). */
+export function addLoad(l: Load, units: number, value: number, crop: CropId | null, neutral = value): void {
   if (!(units > 0) && !(value > 0)) return;
   l.units += Math.max(0, units);
   l.value += Math.max(0, value);
-  if (crop) l.crop = crop;
+  l.neutral = (l.neutral ?? 0) + Math.max(0, neutral);
+  if (crop && (!l.crop || l.units <= Math.max(0, units) + 0.01)) l.crop = crop;
 }
+
+/** The market-neutral value the last takeLoad() took out. */
+export const taken = { neutral: 0 };
 
 /** Take `units` out of a load; returns the value taken (the last bit carries any leftover value). */
 export function takeLoad(l: Load, units: number): number {
+  const n0 = l.neutral ?? l.value;
   if (l.units <= 0) {
     const v = l.value;
     l.value = 0;
+    l.neutral = 0;
+    taken.neutral = n0;
     return v;
   }
   const out = Math.min(l.units, Math.max(0, units));
   const frac = out / l.units;
   const val = l.value * frac;
+  const nv = n0 * frac;
   l.units -= out;
   l.value -= val;
+  l.neutral = n0 - nv;
   if (l.units <= 0.01) {
     const rest = l.value;
+    taken.neutral = nv + l.neutral;
     l.units = 0;
     l.value = 0;
+    l.neutral = 0;
     return val + rest;
   }
+  taken.neutral = nv;
   return val;
 }
 
@@ -119,7 +143,7 @@ export function takeLoad(l: Load, units: number): number {
 export interface SiloStock {
   /** Units stored. */
   u: number;
-  /** Their value at BASE price (sold at base x the current price ratio). */
+  /** Their market-neutral value (sold at it x the market factor at sale time). */
   v: number;
 }
 
@@ -146,7 +170,7 @@ export function siloSanitize(raw: unknown): SiloSlice {
   let total = 0;
   if (built && isObj(raw.stock)) {
     for (const [k, s] of Object.entries(raw.stock)) {
-      if (!CROPS[k] || !isObj(s)) continue;
+      if (!Object.hasOwn(CROPS, k) || !isObj(s)) continue;
       const u = clampNum(s.u, 0, cap * 1.05, false, 0);
       if (u <= 0 || total + u > cap * 1.05) continue;
       total += u;
@@ -163,18 +187,24 @@ export function siloTotal(s: SiloSlice): number {
 }
 
 /**
- * Store grain. `value` is the load's money at the current price, so it is turned
- * into base money with the current price ratio (`ratio` = price / base).
+ * Store grain. `neutral` is its value with the market factor OF HARVEST TIME taken
+ * out (Tank.neutral), never the price ratio at unload: a load keeps exactly the
+ * bonuses it was cut with (golden hour, grade, Almanac) and only the market moves.
  */
-export function siloStore(s: SiloSlice, units: number, value: number, crop: CropId | null, ratio: number): void {
-  if (!crop || !CROPS[crop] || !(units > 0)) return;
+export function siloStore(s: SiloSlice, units: number, neutral: number, crop: CropId | null): void {
+  if (!crop || !Object.hasOwn(CROPS, crop) || !(units > 0)) return;
   const st = (s.stock[crop] ??= { u: 0, v: 0 });
   st.u += units;
-  st.v += Math.max(0, value) / Math.max(0.05, ratio);
+  st.v += Math.max(0, neutral);
 }
 
-/** The first crop in stock whose price is at or above base, or null (holding). */
-export function siloSellable(s: SiloSlice, ratioOf: (crop: CropId) => number): CropId | null {
+/**
+ * The crop to sell now, or null (holding). A run starts when a crop's market factor
+ * is at base or better and keeps going (`cur`) down to SILO.holdAt, so the silo's
+ * own sales never stall it; it holds only through a real slump.
+ */
+export function siloSellable(s: SiloSlice, ratioOf: (crop: CropId) => number, cur: CropId | null = null): CropId | null {
+  if (cur && s.stock[cur] && s.stock[cur].u > 0.01 && ratioOf(cur) >= SILO.holdAt) return cur;
   for (const k in s.stock) if (s.stock[k].u > 0.01 && ratioOf(k) >= SILO.baseEps) return k;
   return null;
 }

@@ -1,13 +1,14 @@
 // Bales module checks: the bale op and its chamber, the rack rules, the stack
 // wobble calibration on the real steering + tractrix, the save slice (fuzz, M1
 // saves without a bales slice) and a straw economics sanity check.
-import { BALE_TRAILER, BALER, BALES, BARN_SALE, SWAY, stackCap, tipAccel, trailerCost } from '../../src/game/config/bales.ts';
+import { BALE_TRAILER, BALER, BALES, BARN_SALE, SWAY, baleValue, stackCap, tipAccel, trailerCost } from '../../src/game/config/bales.ts';
+import { CROPS } from '../../src/game/config/crops.ts';
 import { TRACTOR, WIDTHS } from '../../src/game/config/vehicles.ts';
 import { Field } from '../../src/game/field/Field.ts';
 import { OPS, registerOp, type OpCtx } from '../../src/game/field/ops.ts';
 import { sweepQuad } from '../../src/game/field/sweep.ts';
 import { balerWants, createBaleOp, defBales, newChamber, RigMotion, sanitizeBales, Sway, swathLeft } from '../../src/game/systems/baleLogic.ts';
-import { FLAG, STAGE } from '../../src/game/state.ts';
+import { FLAG, STAGE, type CropId } from '../../src/game/state.ts';
 import { mulberry32 } from '../../src/game/util.ts';
 import { alignTrailer, tractrix } from '../../src/game/vehicles/hitch.ts';
 import { newKin, stepKin } from '../../src/game/vehicles/kinematics.ts';
@@ -169,9 +170,12 @@ export async function suite(t: Suite): Promise<void> {
   await t.test('save slice: M1 saves (no slice) default, round trip, 1,000 garbage inputs stay valid', () => {
     const d = sanitizeBales(undefined, MAP.half);
     assert(JSON.stringify(d) === JSON.stringify(defBales()), 'missing slice does not give the default');
-    const good = { stack: 23, chamber: 7, loose: [1.5, -2.25, 0.3, 40, 41, 1], trailerLv: 3, made: 512, sold: 480, earned: 12000, skip: ['F2', 'F4'], hints: 5 };
+    const good = { stack: 23, chamber: 7, loose: [1.5, -2.25, 0.3, 40, 41, 1], looseVal: [10.5, 26.25], stackValue: 412.5, trailerLv: 3, made: 512, sold: 480, earned: 12000, skip: ['F2', 'F4'], hints: 5 };
     const rt = sanitizeBales(JSON.parse(JSON.stringify(good)), MAP.half);
     assert(JSON.stringify(rt) === JSON.stringify(good), `round trip changed the slice: ${JSON.stringify(rt)}`);
+    // early-M2 saves without straw values: every bale is worth the old flat price
+    const old = sanitizeBales({ stack: 12, chamber: 2, loose: [1, 2, 0, 3, 4, 0] }, MAP.half);
+    assert(old.stackValue === 12 * BALES.price && old.looseVal.length === 2 && old.looseVal.every((v) => v === BALES.price), `old save values ${JSON.stringify(old)}`);
     const rnd = mulberry32(99);
     const junk = (): unknown => {
       const r = rnd();
@@ -185,13 +189,15 @@ export async function suite(t: Suite): Promise<void> {
       return rnd() < 0.5;
     };
     for (let k = 0; k < 1000; k++) {
-      const raw = rnd() < 0.5 ? junk() : { stack: junk(), chamber: junk(), loose: Array.from({ length: (rnd() * 40) | 0 }, junk), trailerLv: junk(), made: junk(), sold: junk(), earned: junk(), skip: [junk(), 'F3', 'F3', 'nope'], hints: junk() };
+      const raw = rnd() < 0.5 ? junk() : { stack: junk(), chamber: junk(), loose: Array.from({ length: (rnd() * 40) | 0 }, junk), looseVal: junk(), stackValue: junk(), trailerLv: junk(), made: junk(), sold: junk(), earned: junk(), skip: [junk(), 'F3', 'F3', 'nope'], hints: junk() };
       const s = sanitizeBales(raw, MAP.half);
       assert(Number.isInteger(s.stack) && s.stack >= 0 && s.stack <= 64, `stack ${s.stack}`);
       assert(Number.isInteger(s.chamber) && s.chamber >= 0 && s.chamber < BALES.cellsPerBale, `chamber ${s.chamber}`);
       assert(Number.isInteger(s.trailerLv) && s.trailerLv >= 0 && s.trailerLv <= BALE_TRAILER.maxLevel, `trailerLv ${s.trailerLv}`);
       assert(s.loose.length % 3 === 0 && s.loose.length <= BALES.maxLoose * 3, `loose length ${s.loose.length}`);
       for (const v of s.loose) assert(Number.isFinite(v) && Math.abs(v) <= MAP.half, `loose value ${v}`);
+      assert(s.looseVal.length * 3 === s.loose.length && s.looseVal.every((v) => Number.isFinite(v) && v >= 0), `looseVal ${s.looseVal}`);
+      assert(Number.isFinite(s.stackValue) && s.stackValue >= 0, `stackValue ${s.stackValue}`);
       assert(new Set(s.skip).size === s.skip.length && s.skip.every((x) => /^F[1-8]$/.test(x)), `skip ${s.skip}`);
       for (const v of [s.made, s.sold, s.earned, s.hints]) assert(Number.isFinite(v) && v >= 0, `counter ${v}`);
       JSON.stringify(s);
@@ -200,7 +206,7 @@ export async function suite(t: Suite): Promise<void> {
 
   await t.test('straw economics: worth a trip, never better than the crop itself', () => {
     // one field's straw: bale it, collect it, haul it (round trips to the barn), sell it
-    const straw = (idx: number, W: number, cap: number): { perMin: number; secs: number; money: number } => {
+    const straw = (idx: number, W: number, cap: number, cropId: CropId): { perMin: number; secs: number; money: number } => {
       const L = FIELDS[idx];
       let cells = 0;
       for (const m of new Field(L, idx).mask) cells += m;
@@ -214,21 +220,26 @@ export async function suite(t: Suite): Promise<void> {
       const trips = Math.ceil(bales / cap);
       const trip = (2 * dist) / TRACTOR.move.roadSpeed + Math.min(BARN_SALE.maxSecs, cap * BARN_SALE.gap) + 5;
       const secs = bale + collect + trips * trip + 2 * 0.45;
-      const money = bales * BALES.price + cells * 0.5;
+      const crop = CROPS[cropId];
+      const money = bales * baleValue(crop.price, crop.yield) + cells * 0.5;
       return { perMin: (money / secs) * 60, secs, money };
     };
     // L5 (~10 min): Mill Row, 6 m toolbar, first trailer upgrade. Farm income then ~$2k/min (pacing).
-    const a = straw(2, WIDTHS[1], stackCap(1));
+    const a = straw(2, WIDTHS[1], stackCap(1), 'canola');
     // L8 (~30 min): Long Acre, 8 m toolbar, 3 upgrades. Farm income then ~$3k/min.
-    const b = straw(3, WIDTHS[2], stackCap(3));
+    const b = straw(3, WIDTHS[2], stackCap(3), 'corn');
     // base trailer on the same field: hauling 8 at a time is the bottleneck the upgrades fix
-    const c = straw(2, WIDTHS[1], stackCap(0));
+    const c = straw(2, WIDTHS[1], stackCap(0), 'canola');
     console.log(`      straw: Mill Row $${a.money.toFixed(0)} in ${a.secs.toFixed(0)} s = $${a.perMin.toFixed(0)}/min; Long Acre $${b.money.toFixed(0)} in ${b.secs.toFixed(0)} s = $${b.perMin.toFixed(0)}/min; 8-bale trailer $${c.perMin.toFixed(0)}/min`);
     assert(a.perMin > 0.2 * 2000 && a.perMin < 0.8 * 2000, `L5 straw $${a.perMin.toFixed(0)}/min vs farm $2k/min`);
     assert(b.perMin > 0.25 * 3000 && b.perMin < 1.0 * 3000, `L8 straw $${b.perMin.toFixed(0)}/min vs farm $3k/min`);
     assert(c.perMin < a.perMin * 0.85, 'the first trailer upgrade does not pay off');
-    // a bale of straw is worth less than the wheat on the same 10 cells
-    assert(BALES.price < 10 * 3, 'straw out-earns wheat per cell');
+    // a bale is worth a share of the crop on its 10 cells: never better than the crop itself
+    for (const c of Object.values(CROPS)) assert(baleValue(c.price, c.yield) < 0.5 * 10 * c.price * c.yield, `${c.id} straw out-earns the crop`);
+    // late game: Big Sky corn with the full trailer still pays a real share
+    const d = straw(7, WIDTHS[4], stackCap(BALE_TRAILER.maxLevel), 'corn');
+    console.log(`      straw late: Big Sky corn $${d.money.toFixed(0)} in ${d.secs.toFixed(0)} s = $${d.perMin.toFixed(0)}/min`);
+    assert(d.perMin > 1200 && trailerCost(BALE_TRAILER.maxLevel - 1) <= 45000, `late straw $${d.perMin.toFixed(0)}/min`);
     assert(BALER.doorSecs * 60 < 30, 'door cycle too slow for a full-width pass');
   });
 }

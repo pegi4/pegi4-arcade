@@ -4,7 +4,7 @@
 // buy the truck, fill the trailer from the combine, tip at the pit, build the
 // silo (sell + hold), build the depot (freight bonus), save -> load, M1 save.
 import { tankCap } from '../../src/game/config/economy.ts';
-import { DEPOT, HAUL_SITES, SILO, TIPPER, TRAILER, TRUCK, siloCap, tipperCost, trailerCap } from '../../src/game/config/haul.ts';
+import { DEPOT, HAUL_SITES, HAUL_UNLOCK, SILO, TIPPER, TRAILER, TRUCK, siloCap, tipperCost, trailerCap } from '../../src/game/config/haul.ts';
 import { COMBINE, TRACTOR } from '../../src/game/config/vehicles.ts';
 import { xpFor } from '../../src/game/config/levels.ts';
 import { FIELD_BY_ID, PIT } from '../../src/game/world/layout.ts';
@@ -172,13 +172,16 @@ export async function suite(t: Suite): Promise<void> {
     assert(l.units === 0 && l.value === 0, 'load not empty');
   });
 
-  await t.test('silo: stores at base value, holds below base price, sells at or above it', () => {
+  await t.test('silo: stores the market-neutral value, holds below base price, sells at or above it', () => {
     const s = siloDef();
     s.built = true;
-    // 100 units worth $375 at a 1.25 price ratio = $300 at base
-    siloStore(s, 100, 375, 'wheat', 1.25);
+    // 100 units whose harvest-time value without the market is $300
+    siloStore(s, 100, 300, 'wheat');
     assert(Math.abs(s.stock.wheat.v - 300) < 1e-9, `base value ${s.stock.wheat.v}`);
     assert(siloSellable(s, () => 0.8) === null, 'must hold while the price is below base');
+    assert(siloSellable(s, () => 0.95) === null, 'a run never starts below base');
+    assert(siloSellable(s, () => 0.95, 'wheat') === 'wheat', 'a run keeps going through its own small dip');
+    assert(siloSellable(s, () => SILO.holdAt - 0.01, 'wheat') === null, 'a real slump stops the run');
     assert(siloSellable(s, () => 1) === 'wheat', 'sells at base');
     const out: Take = { units: 0, money: 0, empty: false };
     siloTake(s, 'wheat', 40, 1.1, out);
@@ -423,7 +426,7 @@ async function e2e(t: Suite): Promise<void> {
       a.place('truck', 0, 30, Math.PI / 2);
       a.step(0.2);
       let slump = false;
-      ctx.economy.addPriceMod(() => (slump ? 0.8 : 1));
+      ctx.economy.addPriceMod(() => (slump ? 0.8 : 1), { market: true });
       slump = true;
       a.sink('trailer').accept(1500, 4500, 'wheat', 'combine', true);
       parkTrailerAt(S.grate.x + 4.2, S.grate.z, 0);
@@ -450,8 +453,8 @@ async function e2e(t: Suite): Promise<void> {
       assert(money() - m0 > 1700, 'offline sale not paid');
     });
 
-    await t.test('e2e: rail depot at L12 sells by the far fields and a full train pays the freight bonus', () => {
-      a.levelTo(12);
+    await t.test('e2e: rail depot (L13) sells by the far fields and a full train pays the freight bonus', () => {
+      a.levelTo(HAUL_UNLOCK.depot);
       ctx.economy.s.money = 500000;
       a.place('truck', D.pad.x, D.pad.z + 1, 0);
       a.step(3);

@@ -6,8 +6,8 @@
 //  - Sprayer (L4, $3k at the Chem Shed): a tractor implement the field racks hand out
 //    while weeds are present (the rack glows, a hint chip says where). 12 m booms
 //    unfold with a hydraulic hiss; spraying clears weeds and protects until harvest.
-//  - Spreader (L9): FERT for x1.5 yield at $0.30 a cell; the soil darkens.
-//  - Rotation (L3): a different crop than last cycle +15%; the same crop 3 times in a
+//  - Spreader (L9): FERT for x1.3 yield at $0.60 a cell; the soil darkens.
+//  - Rotation (L3): a different crop than last cycle +10%; the same crop 3 times in a
 //    row -20% ("tired soil"), which fertilizer cancels.
 //  - Sunflower (L9) through registerCrop; its heads turn to the sun in the crop shader.
 // Inits before the fields system (so a saved sunflower field loads) and does its
@@ -207,7 +207,7 @@ export function agronomySystem(): System<AgroSlice> {
     ctx.fx.particles.emit('dust', x, 0.6, z, 10);
     ctx.fx.particles.emit('sparkle', x, 1, z, 16, 0, 0, spray ? AG_PAL.tankBand : AG_PAL.hopper);
     ctx.fx.waves.spawn(x, z, 8, 0.9, spray ? AG_PAL.glow : AG_PAL.hopper, 1);
-    ctx.hud.banner(spray ? 'SPRAYER BOUGHT!' : 'SPREADER BOUGHT!', spray ? 'Weedy fields hand it out at their racks' : 'Growing fields hand it out: x1.5 yield', 'buy');
+    ctx.hud.banner(spray ? 'SPRAYER BOUGHT!' : 'SPREADER BOUGHT!', spray ? 'Weedy fields hand it out at their racks' : `Growing fields hand it out: x${SPREADER.yield} yield`, 'buy');
     ctx.hud.stamp(spray ? '12 m BOOMS!' : 'x1.5 YIELD!', 'upgrade');
     mark(spray ? AG_HINT.sprayerBought : AG_HINT.spreaderBought);
     ctx.bus.emit('bought', { kind: 'tool', id: what, price: spray ? SPRAYER.price : SPREADER.price });
@@ -250,7 +250,7 @@ export function agronomySystem(): System<AgroSlice> {
     const l = introLevel;
     if (l >= ROTATION.level && !seen(AG_HINT.rotation)) {
       mark(AG_HINT.rotation);
-      ctx.hud.toast('🔄', 'Crop rotation: sow a different crop than last time for +15% yield!');
+      ctx.hud.toast('🔄', `Crop rotation: sow a different crop than last time for +${Math.round(ROTATION.bonus * 100)}% yield!`);
     }
     if (l >= WEEDS.level && !seen(AG_HINT.weedsUnlocked)) {
       mark(AG_HINT.weedsUnlocked);
@@ -259,7 +259,7 @@ export function agronomySystem(): System<AgroSlice> {
     }
     if (l >= SUNFLOWER.level && !seen(AG_HINT.sunflower)) {
       mark(AG_HINT.sunflower);
-      ctx.hud.toast('🌻', 'Sunflower seed unlocked, and the Spreader (x1.5 yield) is for sale at the Chem Shed!');
+      ctx.hud.toast('🌻', `Sunflower seed unlocked, and the Spreader (x${SPREADER.yield} yield) is for sale at the Chem Shed!`);
       peekT = 1.2;
     }
   }
@@ -295,12 +295,14 @@ export function agronomySystem(): System<AgroSlice> {
     }
     // a jump in growth is an offline catch-up (tab came back): never punished with weeds
     const live = g - prevProg[i] < 0.05;
-    if (live && weedsOn() && prevProg[i] < WEEDS.onset && g >= WEEDS.onset && ws.n === 0 && ag.sprayN[i] < f.counts[STAGE.SOWN] * 0.5) {
+    // farmhands never spray: weeds stay off the fields they run (and never nag the player there)
+    const crewed = ctx.fields.claimed.has(f.id);
+    if (live && !crewed && weedsOn() && prevProg[i] < WEEDS.onset && g >= WEEDS.onset && ws.n === 0 && ag.sprayN[i] < f.counts[STAGE.SOWN] * 0.5) {
       const n = ag.seedWeeds(f, WEEDS.start, f.index * 7919 + f.cycle * 131 + 17);
       if (n > 0) weedsAppeared(f, n);
     }
     prevProg[i] = g;
-    if (ws.n > 0 && weedsOn()) {
+    if (ws.n > 0 && weedsOn() && !crewed) {
       spreadAcc[i] += ((f.cells * WEEDS.spreadPerMin) / 60) * dt;
       if (spreadAcc[i] >= 1) {
         const whole = Math.floor(spreadAcc[i]);
@@ -502,7 +504,7 @@ export function agronomySystem(): System<AgroSlice> {
     let worst: Field | null = null;
     let wl = 0;
     for (const f of ctx.fields.list) {
-      if (!f.owned) continue;
+      if (!f.owned || ctx.fields.claimed.has(f.id)) continue;
       const n = ag.weeds[f.index].n;
       const sown = f.counts[STAGE.SOWN];
       if (!n || !sown) continue;
@@ -544,12 +546,12 @@ export function agronomySystem(): System<AgroSlice> {
     }
     if (lv >= SPREADER.level && !st.spreader && ctx.economy.money >= SPREADER.price * 0.5) {
       buyHint = true;
-      return { icon: '🌱', text: 'Spreader for sale', sub: `x1.5 yield · $${fmt(SPREADER.price)}`, pct: Math.min(1, ctx.economy.money / SPREADER.price), kind: 'buy' };
+      return { icon: '🌱', text: 'Spreader for sale', sub: `x${SPREADER.yield} yield · $${fmt(SPREADER.price)}`, pct: Math.min(1, ctx.economy.money / SPREADER.price), kind: 'buy' };
     }
     if (st.spreader && tractorActive && t && !t.worker.down) {
       for (const f of ctx.fields.list) {
         if (!f.owned || f.phase() !== 'grow' || ag.fertN[f.index] >= f.counts[STAGE.SOWN] * SPREADER.offerBelow) continue;
-        return { icon: '🌱', text: `Fertilize ${NAMES[f.id]}`, sub: 'x1.5 yield', pct: -1, kind: 'fert' };
+        return { icon: '🌱', text: `Fertilize ${NAMES[f.id]}`, sub: `x${SPREADER.yield} yield`, pct: -1, kind: 'fert' };
       }
     }
     return null;
@@ -561,7 +563,7 @@ export function agronomySystem(): System<AgroSlice> {
       for (const f of ctx.fields.list) {
         const n = ag.weeds[f.index].n;
         const sown = f.counts[STAGE.SOWN];
-        if (!f.owned || !n || !sown) continue;
+        if (!f.owned || !n || !sown || ctx.fields.claimed.has(f.id)) continue;
         badges.push({ id: f.id as FieldId, pct: n / f.cells, loss: (n * (1 - WEEDS.yield)) / sown });
       }
     }
@@ -576,7 +578,7 @@ export function agronomySystem(): System<AgroSlice> {
       const c = chips[i];
       if (c.id !== 'tractor' || c.badgeKind !== 'idle') continue;
       let any = false;
-      for (const f of ctx.fields.list) if (f.owned && ag.weeds[f.index].n > 0) any = true;
+      for (const f of ctx.fields.list) if (f.owned && ag.weeds[f.index].n > 0 && !ctx.fields.claimed.has(f.id)) any = true;
       if (!any) return;
       c.badge = 'SPRAY!';
       c.badgeKind = 'hint';
@@ -700,7 +702,7 @@ export function agronomySystem(): System<AgroSlice> {
         let wm = weedMeshes[f.index];
         if (!wm && ws.n > 0) wm = weedMeshes[f.index] = new WeedMesh(ctx.scene, f);
         if (wm) wm.sync(ws, Math.hypot(f.cx - fc.x, f.cz - fc.z) - f.radius > FAR);
-        if (ws.n > 0 && f.owned) {
+        if (ws.n > 0 && f.owned && !ctx.fields.claimed.has(f.id)) {
           ctx.fx.anchors.set('agro:' + f.id, f.cx, 3.4, f.cz);
           if (st.sprayer && weedsOn() && !sprayerOn) glow.add(f.layout.rack.x, f.layout.rack.z);
         }

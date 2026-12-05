@@ -23,6 +23,12 @@ export interface System<S = unknown> {
   /** 100 input, 200 vehicles, 300 fields, 350 tank, 400 economy, 500 goals, 600 world-ai, 900 fx. */
   order: number;
   slice?: Slice<S>;
+  /**
+   * Before ANY system's init: set shared context every init may read (the levels
+   * system sets ctx.unlocks.level from the raw save, so systems that run before it
+   * see the real level on load). Must only read the raw slices, never other systems.
+   */
+  boot?(ctx: GameCtx, slices: Record<string, unknown>): void;
   /** Register ops/crops/vehicles/pads/tracks/panels/unlocks here. */
   init(ctx: GameCtx, state: S): void;
   /** Gameplay; must not allocate. */
@@ -44,6 +50,8 @@ export type SystemFactory = () => System<never> | System<unknown> | System<any>;
 export class Registry {
   readonly systems: System<any>[] = [];
   private states = new Map<string, unknown>();
+  /** Systems whose init ran (a save before that keeps their previous slice). */
+  private inited = new Set<string>();
 
   constructor(factories: SystemFactory[]) {
     for (const f of factories) this.systems.push(f() as System<any>);
@@ -57,6 +65,7 @@ export class Registry {
 
   /** Sanitize each slice from the save (or default it) and init every system in order. */
   init(ctx: GameCtx, slices: Record<string, unknown>): void {
+    for (const s of this.systems) s.boot?.(ctx, slices);
     for (const s of this.systems) {
       let st: unknown = undefined;
       if (s.slice) {
@@ -69,6 +78,7 @@ export class Registry {
         this.states.set(s.id, st);
       }
       s.init(ctx, st);
+      this.inited.add(s.id);
     }
   }
 
@@ -86,8 +96,9 @@ export class Registry {
   collect(prev: Record<string, unknown>): Record<string, unknown> {
     const out: Record<string, unknown> = { ...prev };
     for (const s of this.systems) {
-      if (!s.slice) continue;
-      out[s.id] = s.save ? s.save() : this.states.get(s.id);
+      if (!s.slice || !this.inited.has(s.id)) continue;
+      const v = s.save ? s.save() : this.states.get(s.id);
+      if (v !== undefined) out[s.id] = v;
     }
     return out;
   }

@@ -90,6 +90,8 @@ export class BalePool {
   readonly born = new Float64Array(this.n);
   /** Landing squash 0..1 (stack/pile pop). */
   readonly pop = new Float32Array(this.n);
+  /** Home rectangle a loose bale stays inside (x0, z0, x1, z1); x1 < x0: none. */
+  readonly home = new Float32Array(this.n * 4);
   private seq = 0;
   private host: BaleHost;
   private pose: SlotPose = { x: 0, y: 0, z: 0, q: new THREE.Quaternion() };
@@ -117,6 +119,8 @@ export class BalePool {
         this.bounces[i] = 0;
         this.still[i] = 0;
         this.awake[i] = 0;
+        this.home[i * 4] = 1;
+        this.home[i * 4 + 2] = -1;
         return i;
       }
     return -1;
@@ -147,6 +151,15 @@ export class BalePool {
     this.yaw[i] = yaw;
     this.awake[i] = 1;
     this.still[i] = 0;
+  }
+
+  /** Keep loose bale `i` inside this rectangle (its field plus a margin): it stops at the headland. */
+  setHome(i: number, x0: number, z0: number, x1: number, z1: number): void {
+    const o = i * 4;
+    this.home[o] = x0;
+    this.home[o + 1] = z0;
+    this.home[o + 2] = x1;
+    this.home[o + 3] = z1;
   }
 
   /** Start a flight from where the bale is now to a stack or pile slot. */
@@ -206,6 +219,25 @@ export class BalePool {
           const fr = Math.exp(-1.25 * dt);
           this.vx[i] *= fr;
           this.vz[i] *= fr;
+          // a bale from the field stops at its edge (a soft bump back), never rolls onto the road
+          const o = i * 4;
+          const h = this.home;
+          if (h[o + 2] >= h[o]) {
+            if (this.x[i] < h[o]) {
+              this.x[i] = h[o];
+              if (this.vx[i] < 0) this.vx[i] *= -0.3;
+            } else if (this.x[i] > h[o + 2]) {
+              this.x[i] = h[o + 2];
+              if (this.vx[i] > 0) this.vx[i] *= -0.3;
+            }
+            if (this.z[i] < h[o + 1]) {
+              this.z[i] = h[o + 1];
+              if (this.vz[i] < 0) this.vz[i] *= -0.3;
+            } else if (this.z[i] > h[o + 3]) {
+              this.z[i] = h[o + 3];
+              if (this.vz[i] > 0) this.vz[i] *= -0.3;
+            }
+          }
         }
         // spin about the axis from the rolling speed (perpendicular part)
         const px = -az;

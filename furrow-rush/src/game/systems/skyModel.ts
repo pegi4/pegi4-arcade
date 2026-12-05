@@ -1,7 +1,7 @@
 // Pure sky/crow rules (no three.js, no DOM) shared by the sky + crows systems and
 // tools/sim/sky.ts: event picking, the day tint curve, storm targeting, hail
 // flattening, crow patches, the cell yield modifier and the save slices.
-import { CROWS, DAY, STORM, WEATHER, WEATHER_DEFS, WEATHER_KINDS, type WeatherKind } from '../config/sky.ts';
+import { CROWS, DAY, STORM, WEATHER, WEATHER_DEFS, WEATHER_KINDS, flatYieldAt, type WeatherKind } from '../config/sky.ts';
 import type { Field } from '../field/Field.ts';
 import { clampNum, isObj, oneOf } from '../save/sanitize.ts';
 import { FLAG, NO_PLANT, STAGE, type FieldId } from '../state.ts';
@@ -60,9 +60,9 @@ export const daySun = (secs: number) => mixHex(DAY.sunNoon, DAY.sunGolden, golde
 
 // ---- cells --------------------------------------------------------------------
 
-/** Yield factor of one cell from its sky flags (registered with fields.addYieldMod). */
-export function cellYield(flags: number): number {
-  return (flags & FLAG.FLAT ? STORM.flatYield : 1) * (flags & FLAG.EATEN ? CROWS.eatenYield : 1);
+/** Yield factor of one cell from its sky flags at a farm level (registered with fields.addYieldMod). */
+export function cellYield(flags: number, level = 1): number {
+  return (flags & FLAG.FLAT ? flatYieldAt(level) : 1) * (flags & FLAG.EATEN ? CROWS.eatenYield : 1);
 }
 
 /** Clear crow/storm marks from cells whose plant is gone (after harvest). Returns cells cleared. */

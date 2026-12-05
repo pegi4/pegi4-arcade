@@ -14,6 +14,7 @@ import { MetaSfx } from '../meta/sfx';
 import { metaHud, type MetaTab, type Popup, type TrophyView } from '../meta/store';
 import type { System } from '../registry';
 import type { CropId } from '../state';
+import { moment } from '../ui/moment';
 
 const DAILY_ID = 'meta:daily';
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -33,7 +34,8 @@ export function metaSystem(): System<MetaSlice> {
   let closeT = -1;
   let viewDirty = true;
   /** Money of the load being sold right now. */
-  let loadMoney = 0;
+  /** Running sale per seller: [pit and trucks, silo, depot]. */
+  const loadMoney = [0, 0, 0];
   /** Trophies looked at in the sheet this time (marked seen on leaving the tab). */
   let lookedAt = false;
   let dailyWas = false;
@@ -103,7 +105,8 @@ export function metaSystem(): System<MetaSlice> {
     }
     const i = nextUnlock(st);
     if (i >= 0) unlock(i, false);
-    if (st.stars >= cheapest() && !(st.hints & HINT.paint) && !metaHud.draft.intro && !metaHud.draft.popup) intro('You can afford a paint job! 🎨', HINT.paint, false);
+    // not during the first steps of the tutorial (the bubble sits in the thumb's drive zone)
+    if (ctx.unlocks.level >= 3 && st.stars >= cheapest() && !(st.hints & HINT.paint) && !metaHud.draft.intro && !metaHud.draft.popup) intro('You can afford a paint job! 🎨', HINT.paint, false);
   }
 
   // ---- popups + intro bubbles ------------------------------------------------------
@@ -145,8 +148,14 @@ export function metaSystem(): System<MetaSlice> {
       popT = Math.min(0, popT + dt);
       return;
     }
-    // never over an open sheet: they wait
-    if (queue.length && !metaHud.draft.open) showPopup(queue.shift()!);
+    // never over an open sheet: they wait; a trophy or chest card also waits its turn
+    // for the centre of the screen (banners and weather alerts go first)
+    if (!queue.length || metaHud.draft.open) return;
+    const big = queue[0].kind === 'trophy' || queue[0].kind === 'chest';
+    if (big && !moment.free()) return;
+    const p = queue.shift()!;
+    showPopup(p);
+    if (big) moment.claim(popT);
   }
 
   /** One-time bubble beside the button; `bit` marks it seen once shown (or when its tab opens). */
@@ -499,12 +508,14 @@ export function metaSystem(): System<MetaSlice> {
       ctx.bus.on('sold', (e) => {
         // farmhand sales pay the farm, not the player's dailies and trophies
         if (e.src === 'crew') return;
-        loadMoney += e.money;
+        // each seller keeps its own running load (a silo trickle never joins a pit load)
+        const k = e.src === 'silo' ? 1 : e.src === 'depot' ? 2 : 0;
+        loadMoney[k] += e.money;
         progress('earn', e.money);
         if (!e.done) return;
         addStat(st, 'sales', 1);
-        maxStat(st, 'bestLoad', loadMoney);
-        loadMoney = 0;
+        maxStat(st, 'bestLoad', loadMoney[k]);
+        loadMoney[k] = 0;
         progress('sell', 1);
       });
       ctx.bus.on('tankFull', () => addStat(st, 'tankFulls', 1));

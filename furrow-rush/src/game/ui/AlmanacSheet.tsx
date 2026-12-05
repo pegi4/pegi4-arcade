@@ -1,6 +1,7 @@
 // Crop Almanac: one page per crop with its mastery stars, the road to the next
 // star and what the crop pays now. Plus the world label over the Almanac house.
 import { useCallback } from 'react';
+import { ALMANAC } from '../config/meta';
 import type { CropMastery, MetaHud } from '../meta/store';
 import { fmt, mmss } from '../util';
 import type { PanelProps } from './panels';
@@ -78,7 +79,7 @@ export function AlmanacTab({ m }: { m: MetaHud }) {
         <b>
           ★ {a.stars} / {a.maxStars}
         </b>{' '}
-        mastery • stars at 1k, 10k, 100k, 1M and 10M harvested • each is <b>+10% price</b> on that crop
+        mastery • stars at 1k, 10k, 100k, 1M and 10M harvested • each is <b>+{Math.round(ALMANAC.bonus * 100)}% price</b> on that crop
       </div>
       {a.crops.map((c) => (
         <CropPage key={c.id} c={c} />
@@ -91,7 +92,7 @@ export function AlmanacTab({ m }: { m: MetaHud }) {
 export function AlmanacLabel({ ctx }: PanelProps) {
   const m = useMeta();
   const l = m.almanacLabel;
-  const mode = l.fresh ? 'edge' : 'free';
+  const mode = l.pin ? 'edge' : 'free';
   const ref = useCallback((el: HTMLElement | null) => ctx.fx.anchors.bind('almanac', el, mode), [ctx, mode]);
   if (!l.show) return null;
   return (

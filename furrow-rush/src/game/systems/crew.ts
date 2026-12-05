@@ -4,7 +4,7 @@
 // fields you own; a new hand takes the field you worked least recently; holding a
 // field ring reassigns. The Chaser cart lives in systems/chaser.ts.
 import * as THREE from 'three';
-import { BUNK, CREW, HANDS, handRate, handSpeeds, hireCost, nightCost, offlineEarnings, offlineHours, tripSecs, type CrewLevels, type HandSpeeds, type RateField } from '../config/crew';
+import { BUNK, CREW, HANDS, handRate, handSpeeds, hireCost, nightCost, nightGate, offlineEarnings, offlineHours, tripSecs, type CrewLevels, type HandSpeeds, type RateField } from '../config/crew';
 import { CROPS } from '../config/crops';
 import { FIELD_ECON } from '../config/economy';
 import { COMBINE, TRACTOR } from '../config/vehicles';
@@ -77,7 +77,6 @@ export function crewSystem(): System<CrewSlice> {
   let cv: CombineView;
   const ghosts: Ghost[] = [];
   let report: OfflineReport | null = null;
-  let hiddenAt = 0;
   let unlockedSeen = false;
   /** Long-press on a field ring. */
   let press: { id: number; x: number; y: number; field: FieldId; t0: number } | null = null;
@@ -122,8 +121,9 @@ export function crewSystem(): System<CrewSlice> {
     return { cells: f.cells, along: alongLen(f), across: acrossLen(f), trip: trips[f.index] };
   }
 
-  /** Expected $/s of a hand on its field (average over its crop rotation). */
-  function rateOf(h: Hand): number {
+  /** Expected $/s of a hand on its field (average over its crop rotation). `steady`:
+   * without short-lived price mods (golden hour, hot crop) for hours-long offline pay. */
+  function rateOf(h: Hand, steady = false): number {
     if (!h.field) return 0;
     const f = ctx.fields.byId[h.field];
     if (!f?.owned) return 0;
@@ -132,7 +132,7 @@ export function crewSystem(): System<CrewSlice> {
     let r = 0;
     for (const c of crops) {
       const d = CROPS[c] ?? CROPS.wheat;
-      r += handRate(rateField(f), d, ctx.economy.price(d.id), lv);
+      r += handRate(rateField(f), d, steady ? ctx.economy.steadyPrice(d.id) : ctx.economy.price(d.id), lv);
     }
     return r / crops.length;
   }
@@ -185,9 +185,11 @@ export function crewSystem(): System<CrewSlice> {
     if (field && !ctx.fields.byId[field]?.owned) return;
     const other = field ? hands.findIndex((x) => x.field === field) : -1;
     if (other >= 0) {
+      if (!h.field) flush(other, hands[other].field);
       hands[other].field = h.field;
       resetHand(hands[other]);
     }
+    if (!field) flush(i, h.field);
     h.field = field;
     resetHand(h);
     const who = HANDS[i];
@@ -223,8 +225,22 @@ export function crewSystem(): System<CrewSlice> {
 
   // ---- crew sales -------------------------------------------------------------
 
-  function sale(i: number, f: Field): void {
-    const crop = out.soldCrop ?? f.lastCrop;
+  /** A hand leaving its field for the Bunkhouse sells what it has on board right away. */
+  function flush(i: number, from: FieldId | null): void {
+    const h = hands[i];
+    if (!h || h.tank <= 0.01) return;
+    out.soldUnits = h.tank;
+    out.soldValue = h.value;
+    out.soldCrop = h.crop;
+    h.tank = 0;
+    h.value = 0;
+    sale(i, from ? ctx.fields.byId[from] ?? null : null);
+    out.soldUnits = 0;
+    out.soldValue = 0;
+  }
+
+  function sale(i: number, f: Field | null): void {
+    const crop = out.soldCrop ?? f?.lastCrop ?? 'wheat';
     const gross = ctx.economy.saleValue(out.soldValue, crop);
     const net = gross * (1 - CREW.wage);
     if (!(net > 0)) return;
@@ -239,7 +255,7 @@ export function crewSystem(): System<CrewSlice> {
     crewStore.draft.pop = { id: crewStore.nextId(), text: `${who.avatar} +$${fmt(net)}` };
     // on screen: the money pops over the field and flies to the counter
     const look = ctx.cam.look;
-    if (Math.hypot(f.cx - look.x, f.cz - look.z) < f.radius + 30) {
+    if (f && Math.hypot(f.cx - look.x, f.cz - look.z) < f.radius + 30) {
       ctx.fx.overlay.text(f.cx, 3.6, f.cz, `${who.avatar} +$${fmt(net)}`, 'gold');
       ctx.fx.coins.toCounter(_v.set(f.cx, 1.5, f.cz), ctx.camera, 4, ctx.clock.real);
     }
@@ -262,7 +278,7 @@ export function crewSystem(): System<CrewSlice> {
   function buildReport(away: number): OfflineReport | null {
     const working = hands.filter((h) => h.field && ctx.fields.byId[h.field]?.owned);
     if (!working.length && st.pending <= 0) return null;
-    const rates = hands.map(rateOf);
+    const rates = hands.map((h) => rateOf(h, true));
     const r = offlineEarnings(rates, away, st.night);
     const total = rates.reduce((a, b) => a + b, 0);
     const lines: OfflineReport['lines'] = [];
@@ -281,26 +297,6 @@ export function crewSystem(): System<CrewSlice> {
     if (st.pending <= 0) return null;
     return { lines, coins: st.pending, xp: 0, collect };
   }
-
-  /** Back from a hidden tab: the crew kept working. */
-  const onVis = () => {
-    if (document.visibilityState === 'hidden') {
-      hiddenAt = Date.now();
-      return;
-    }
-    if (!hiddenAt || !ctx) return;
-    const away = (Date.now() - hiddenAt) / 1000;
-    hiddenAt = 0;
-    if (away < CREW.offline.minSecs) return;
-    const prev = report;
-    const r = buildReport(away);
-    if (!r) return;
-    report = r;
-    const list = (ctx.hud.draft.offline ?? []).filter((x) => x !== prev);
-    list.push(r);
-    ctx.hud.draft.offline = list;
-    ctx.hud.flush(true);
-  };
 
   // ---- ghost machines ----------------------------------------------------------
 
@@ -570,6 +566,9 @@ export function crewSystem(): System<CrewSlice> {
       st = state;
       crewStore.reset();
       ctx.unlocks.add({ level: CREW.level, id: 'crew:hands', label: 'Farmhands 👷 + offline pay' });
+      for (let l = 1; l <= CREW.offline.maxLevel; l++) {
+        if (nightGate(l) > CREW.level) ctx.unlocks.add({ level: nightGate(l), id: `crew:night${l}`, label: `Night Shift ${offlineHours(l)} h 🌙` });
+      }
       refreshLevels();
       for (const s of st.hands) {
         hands.push(handFromSave(s));
@@ -614,7 +613,8 @@ export function crewSystem(): System<CrewSlice> {
         icon: '🌙',
         title: () => (st.night >= CREW.offline.maxLevel ? `Night Shift ${offlineHours(st.night)} h` : `Night Shift ${offlineHours(st.night + 1)} h`),
         price: () => (st.night >= CREW.offline.maxLevel ? null : nightCost(st.night)),
-        locked: () => (!unlocked() ? `L${CREW.level}` : !hands.length ? 'hire first' : null),
+        locked: () =>
+          !unlocked() ? `L${CREW.level}` : !hands.length ? 'hire first' : st.night < CREW.offline.maxLevel && ctx.unlocks.level < nightGate(st.night + 1) ? `L${nightGate(st.night + 1)}` : null,
         visible: () => true,
         onBuy: buyNight,
       });
@@ -660,7 +660,6 @@ export function crewSystem(): System<CrewSlice> {
       window.addEventListener('pointermove', onMove, { capture: true, passive: true });
       window.addEventListener('pointerup', onUp, { capture: true, passive: true });
       window.addEventListener('pointercancel', onUp, { capture: true, passive: true });
-      document.addEventListener('visibilitychange', onVis);
       publish();
     },
     update(dt) {
@@ -672,6 +671,7 @@ export function crewSystem(): System<CrewSlice> {
         if (!h.field) continue;
         const f = ctx.fields.byId[h.field];
         if (!f || !f.owned) {
+          flush(i, f ? f.id : null);
           h.field = null;
           continue;
         }
@@ -783,8 +783,10 @@ export function crewSystem(): System<CrewSlice> {
     },
     offline(): OfflineReport | null {
       if (ctx.flags.fresh || ctx.flags.bench) return null;
-      // the true time away (the clock catch-up is capped at 8 h; Night Shift may allow 12 h)
-      const away = ctx.clock.away > 0 ? Math.max(0, (Date.now() - ctx.save.savedAt) / 1000) : 0;
+      // the true time away, read at load or tab return (the clock catch-up is capped at
+      // 8 h; Night Shift may allow more). Never the live savedAt: a save made while
+      // the game starts up would reset it.
+      const away = ctx.clock.away > 0 ? ctx.clock.awayRaw : 0;
       if (away < CREW.offline.minSecs && st.pending <= 0) return null;
       report = buildReport(away);
       return report;
@@ -795,7 +797,6 @@ export function crewSystem(): System<CrewSlice> {
       window.removeEventListener('pointermove', onMove, { capture: true });
       window.removeEventListener('pointerup', onUp, { capture: true });
       window.removeEventListener('pointercancel', onUp, { capture: true });
-      document.removeEventListener('visibilitychange', onVis);
     },
   };
 }

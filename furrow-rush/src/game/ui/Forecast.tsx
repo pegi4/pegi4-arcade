@@ -20,7 +20,7 @@ export function Forecast() {
   const warn = f.phase === 'warn';
   const bar = { transform: `scaleX(${Math.max(0, Math.min(1, f.frac)).toFixed(3)})` } as CSSProperties;
   return (
-    <div className={`sky-pill sky-k-${f.kind} ${warn ? 'sky-warn' : 'sky-on'}`}>
+    <div className={`sky-pill sky-k-${f.kind} ${warn ? 'sky-warn' : 'sky-on'}`} data-ui onClick={() => skyHud.onPillTap()}>
       <div className="sky-pill-top">
         <span className="sky-pill-ico">{f.icon}</span>
         <span className="sky-pill-time">{warn ? `in ${mmss(f.secs)}` : mmss(f.secs)}</span>

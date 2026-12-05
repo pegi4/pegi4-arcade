@@ -7,7 +7,12 @@ export const BALES = {
   unlockId: 'bales',
   /** Swath cells the baler chamber eats per bale. */
   cellsPerBale: 10,
-  /** $ per bale at the Bale Barn (before sale modifiers). */
+  /**
+   * A bale is worth this share of the crop value of the 10 cells it came from (balance
+   * review): wheat ~$10, canola ~$16, corn ~$26, sunflower ~$34, plus Almanac stars.
+   */
+  share: 0.35,
+  /** $ per bale for bales saved before straw was priced by crop. */
   price: 25,
   /** At FIELD BALED a part-full chamber still drops a last bale from this many cells. */
   finalMin: 4,
@@ -43,10 +48,10 @@ export const BALE_TRAILER = {
   base: 8,
   perLevel: 8,
   maxLevel: 7,
-  cost: [800, 2000, 4500, 9000, 18000, 36000, 70000],
+  cost: [800, 2000, 4500, 9000, 18000, 25000, 45000],
   /** Bales within this of the rig line hop onto the stack; within `magnet` they roll toward it. */
-  pickup: 2.5,
-  magnet: 4.2,
+  pickup: 3,
+  magnet: 5.5,
   flySecs: 0.42,
   /** Bed top height (m) and the bale slots per layer (2 x 2, alternating direction). */
   bed: 0.95,
@@ -93,6 +98,8 @@ export const BARN_SALE = {
 } as const;
 
 export const stackCap = (level: number) => BALE_TRAILER.base + BALE_TRAILER.perLevel * Math.max(0, Math.min(BALE_TRAILER.maxLevel, level));
+/** Value of one bale from a crop at a (non-market) price per unit. */
+export const baleValue = (price: number, cropYield = 1): number => BALES.share * BALES.cellsPerBale * price * cropYield;
 export const trailerCost = (level: number) => BALE_TRAILER.cost[Math.min(level, BALE_TRAILER.cost.length - 1)];
 
 /** Lateral acceleration (m/s²) a stack of n bales can take before it tips (Infinity: never). */

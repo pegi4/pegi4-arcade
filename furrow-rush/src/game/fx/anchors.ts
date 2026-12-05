@@ -30,7 +30,7 @@ interface Anchor {
 }
 
 /** HUD panels anchors keep clear of (the world overlay, banners and modals are not panels). */
-const HUD_SELECTOR = '.slot-topLeft > *, .slot-topCenter > *, .slot-topRight > *, .slot-rightEdge > *, .slot-bottomDock > *, .slot-aboveDock > *';
+const HUD_SELECTOR = '.slot-topLeft > *, .slot-topCenter > *, .slot-topRight > *, .slot-rightEdge > *, .slot-bottomDock > *, .slot-aboveDock > *, .meta-dock > [data-meta-btn]';
 /** Frames between HUD rect refreshes (one batched layout read). */
 const REFRESH = 20;
 const MAX_RECTS = 16;

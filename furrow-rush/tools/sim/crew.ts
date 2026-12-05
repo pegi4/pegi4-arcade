@@ -74,17 +74,17 @@ function runHand(f: Field, env: HandEnv, secs: number, dt = 1 / 30) {
 }
 
 export async function suite(t: Suite): Promise<void> {
-  await t.test('hire costs: 8 hands, rising; Night Shift 5k x 3^L; offline hours 4 -> 12', () => {
+  await t.test('hire costs: 8 hands, rising; Night Shift 5k x 3.5^L; offline hours 3 -> 9', () => {
     let prev = 0;
     for (let i = 0; i < 8; i++) {
       const c = hireCost(i)!;
       assert(c > prev, `hire ${i} not rising`);
       prev = c;
     }
-    assert(hireCost(0) === 1500 && hireCost(7) === 7000000, 'hire cost table');
+    assert(hireCost(0) === 3000 && hireCost(7) === 1200000, 'hire cost table');
     assert(hireCost(8) === null && hireCost(-1) === null, 'no 9th hand');
-    assert(nightCost(0) === 5000 && nightCost(1) === 15000 && nightCost(3) === 135000, 'night shift costs');
-    assert(offlineHours(0) === 4 && offlineHours(2) === 8 && offlineHours(4) === 12 && offlineHours(9) === 12, 'offline hours');
+    assert(nightCost(0) === 5000 && nightCost(1) === 17500 && nightCost(3) === 214375, 'night shift costs');
+    assert(offlineHours(0) === 3 && offlineHours(2) === 6 && offlineHours(4) === 9 && offlineHours(9) === 9, 'offline hours');
   });
 
   await t.test('a hand runs whole cycles on a real field: till, sow, grow, cut, sell', () => {
@@ -173,11 +173,12 @@ export async function suite(t: Suite): Promise<void> {
     assert(pickField(['F1'], new Set(['F1']), {}) === null, 'nothing free');
   });
 
-  await t.test('offline: 50% of the hands, capped by the Night Shift hours', () => {
+  await t.test('offline: 35% of the hands, capped by the Night Shift hours', () => {
     const r = offlineEarnings([2, 3], 10 * 3600, 0);
-    assert(r.secs === 4 * 3600, 'base cap 4 h');
-    assert(r.coins === Math.floor(5 * 0.5 * 4 * 3600), 'coins = rate x 50% x secs');
-    assert(offlineEarnings([2], 10 * 3600, 4).secs === 10 * 3600, '12 h cap leaves 10 h whole');
+    assert(r.secs === 3 * 3600, 'base cap 3 h');
+    assert(r.coins === Math.floor(5 * CREW.offline.share * 3 * 3600), 'coins = rate x 35% x secs');
+    assert(offlineEarnings([2], 8 * 3600, 4).secs === 8 * 3600, '9 h cap leaves 8 h whole');
+    assert(offlineEarnings([2], 10 * 3600, 4).secs === 9 * 3600, '9 h cap');
     assert(offlineEarnings([], 3600, 0).coins === 0, 'no hands, no coins');
     assert(offlineEarnings([-5, Number.NaN, Infinity], 3600, 0).coins === 0, 'bad rates ignored');
   });

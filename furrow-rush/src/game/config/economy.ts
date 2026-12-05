@@ -94,7 +94,8 @@ export const TRACKS: TrackDef[] = [
   { id: 'header', name: 'Header', icon: '🌾', max: 4, cost: fixed([600, 3000, 15000, 70000]), effect: (l) => `HEADER ${w(l - 1)} m → ${w(l)} m!` },
   { id: 'toolbar', name: 'Toolbar', icon: '🔧', max: 4, cost: fixed([500, 2500, 12000, 55000]), effect: (l) => `TOOLBAR ${w(l - 1)} m → ${w(l)} m!` },
   { id: 'tank', name: 'Grain Tank', icon: '🛢️', max: 8, cost: (l) => curve(250, 1.7, l, 6), effect: (l) => `TANK ${tankCap(l - 1)} → ${tankCap(l)}!` },
-  { id: 'engine', name: 'Engine', icon: '⚙️', max: 10, cost: (l) => curve(300, 1.6, l, 6), effect: (l) => `ENGINE +${pct(l - 1)}% → +${pct(l)}% SPEED!` },
+  // the first levels stay cheap (early game), the top ones are a real mid-game buy
+  { id: 'engine', name: 'Engine', icon: '⚙️', max: 10, cost: fixed([300, 480, 768, 1230, 2600, 5000, 9000, 14000, 20000, 28000]), effect: (l) => `ENGINE +${pct(l - 1)}% → +${pct(l)}% SPEED!` },
 ];
 
 /** Pay pads drain over this long, once the vehicle is parked (below `parkSpeed` for `settleSecs`). */

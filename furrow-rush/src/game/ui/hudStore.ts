@@ -2,6 +2,7 @@
 // a fresh snapshot at most 10 times a second. Banners, stamps and toasts go through
 // one queue released ~0.4 s apart, so big moments never pile up on one spot.
 import type { OfflineReport } from '../registry';
+import { moment } from './moment';
 import type { CropId, FieldId, VehicleId } from '../state';
 
 export interface GoalView {
@@ -43,7 +44,7 @@ export interface RingView {
   icon: string;
   text: string;
   /** 'sale': a locked field's FOR SALE sign. */
-  kind: 'work' | 'grow' | 'ripe' | 'over' | 'idle' | 'sale';
+  kind: 'work' | 'grow' | 'ripe' | 'over' | 'idle' | 'sale' | 'crew';
   pct: number;
 }
 
@@ -205,6 +206,7 @@ export class HudStore {
       run: () => {
         this.draft.banner = { id: this.nextId(), title, sub, kind, grade };
         this.bannerT = kind === 'level' ? 2.8 : 2.3;
+        moment.claim(this.bannerT);
         this.flush(true);
       },
     });
@@ -239,13 +241,14 @@ export class HudStore {
 
   /** Release queued banners/stamps/toasts: one every QUEUE_GAP s, one banner and one stamp on screen at a time. */
   pump(dt: number): void {
+    moment.tick(dt);
     this.gapT -= dt;
     this.bannerT -= dt;
     this.stampT -= dt;
     if (this.gapT > 0 || !this.queue.length) return;
     for (let i = 0; i < this.queue.length; i++) {
       const it = this.queue[i];
-      if ((it.lane === 'banner' && this.bannerT > 0) || (it.lane === 'stamp' && this.stampT > 0) || (it.lane === 'toast' && this.draft.toasts.length >= 2)) continue;
+      if ((it.lane === 'banner' && (this.bannerT > 0 || !moment.free())) || (it.lane === 'stamp' && this.stampT > 0) || (it.lane === 'toast' && this.draft.toasts.length >= 2)) continue;
       this.queue.splice(i, 1);
       this.gapT = QUEUE_GAP;
       it.run();

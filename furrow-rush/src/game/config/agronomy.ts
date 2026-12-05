@@ -32,14 +32,14 @@ export const SPRAYER = {
   unfoldSecs: 0.8,
 };
 
-/** Spreader (L9): fertilizer for x1.5 yield at $0.30 a cell; the soil darkens. */
+/** Spreader (L9): fertilizer for x1.3 yield at $0.60 a cell; the soil darkens. */
 export const SPREADER = {
   level: 9,
   price: 25000,
   width: 12,
   back: 2.1,
-  costPerCell: 0.3,
-  yield: 1.5,
+  costPerCell: 0.6,
+  yield: 1.3,
   /** The rack offers it while less than this share of a growing field is fertilized. */
   offerBelow: 0.5,
 };
@@ -48,7 +48,7 @@ export const SPREADER = {
 export const ROTATION = {
   level: 3,
   /** A different crop than the last cycle's. */
-  bonus: 0.15,
+  bonus: 0.1,
   /** The same crop this many cycles in a row tires the soil... */
   tiredAt: 3,
   tired: -0.2,
@@ -140,10 +140,10 @@ uniform vec3 uSunDir;
 };
 
 export const AG_UNLOCKS: UnlockDef[] = [
-  { level: ROTATION.level, id: 'agro:rotation', label: 'Crop rotation +15% 🔄' },
+  { level: ROTATION.level, id: 'agro:rotation', label: `Crop rotation +${Math.round(ROTATION.bonus * 100)}% 🔄` },
   { level: SPRAYER.level, id: 'agro:sprayer', label: 'Sprayer 🧪 • weeds sprout!' },
   { level: SUNFLOWER.level, id: 'crop:sunflower', label: 'Sunflower seed 🌻' },
-  { level: SPREADER.level, id: 'agro:spreader', label: 'Spreader: x1.5 yield 🌱' },
+  { level: SPREADER.level, id: 'agro:spreader', label: `Spreader: x${SPREADER.yield} yield 🌱` },
 ];
 
 /** One-time hint bits in the agronomy slice's `seen`. */

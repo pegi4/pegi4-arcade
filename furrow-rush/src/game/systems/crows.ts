@@ -309,9 +309,7 @@ export function crowsSystem(): System<CrowsSlice> {
       fx = new CrowFx(ctx.scene);
       snd = new SkySfx(ctx.sfx);
       ctx.unlocks.add({ level: CROWS.level, id: 'sky:crows', label: 'Crows 🐦 chase them off your seed' });
-      ctx.bus.on('levelUp', (e) => {
-        if (e.level === CROWS.level) ctx.hud.toast('🐦', 'Crows raid fresh seed now: drive through them!');
-      });
+      // (no toast at the unlock: the first flock explains itself when it lands on real seed)
       ctx.bus.on('fieldDone', (e) => {
         if (e.op !== 'sow' || !unlocked()) return;
         // the first flock comes for sure; later ones most of the time

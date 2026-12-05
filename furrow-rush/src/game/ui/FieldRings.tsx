@@ -15,8 +15,8 @@ function useAnchor(ctx: GameCtx, id: string, mode: AnchorMode) {
 
 function Ring({ r, ctx }: { r: RingView; ctx: GameCtx }) {
   // owned fields stay findable: off screen they become small pills on the screen edge;
-  // sale signs stay whole on screen
-  const ref = useAnchor(ctx, 'ring:' + r.id, r.kind === 'sale' ? 'inside' : 'edge');
+  // sale signs stay whole on screen; crew-run fields need nothing from the player and hide
+  const ref = useAnchor(ctx, 'ring:' + r.id, r.kind === 'sale' ? 'inside' : r.kind === 'crew' ? 'free' : 'edge');
   if (r.kind === 'sale') {
     return (
       <div ref={ref} className="anchor">

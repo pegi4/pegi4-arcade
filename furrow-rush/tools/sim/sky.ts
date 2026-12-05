@@ -2,7 +2,7 @@
 // growth/price/yield effects, storm targeting and the hail sweep, crow patches,
 // save slices (fuzz + M1 compatibility) and the weather's effect on pacing.
 import { CROPS } from '../../src/game/config/crops.ts';
-import { CROWS, DAY, STORM, WEATHER, WEATHER_DEFS, WEATHER_KINDS, type WeatherKind } from '../../src/game/config/sky.ts';
+import { CROWS, DAY, STORM, WEATHER, WEATHER_DEFS, WEATHER_KINDS, flatYieldAt, type WeatherKind } from '../../src/game/config/sky.ts';
 import { COMBINE, WIDTHS } from '../../src/game/config/vehicles.ts';
 import { Field } from '../../src/game/field/Field.ts';
 import { OPS, type OpCtx } from '../../src/game/field/ops.ts';
@@ -175,7 +175,9 @@ export async function suite(t: Suite): Promise<void> {
       const secs = passes * (L.w / COMBINE.move.workSpeed + 1.5);
       assert(secs < STORM.lockAt, `${L.id}: ${secs.toFixed(0)} s to clear at ${w} m`);
     }
-    assert(STORM.flatYield >= 0.5, 'hail must never take more than half');
+    assert(STORM.flatYield >= 0.5, 'hail must never take more than half before L10');
+    assert(flatYieldAt(STORM.hardLevel - 1) === STORM.flatYield && flatYieldAt(STORM.hardLevel) === STORM.hardYield && STORM.hardYield >= 0.3, 'hard hail from L10 keeps at least 30%');
+    assert(cellYield(FLAG.FLAT, STORM.hardLevel) === STORM.hardYield && cellYield(FLAG.FLAT) === STORM.flatYield, 'cellYield follows the level');
   });
 
   await t.test('crows: a crow that eats costs about 5% of the field; patches and flocks stay in range', () => {
@@ -284,6 +286,7 @@ export async function suite(t: Suite): Promise<void> {
     const perHour = events / runs;
     assert(mean > 1 && mean < 1.06, `mean growth multiplier ${mean.toFixed(3)}`);
     assert(perHour >= 5 && perHour <= 9.5, `${perHour.toFixed(1)} events per hour`);
-    assert(storms / events > 0.1 && storms / events < 0.2, `storm share ${(storms / events).toFixed(2)}`);
+    // storms are the main hazard: a quarter of the events from L7 (balance review)
+    assert(storms / events > 0.2 && storms / events < 0.3, `storm share ${(storms / events).toFixed(2)}`);
   });
 }

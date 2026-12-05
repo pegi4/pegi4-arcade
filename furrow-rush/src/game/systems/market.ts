@@ -4,6 +4,7 @@
 // economy.addPriceMod (the price a harvest is valued at), shown by PriceArrows.
 import { MarketSfx } from '../audio/marketSfx';
 import { CROPS } from '../config/crops';
+import { SILO } from '../config/haul';
 import { DEMAND, HOT, MARKET_UNLOCKS } from '../config/market';
 import type { GameCtx } from '../ctx';
 import type { System } from '../registry';
@@ -93,7 +94,9 @@ export function marketSystem(): System<DemandState & { seen?: string }> {
       for (const u of MARKET_UNLOCKS) if (u.id === UNLOCK) ctx.unlocks.add(u);
       refresh();
       if (on) st.seen = INTRO;
-      ctx.economy.addPriceMod((crop) => (on ? demand.mult(crop) : 1));
+      // demand is the market's steady part; the hot crop is market too but short-lived
+      ctx.economy.addPriceMod((crop) => (on ? demand.d(crop) : 1), { market: true });
+      ctx.economy.addPriceMod((crop) => (on && st.hot === crop ? HOT.mult : 1), { market: true, transient: true });
       // straw (bales module, sold as crop 'straw') follows the grain market: the
       // average demand of the crops you can grow
       ctx.economy.addSaleMod((_v, crop) => {
@@ -111,7 +114,12 @@ export function marketSystem(): System<DemandState & { seen?: string }> {
         const cd = CROPS[crop];
         if (!cd) return;
         if (start) {
-          ctx.hud.banner(`🔥 HOT CROP: ${cd.name.toUpperCase()}!`, `${cd.icon} pays ×${HOT.mult} for ${mmss(HOT.secs)}: harvest it now`, 'goal');
+          // a big call only when the player can act on it: the crop is on a field or in the tank
+          let have = ctx.storage.tankOf('combine')?.crop === crop;
+          for (const f of ctx.fields.list) if (f.owned && f.crop === crop) have = true;
+          if (have) ctx.hud.banner(`🔥 HOT CROP: ${cd.name.toUpperCase()}!`, `${cd.icon} pays ×${HOT.mult} for ${mmss(HOT.secs)}: harvest it now`, 'goal');
+          else if (cd.growSecs + 60 <= HOT.secs) ctx.hud.toast('🔥', `${cd.name} pays ×${HOT.mult} for ${mmss(HOT.secs)}: plant some now!`);
+          else ctx.hud.toast('🔥', `${cd.name} prices are hot: ×${HOT.mult} for ${mmss(HOT.secs)}`);
           msfx.sizzle();
           ctx.fx.juice.shake(0.12);
           const k = ctx.garage.active().kin;
@@ -134,7 +142,8 @@ export function marketSystem(): System<DemandState & { seen?: string }> {
       ctx.bus.on('sold', (e) => {
         if (!on || !e.crop || e.units <= 0) return;
         if (saleD < 0) saleD = demand.d(e.crop);
-        demand.sold(e.crop, e.units, expected(e.crop));
+        // the silo's trickle moves the price at a reduced weight (it would floor a crop otherwise)
+        demand.sold(e.crop, e.src === 'silo' ? e.units * SILO.demandWeight : e.units, expected(e.crop));
         if (e.done) {
           const now = demand.d(e.crop);
           // say it when a load moved the price noticeably
@@ -164,6 +173,14 @@ export function marketSystem(): System<DemandState & { seen?: string }> {
     },
     offline(seconds) {
       demand.rest(seconds);
+      // a hot crop runs on live time: an absence longer than its window ends it quietly
+      if (st.hot) {
+        if (seconds >= st.hotLeft) {
+          st.hot = '';
+          st.hotLeft = 0;
+          st.coolLeft = HOT.gap;
+        } else st.hotLeft -= seconds;
+      }
       return null;
     },
     save: () => st,

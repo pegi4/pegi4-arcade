@@ -76,6 +76,31 @@ tree.onBeforeCompile = (sh) => {
 };
 tree.customProgramCacheKey = () => 'tree';
 
+/**
+ * The occlusion material plus a whole-mesh fade: `fade.value` 0..1 dithers away
+ * everything above `above` m (the footing stays solid). For big buildings that sit
+ * beside the camera line rather than on it (the tall Grain Silo at its pad).
+ */
+export function occlFade(above: number): { mat: THREE.MeshLambertMaterial; fade: { value: number } } {
+  const fade = { value: 0 };
+  const m = lambert();
+  m.onBeforeCompile = (sh) => {
+    addOcclusion(sh);
+    sh.uniforms.uFade = fade;
+    sh.fragmentShader = sh.fragmentShader.replace('uniform vec3 uCam;', 'uniform vec3 uCam;\nuniform float uFade;').replace(
+      '#include <clipping_planes_fragment>',
+      `#include <clipping_planes_fragment>
+      if (uFade > 0.0 && vOccWp.y > ${above.toFixed(2)}) {
+        vec2 g2 = floor(gl_FragCoord.xy);
+        float dz = fract(dot(g2, vec2(0.5, 0.25)) + fract(g2.y * 0.5) * 0.5);
+        if (dz < uFade * 0.8) discard;
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'occlFade' + above;
+  return { mat: m, fade };
+}
+
 export const MAT = {
   /** Vehicles, props, particles. */
   std,

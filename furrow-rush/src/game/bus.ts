@@ -45,8 +45,13 @@ export interface Sold {
   z: number;
   /** The tank emptied: this was the end of the load. */
   done: boolean;
-  /** Who sold it when not the player ('crew' for farmhand sales: no daily/trophy credit). */
+  /** Who sold it when not the player at the pit: 'crew' (farmhands: no daily/trophy
+   * credit), 'silo' and 'depot' (automatic trickles). */
   src?: string;
+}
+/** The farm caught up after an absence (load or a hidden tab coming back). */
+export interface CaughtUp {
+  secs: number;
 }
 export interface LevelUp {
   level: number;
@@ -162,6 +167,9 @@ export interface Events {
   feat: Feat;
   perfectRow: PerfectRow;
   mastery: Mastery;
+  caughtUp: CaughtUp;
+  /** Game: a hidden tab is visible again after `secs`. */
+  resumed: CaughtUp;
 }
 
 type Listener<K extends keyof Events> = (p: Events[K]) => void;

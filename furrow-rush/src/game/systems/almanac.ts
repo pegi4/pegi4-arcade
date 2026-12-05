@@ -1,5 +1,5 @@
 // Crop Almanac (order 420, DESIGN §16 meta): every crop earns mastery stars at
-// 1k / 10k / 100k / 1M / 10M units harvested; each star is +10% price on that
+// 1k / 10k / 100k / 1M / 10M units harvested; each star is +5% price on that
 // crop (economy.addPriceMod). Opens at L3 in its own little library (plot
 // `almanac`): park on the reading pad to open the book. A new star bursts golden
 // stars out of the machine with a banner and a chord.
@@ -19,6 +19,8 @@ import { closestOnSpan } from '../vehicles/kinematics';
 
 const UNLOCK_ID = 'meta:almanac';
 const MAX_BURST = 14;
+/** Seconds the fresh "Almanac NEW!" label stays pinned to the screen edge. */
+const PIN_SECS = 120;
 const NO_SPAN: readonly [number, number] = [0, 0];
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -48,6 +50,7 @@ export function almanacSystem(): System<AlmanacSlice> {
   let burstGap = 0;
   let viewT = 0;
   let viewDirty = true;
+  let pinT = 0;
   let wasUnlocked = false;
   /** An older save's stars are granted quietly on the first frame. */
   let retro = false;
@@ -234,7 +237,8 @@ export function almanacSystem(): System<AlmanacSlice> {
     crops.sort((a, b) => Number(a.locked) - Number(b.locked) || a.lockLevel - b.lockLevel);
     const lvl = ctx.unlocks.levelOf(UNLOCK_ID);
     metaHud.draft.almanac = { unlocked: unlocked(), level: lvl, crops, stars, maxStars: crops.length * ALMANAC.stars.length };
-    metaHud.draft.almanacLabel = { show: true, locked: !unlocked(), level: lvl, stars, fresh: unlocked() && !st.visited };
+    const fresh = unlocked() && !st.visited;
+    metaHud.draft.almanacLabel = { show: true, locked: !unlocked(), level: lvl, stars, fresh, pin: fresh && pinT < PIN_SECS };
     metaHud.touch();
   }
 
@@ -279,6 +283,16 @@ export function almanacSystem(): System<AlmanacSlice> {
     },
     update(dt) {
       const ok = unlocked();
+      // the NEW label leads the way for a couple of minutes, then rests over the house
+      if (ok && !st.visited && pinT < PIN_SECS) {
+        pinT += dt;
+        if (pinT >= PIN_SECS) viewDirty = true;
+      }
+      // reading it in the trophy sheet counts as a visit
+      if (ok && !st.visited && metaHud.draft.open && metaHud.draft.tab === 'almanac') {
+        st.visited = true;
+        viewDirty = true;
+      }
       if (retro) {
         retro = false;
         if (ok) {
