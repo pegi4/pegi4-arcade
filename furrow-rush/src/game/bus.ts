@@ -85,6 +85,14 @@ export interface GoalDone {
   reward: number;
   text: string;
 }
+/** M2 market: a contract order shipped. */
+export interface OrderDone {
+  kind: string;
+  crop: string;
+  units: number;
+  pay: number;
+  streak: number;
+}
 export interface Earned {
   amount: number;
   src: string;
@@ -127,6 +135,7 @@ export interface Events {
   goalDone: GoalDone;
   baleMade: BaleMade;
   balesSold: BalesSold;
+  orderDone: OrderDone;
 }
 
 type Listener<K extends keyof Events> = (p: Events[K]) => void;

@@ -94,7 +94,9 @@ export class Grain {
       if (k >= 1) {
         this.t[i] = -1;
         this.mesh.setMatrixAt(i, _m.makeScale(0, 0, 0));
-        this.level = Math.min(1, this.level + POUR.moundFill);
+        // only grain landing in the pit raises its mound (other sinks pour elsewhere)
+        const m = this.mound;
+        if (m && Math.abs(this.b[i * 3] - m.position.x) < 3 && Math.abs(this.b[i * 3 + 2] - m.position.z) < 3) this.level = Math.min(1, this.level + POUR.moundFill);
         if (Math.random() < 0.25) this.particles.emit(Math.random() < 0.5 ? 'grain' : 'sparkle', this.b[i * 3], this.b[i * 3 + 1] + 0.1, this.b[i * 3 + 2], 1);
         any = true;
         continue;

@@ -21,6 +21,8 @@ import { shopSystem } from './shop';
 import { siloSystem } from './silo';
 import { tankSystem } from './tank';
 import { balesSystem } from './bales';
+import { marketSystem } from './market';
+import { ordersSystem } from './orders';
 
 export const SYSTEMS: SystemFactory[] = [
   worldSystem,
@@ -41,5 +43,7 @@ export const SYSTEMS: SystemFactory[] = [
   balesSystem,
   agronomySystem,
   haulSystem, siloSystem, depotSystem,
+  marketSystem,
+  ordersSystem,
   // M2: crewSystem, balesSystem, agronomySystem, haulSystem, marketSystem, skySystem, metaSystem
 ];

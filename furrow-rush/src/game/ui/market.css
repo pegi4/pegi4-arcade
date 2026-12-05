@@ -1,0 +1,546 @@
+/* Market module HUD: Order Board button + sheet, world labels, price pills. */
+
+/* ---- 📋 button on the right edge (with the closest order's tracker) ------- */
+.mk-btn-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mk-btn {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid var(--panel-edge);
+  background: var(--panel);
+  box-shadow: 0 4px 0 #c9a76a, 0 8px 18px rgba(60, 40, 10, 0.2);
+  cursor: pointer;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s;
+}
+.mk-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #c9a76a;
+}
+.mk-btn.on {
+  background: linear-gradient(#fff2c4, #ffd96b);
+  border-color: #fff;
+}
+.mk-btn.pulse {
+  animation: chip-pulse 0.9s ease-in-out infinite;
+}
+.mk-btn-ico {
+  position: relative;
+  font-size: 26px;
+  line-height: 1;
+}
+.mk-btn-ring {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  transform: rotate(-90deg);
+}
+.mk-ring-bg {
+  fill: none;
+  stroke: rgba(120, 90, 50, 0.2);
+  stroke-width: 4;
+}
+.mk-ring-fg {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s;
+}
+.mk-badge {
+  top: -8px;
+  right: -6px;
+}
+.mk-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 2px 10px 0 6px;
+  border-radius: 15px;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mk-track-crop {
+  font-size: 16px;
+}
+.mk-track-time {
+  color: var(--ink-soft);
+}
+.mk-track.urgent .mk-track-time {
+  color: var(--red);
+  animation: mk-blink 0.6s steps(2) infinite;
+}
+.mk-track.ready {
+  border-color: var(--green);
+  box-shadow: 0 3px 0 var(--green-deep), 0 0 0 3px rgba(92, 201, 74, 0.45);
+}
+@keyframes mk-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---- bottom sheet --------------------------------------------------------- */
+.mk-sheet {
+  position: relative;
+  margin: 0 auto;
+  max-width: 780px;
+  padding: 8px 12px calc(var(--safe-bottom) + 12px);
+  border-radius: 24px 24px 0 0;
+  background: #fff9ea;
+  border: 3px solid var(--panel-edge);
+  border-bottom: none;
+  box-shadow: 0 -6px 26px rgba(40, 25, 5, 0.28);
+  animation: mk-sheet-in 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+@keyframes mk-sheet-in {
+  from {
+    transform: translateY(105%);
+  }
+}
+.mk-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 40px;
+  padding-right: 48px;
+}
+.mk-title {
+  font-weight: 800;
+  font-size: 20px;
+  margin-right: 4px;
+  padding-top: 3px;
+}
+.mk-chip {
+  padding: 2px 9px 0;
+  border-radius: 12px;
+  background: #f1e2bf;
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mk-streak {
+  color: #fff;
+  background: linear-gradient(#ffb36b, #f07a2a);
+}
+.mk-close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+  font-weight: 800;
+}
+.mk-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+.mk-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-radius: 18px;
+  background: #fff;
+  border: 2px solid var(--panel-edge);
+  box-shadow: 0 3px 0 #d9bf8c;
+  min-width: 0;
+  animation: mk-card-in 0.35s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+@keyframes mk-card-in {
+  from {
+    transform: scale(0.85) rotate(-2deg);
+    opacity: 0;
+  }
+}
+.mk-quick {
+  border-top: 6px solid #8fd3ff;
+}
+.mk-daily {
+  border-top: 6px solid #9be15d;
+}
+.mk-big {
+  border-top: 6px solid #ffd23f;
+}
+.mk-active {
+  background: #f4fff0;
+  border-color: var(--green);
+}
+.mk-card.mk-locked,
+.mk-card.mk-empty {
+  background: #f6efe0;
+  box-shadow: none;
+}
+.mk-kind {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.mk-time {
+  margin-left: auto;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+}
+.mk-time.urgent {
+  color: var(--red);
+  animation: mk-blink 0.6s steps(2) infinite;
+}
+.mk-lock-txt,
+.mk-wait {
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+.mk-truck {
+  display: inline-block;
+  animation: mk-drive 1.2s ease-in-out infinite alternate;
+}
+@keyframes mk-drive {
+  to {
+    transform: translateX(6px);
+  }
+}
+.mk-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mk-crop {
+  font-size: 34px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 1px rgba(60, 40, 10, 0.25));
+}
+.mk-what {
+  flex: 1;
+  min-width: 0;
+}
+.mk-units {
+  font-weight: 800;
+  font-size: 18px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mk-pay-line {
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.mk-pay-line b {
+  color: #3d8a24;
+  font-size: 16px;
+}
+.mk-extra {
+  margin-left: 4px;
+  font-weight: 800;
+  font-size: 12px;
+  color: #8a5300;
+}
+.mk-bar {
+  position: relative;
+  height: 16px;
+  margin-top: 3px;
+  border-radius: 8px;
+  background: #ead9b6;
+  overflow: hidden;
+}
+.mk-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  background: linear-gradient(#a9ef87, var(--green));
+  transition: transform 0.3s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.mk-count {
+  position: relative;
+  display: block;
+  text-align: center;
+  font-weight: 800;
+  font-size: 11px;
+  line-height: 16px;
+}
+.mk-hint {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.mk-pay-small {
+  float: right;
+  color: #3d8a24;
+}
+.mk-actions {
+  display: flex;
+  gap: 6px;
+}
+.mk-take {
+  flex: 1;
+  min-height: 48px;
+  font-size: 19px;
+  letter-spacing: 1px;
+}
+.mk-reroll {
+  min-width: 56px;
+  min-height: 48px;
+  padding: 4px 8px 2px;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.mk-reroll:disabled {
+  opacity: 0.55;
+  font-size: 14px;
+  cursor: default;
+}
+
+/* portrait phones: the cards stack, actions on the right */
+@media (max-width: 600px) {
+  .mk-cards {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .mk-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 4px;
+    padding: 6px 10px 8px;
+  }
+  .mk-kind,
+  .mk-hint,
+  .mk-wait,
+  .mk-lock-txt {
+    grid-column: 1 / -1;
+  }
+  .mk-actions {
+    min-width: 128px;
+  }
+  .mk-crop {
+    font-size: 30px;
+  }
+}
+
+/* short landscape: three compact columns, the sheet stays low */
+@media (max-height: 500px) {
+  .mk-sheet {
+    max-width: 640px;
+    padding-top: 4px;
+  }
+  .mk-head {
+    min-height: 34px;
+  }
+  .mk-title {
+    font-size: 17px;
+  }
+  .mk-close {
+    top: 3px;
+    width: 34px;
+    height: 34px;
+  }
+  .mk-cards {
+    margin-top: 2px;
+    gap: 8px;
+  }
+  .mk-card {
+    gap: 3px;
+    padding: 5px 8px 7px;
+  }
+  .mk-crop {
+    font-size: 26px;
+  }
+  .mk-units {
+    font-size: 15px;
+  }
+  .mk-take,
+  .mk-reroll {
+    min-height: 40px;
+  }
+  .mk-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .mk-btn-ico {
+    font-size: 22px;
+  }
+}
+
+/* ---- world labels over the board and the truck ------------------------------ */
+.mk-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px 0 7px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: nowrap;
+  will-change: transform;
+}
+.mk-label.hot {
+  border-color: var(--gold);
+  animation: mk-bob 0.7s ease-in-out infinite alternate;
+}
+.mk-label.ready {
+  color: #fff;
+  background: linear-gradient(#8fe36d, var(--green));
+  border-color: #fff;
+  animation: mk-bob 0.5s ease-in-out infinite alternate;
+}
+.mk-label-badge {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--amber);
+  color: #fff;
+  font-size: 12px;
+}
+@keyframes mk-bob {
+  to {
+    translate: -50% calc(-100% - 5px);
+  }
+}
+.anchor[data-off] .mk-label {
+  translate: -50% -50%;
+  animation: none;
+}
+.anchor[data-off] .mk-label .ring-arrow {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -7px 0 0 -7px;
+  border: 7px solid transparent;
+  border-left: 10px solid var(--gold-deep);
+  transform: rotate(var(--a, 0rad)) translateX(52px);
+  transform-origin: 7px 7px;
+}
+
+/* ---- live prices above the dock -------------------------------------------- */
+.mk-prices {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+.mk-price {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 2px 9px 0 5px;
+  border-radius: 15px;
+  background: rgba(255, 249, 234, 0.9);
+  border: 2px solid var(--panel-edge);
+  box-shadow: 0 2px 0 rgba(95, 60, 20, 0.25);
+  font-weight: 800;
+  font-size: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mk-price.pop {
+  animation: mk-pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+@keyframes mk-pop {
+  from {
+    transform: scale(1.35);
+  }
+}
+.mk-price-ico {
+  font-size: 16px;
+}
+.mk-arrow {
+  font-size: 11px;
+}
+.mk-up .mk-arrow,
+.mk-up .mk-price-val {
+  color: #2f8a1f;
+}
+.mk-down .mk-arrow,
+.mk-down .mk-price-val {
+  color: #c2412e;
+}
+.mk-flat .mk-arrow {
+  color: var(--ink-soft);
+}
+.mk-price.mk-hot {
+  color: #fff;
+  border-color: #fff;
+  background: linear-gradient(#ffb347, #f0532a);
+  box-shadow: 0 2px 0 #a8301a, 0 0 14px 3px rgba(255, 120, 40, 0.6);
+  animation: mk-flame 0.8s ease-in-out infinite alternate;
+}
+.mk-price.mk-hot .mk-price-val,
+.mk-price.mk-hot .mk-arrow {
+  color: #fff;
+}
+@keyframes mk-flame {
+  to {
+    box-shadow: 0 2px 0 #a8301a, 0 0 22px 6px rgba(255, 170, 40, 0.75);
+  }
+}
+.mk-tag {
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.mk-tag.hot {
+  background: rgba(255, 255, 255, 0.28);
+}
+.mk-tag.short {
+  color: #fff;
+  background: var(--red);
+  animation: mk-blink 0.9s steps(2) infinite;
+}
+@media (max-height: 500px) {
+  .mk-prices {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .mk-price {
+    height: 26px;
+    font-size: 13px;
+  }
+}
+@media (min-width: 1200px) and (min-height: 760px) {
+  .mk-label {
+    scale: 1.35;
+  }
+}
